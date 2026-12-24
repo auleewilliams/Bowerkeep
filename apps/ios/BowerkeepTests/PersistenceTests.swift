@@ -188,6 +188,49 @@ struct PersistenceTests {
         }
     }
 
+    @Test(arguments: [0, 12345])
+    func unrelatedDatabasesAreNeverMigrated(applicationID: Int) throws {
+        let queue = try DatabaseQueue()
+        try queue.write { db in
+            try db.execute(sql: """
+                PRAGMA application_id = \(applicationID);
+                CREATE TABLE unrelated (marker TEXT);
+                INSERT INTO unrelated VALUES ('preserve');
+                """)
+        }
+        #expect(throws: InventoryError.unsupportedSchema) { try AppDatabase(store: queue) }
+        try queue.read { db in
+            #expect(try Int.fetchOne(db, sql: "PRAGMA application_id") == applicationID)
+            #expect(try Int.fetchOne(db, sql: "PRAGMA user_version") == 0)
+            #expect(try String.fetchOne(db, sql: "SELECT marker FROM unrelated") == "preserve")
+            let tables = try String.fetchAll(db, sql: "SELECT name FROM sqlite_master WHERE type = 'table'")
+            #expect(tables == ["unrelated"])
+        }
+    }
+
+    @Test func incorrectApplicationIDIsRejectedBeforeUpgrade() throws {
+        let queue = try DatabaseQueue()
+        try AppDatabase.migrations.migrate(queue, upTo: "v1-inventory")
+        try queue.write { db in try db.execute(sql: "PRAGMA application_id = 81") }
+        #expect(throws: InventoryError.unsupportedSchema) { try AppDatabase(store: queue) }
+        try queue.read { db in
+            #expect(try Int.fetchOne(db, sql: "PRAGMA user_version") == 1)
+            #expect(try Int.fetchOne(db, sql: "PRAGMA application_id") == 81)
+        }
+    }
+
+    @Test func interruptedFirstMigrationCanResumeFromEmptyHistory() throws {
+        let queue = try DatabaseQueue()
+        try queue.write { db in
+            try db.execute(sql: "CREATE TABLE grdb_migrations (identifier TEXT NOT NULL PRIMARY KEY)")
+        }
+        _ = try AppDatabase(store: queue)
+        try queue.read { db in
+            #expect(try AppDatabase.migrations.hasCompletedMigrations(db))
+            #expect(try db.tableExists("copies"))
+        }
+    }
+
     @Test func tenThousandCopiesReconcileAndQueryWithinTwoSeconds() async throws {
         let database = try AppDatabase()
         for index in 0..<100 {
