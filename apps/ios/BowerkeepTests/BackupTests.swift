@@ -93,8 +93,11 @@ struct BackupTests {
         #expect(inspection.schemaVersion == AppDatabase.migrations.migrations.count)
         let decks = try await store.decks(includeDeleted: true)
         #expect(decks.contains(previous))
+        let beforeRestore = try snapshot(files.live)
         try await backup.restore(inspection)
         #expect(try snapshot(files.live) == before)
+        let rollback = files.live.appendingPathExtension("rollback")
+        #expect(try snapshot(rollback) == beforeRestore)
         let active = try await store.copies(of: nil, includeDeleted: false)
         #expect(active.count == 2)
         #expect(active.filter(\.isCommander).count == 1)
@@ -170,7 +173,8 @@ struct BackupTests {
     }
 
     enum Invalid: CaseIterable {
-        case empty, csv, truncated, future, foreign, incomplete, brokenIndex, orphan, trigger, unreadableFinish, badOrigin
+        case empty, csv, truncated, future, foreign, incomplete, brokenIndex, orphan, trigger
+        case unreadableFinish, badOrigin, violatedCheck, unsupportedFinish, deletedDeck
     }
 
     @Test(arguments: Invalid.allCases)
@@ -201,6 +205,12 @@ struct BackupTests {
                 case .incomplete: try db.execute(sql: "DELETE FROM grdb_migrations WHERE identifier = 'v1-inventory'")
                 case .brokenIndex: try db.execute(sql: "DROP INDEX printings_exact")
                 case .orphan: try db.execute(sql: "DELETE FROM printings")
+                case .violatedCheck:
+                    try db.execute(sql: "PRAGMA ignore_check_constraints = ON; UPDATE copies SET revision = 0")
+                case .unsupportedFinish:
+                    try db.execute(sql: "UPDATE copies SET finish = 'nonfoil'")
+                case .deletedDeck:
+                    try db.execute(sql: "UPDATE decks SET deletedAt = modifiedAt")
                 case .trigger:
                     try db.execute(sql: """
                         CREATE TRIGGER preventEdit BEFORE UPDATE ON copies
@@ -258,5 +268,59 @@ struct BackupTests {
         #expect(try snapshot(files.live) == original)
         let filesLeft = try FileManager.default.contentsOfDirectory(atPath: files.root.path)
         #expect(filesLeft.filter { $0.hasSuffix(".bowerkeep") }.isEmpty)
+    }
+
+    @Test func appRegistersItsOwnBackupDocumentType() throws {
+        let info = try #require(Bundle.main.infoDictionary)
+        let exports = try #require(info["UTExportedTypeDeclarations"] as? [[String: Any]])
+        let type = try #require(exports.first { $0["UTTypeIdentifier"] as? String == "au.com.leew.bowerkeep.backup" })
+        let tags = try #require(type["UTTypeTagSpecification"] as? [String: Any])
+        #expect(tags["public.filename-extension"] as? [String] == ["bowerkeep"])
+        let documents = try #require(info["CFBundleDocumentTypes"] as? [[String: Any]])
+        #expect(documents.contains {
+            ($0["LSItemContentTypes"] as? [String])?.contains("au.com.leew.bowerkeep.backup") == true
+        })
+    }
+
+    @Test func nextLaunchRecoversWhenInstallationWasNeverConfirmed() async throws {
+        let files = try Files()
+        defer { files.cleanUp() }
+        let interrupted = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: interrupted) }
+        try await populate(files.live)
+        try await populate(files.incoming)
+        let original = try snapshot(files.live)
+        let store = try AppDatabase(url: files.live, backupCheckpoint: { step in
+            if step == .afterInstall {
+                // Freeze the files exactly as they would be left on disk if the process stopped now.
+                try FileManager.default.copyItem(at: files.root, to: interrupted)
+                throw Interruption.simulated
+            }
+        })
+        let backup: any BackupService = store
+        let report = try await backup.inspect(files.incoming)
+        await #expect(throws: Interruption.self) { try await backup.restore(report) }
+        let previouslyInterrupted = interrupted.appending(path: files.live.lastPathComponent)
+        let recovered = try AppDatabase(url: previouslyInterrupted)
+        #expect(try snapshot(previouslyInterrupted) == original)
+        let change = try await recovered.createDeck(named: "After relaunch")
+        let nextLaunch = try AppDatabase(url: previouslyInterrupted)
+        let current = try await nextLaunch.decks(includeDeleted: false)
+        #expect(current.contains(change))
+    }
+
+    @Test func aNewInspectionInvalidatesAnEarlierConfirmationEvenIfTheNewFileIsInvalid() async throws {
+        let files = try Files()
+        defer { files.cleanUp() }
+        try await populate(files.incoming)
+        let store = try AppDatabase(url: files.live)
+        let backup: any BackupService = store
+        let current = try await store.createDeck(named: "Existing")
+        let earlier = try await backup.inspect(files.incoming)
+        try Data("invalid".utf8).write(to: files.incoming, options: .atomic)
+        await #expect(throws: (any Error).self) { try await backup.inspect(files.incoming) }
+        await #expect(throws: (any Error).self) { try await backup.restore(earlier) }
+        let unchanged = try await store.decks(includeDeleted: false)
+        #expect(unchanged == [current])
     }
 }
