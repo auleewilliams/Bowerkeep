@@ -167,4 +167,121 @@ struct CameraCaptureTests {
         #expect(loads == 1)
         #expect(observed == nil)
     }
+
+    @Test func liveAndStillSpellingsBothSuppressARepeatedCapture() {
+        var gate = CaptureGate()
+        for _ in 0..<2 {
+            #expect(gate.observe("Mist Fali", focusStable: true, exposureStable: true) == false)
+        }
+        #expect(gate.observe("Mist Fali", focusStable: true, exposureStable: true) == true)
+        gate.finish(title: "Mist Fall")
+        for title in ["Mist Fali", "Mist Fall"] {
+            for _ in 0..<4 {
+                #expect(gate.observe(title, focusStable: true, exposureStable: true) == false)
+            }
+        }
+        for _ in 0..<2 {
+            #expect(gate.observe("Pale Moss", focusStable: true, exposureStable: true) == false)
+        }
+        #expect(gate.observe("Pale Moss", focusStable: true, exposureStable: true) == true)
+        gate.finish()
+        #expect(gate.manual() == true)
+    }
+
+    @Test func aChangeBetweenSampledFramesRestartsTheStreak() {
+        var gate = CaptureGate()
+        for revision: UInt64 in [0, 0, 1, 1, 3, 3] {
+            let captured = gate.observe("Aster", focusStable: true, exposureStable: true, revision: revision)
+            #expect(!captured)
+        }
+        let third = gate.observe("Aster", focusStable: true, exposureStable: true, revision: 3)
+        #expect(third)
+    }
+
+    @Test func cancelledDuringBufferCreationDoesNotRunVision() {
+        var cancelled = false
+        weak var observed: Frame?
+        var reads = 0
+        #expect(throws: CancellationError.self) {
+            try StillRecognition.read(
+                frame: {
+                    let item = Frame()
+                    observed = item
+                    cancelled = true
+                    return item
+                },
+                cancelled: { cancelled },
+                recognize: { _ in
+                    reads += 1
+                    return "Discard"
+                }
+            )
+        }
+        #expect(observed == nil)
+        #expect(reads == 0)
+    }
+
+    @Test func viewfinderAndSessionMustBothBeReadyAfterEachStart() {
+        var readiness = CameraReadiness()
+        let layout = Viewfinder(
+            guide: CGRect(x: 50, y: 150, width: 250, height: 350),
+            preview: CGSize(width: 400, height: 800)
+        )
+        readiness.started()
+        #expect(!readiness.canCapture)
+        readiness.update(Viewfinder(guide: .zero, preview: layout.preview))
+        #expect(!readiness.canCapture)
+        readiness.update(layout)
+        #expect(readiness.canCapture)
+        readiness.stop()
+        #expect(!readiness.canCapture)
+        #expect(readiness.viewfinder == nil)
+        readiness.started()
+        #expect(!readiness.canCapture)
+        readiness.stop()
+        readiness.update(layout)
+        #expect(!readiness.canCapture)
+        readiness.started()
+        #expect(readiness.canCapture)
+    }
+
+    @Test func stopCancelsInFlightRecognitionBeforeItCanDeliverAReading() {
+        let run = CameraRun { _ in Issue.record("Cancelled results must not be delivered") }
+        let unlocked = DispatchSemaphore(value: 0)
+        weak var observed: Frame?
+        #expect(throws: CancellationError.self) {
+            try StillRecognition.read(
+                frame: {
+                    let item = Frame()
+                    observed = item
+                    return item
+                },
+                cancelled: { run.cancelled },
+                recognize: { _ in
+                    try run.withCancellation(onCancel: { unlocked.signal() }) {
+                        DispatchQueue.global().async { run.cancel() }
+                        let signal = unlocked.wait(timeout: .now() + 3)
+                        #expect(signal == .success)
+                        return "Too late"
+                    }
+                }
+            )
+        }
+        #expect(observed == nil)
+        #expect(run.cancelled)
+        #expect(throws: CancellationError.self) {
+            try run.withCancellation(onCancel: {}) {
+                Issue.record("Work started after cancellation")
+            }
+        }
+    }
+
+    @Test func completedRequestsUnregisterBeforeTheRunStops() throws {
+        let run = CameraRun { _ in }
+        let answer = try run.withCancellation(onCancel: { Issue.record("Cancelled completed work") }) { 42 }
+        #expect(answer == 42)
+        run.cancel()
+        run.cancel()
+        #expect(run.cancelled)
+    }
 }
