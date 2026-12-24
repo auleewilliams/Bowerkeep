@@ -1,0 +1,92 @@
+import Foundation
+
+protocol CollectionRepository: Sendable {
+    func add(
+        _ printing: CardPrinting, finish: CardFinish, condition: CardCondition,
+        to location: InventoryLocation, quantity: Int
+    ) async throws -> [OwnedCardCopy]
+    func update(_ id: UUID, _ change: CopyChange) async throws -> OwnedCardCopy
+    func copies(of printingID: UUID?, includeDeleted: Bool) async throws -> [OwnedCardCopy]
+    func groups(matching query: InventoryQuery) async throws -> [InventoryGroup]
+    func createDeck(named name: String) async throws -> Deck
+    func decks(includeDeleted: Bool) async throws -> [Deck]
+    func deleteDeck(_ id: UUID) async throws
+}
+
+struct CatalogResult: Equatable, Sendable {
+    let printings: [CardPrinting]
+    let isStale: Bool
+}
+
+protocol CardCatalog: Sendable {
+    func exact(setCode: String, collectorNumber: String) async throws -> CatalogResult
+    func fuzzy(name: String) async throws -> CatalogResult
+    func batch(ids: [UUID]) async throws -> CatalogResult
+}
+
+protocol CardRecognizer<Input, Resolution>: Sendable {
+    associatedtype Input: Sendable
+    associatedtype Resolution: Sendable
+
+    func recognize(_ input: Input) async throws -> Resolution
+}
+
+struct ScanSession: Identifiable, Hashable, Sendable {
+    let id: UUID
+    let destination: InventoryLocation
+    let defaultCondition: CardCondition
+    let startedAt: Date
+    let endedAt: Date?
+    let sync: SyncMetadata
+}
+
+/// Recognition history carries decisions only. Camera data never crosses this boundary.
+struct RecognitionEvent: Identifiable, Hashable, Sendable {
+    enum Outcome: String, Sendable {
+        case automatic, reviewed, unresolved, cancelled
+    }
+
+    let id: UUID
+    let sessionID: UUID
+    let recordedAt: Date
+    let outcome: Outcome
+    let confidence: Double?
+    let candidates: [UUID]
+    let resolvedPrintingID: UUID?
+    let corrected: Bool?
+    let latencyMilliseconds: Int?
+    let sync: SyncMetadata
+}
+
+struct PriceRecord: Hashable, Sendable {
+    let printingID: UUID
+    let finish: CardFinish
+    let usdMinorUnits: Int64?
+    let retrievedAt: Date
+    let source: String
+    let currency = "USD"
+}
+
+struct ExchangeRate: Equatable, Sendable {
+    let audPerUSD: Decimal
+    let effectiveAt: Date
+    let retrievedAt: Date
+    let source: String
+}
+
+protocol ExchangeRateProvider: Sendable {
+    func usdToAUD() async throws -> ExchangeRate
+}
+
+struct BackupInspection: Identifiable, Equatable, Sendable {
+    let id: UUID
+    let schemaVersion: Int
+    let copies: Int
+    let decks: Int
+}
+
+protocol BackupService: Sendable {
+    func createBackup() async throws -> URL
+    func inspect(_ url: URL) async throws -> BackupInspection
+    func restore(_ inspection: BackupInspection) async throws
+}

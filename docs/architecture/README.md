@@ -15,6 +15,8 @@ The [Bowerkeep MVP implementation plan](../superpowers/plans/2026-08-30-bowerkee
 
 ## Architecture decision records
 
+- [0001 · Local inventory and versioned storage](0001-local-inventory.md)
+
 Create an architecture decision record when a change establishes or reverses a project-wide technical constraint, including:
 
 - persistence or migration strategy;
