@@ -200,6 +200,7 @@ struct CardTextParserTests {
     }
 
     @Test(arguments: ["R 0042 / 269 / 300", "12 / 13 / 14", "© 1993 / 2024", "(c) 1999/2000",
+                      "© 1993 – 2001 / 2002", "(C) 1993 - 2024/300",
                       "R 0123 / XYZ", "R 0001 / 12  /  42", "23/045 / 300"])
     func aBrokenFractionOrCopyrightDateCannotSupplyACollectorNumber(_ raw: String) {
         let card = CardTextParser.parse([OCRLine(.footer, raw, confidence: 1)])
@@ -252,5 +253,27 @@ struct CardTextParserTests {
             OCRLine(.footer, "FR", confidence: 0.89)
         ])
         #expect(conflicting.language.state == .conflict)
+    }
+
+    @Test func laterAgreementCannotEraseAConflictingOrRepairedReading() {
+        let title = OCRLine(.title, "Lantern Watch", confidence: 0.98)
+        let otherTitle = OCRLine(.title, "Lantern Witch", confidence: 0.78)
+        let number = OCRLine(.footer, "R 0042", confidence: 0.99)
+        let repaired = OCRLine(.footer, "R 0O42", confidence: 0.90)
+        let edition = OCRLine(.footer, "TST • EN", confidence: 0.98)
+        let otherLanguage = OCRLine(.footer, "FR", confidence: 0.87)
+        let evidence = CardTextParser.parse([
+            title, otherTitle, title, repaired, number, edition, otherLanguage, edition
+        ])
+        #expect(evidence.title.state == .conflict)
+        #expect(evidence.title.value == nil)
+        #expect(evidence.title.sources == [title, otherTitle, title])
+        #expect(evidence.collectorNumber.value == "42")
+        #expect(evidence.collectorNumber.confidence == 0.90)
+        #expect(evidence.collectorNumber.needsReview)
+        #expect(evidence.collectorNumber.sources == [repaired, number])
+        #expect(evidence.language.state == .conflict)
+        #expect(evidence.language.sources == [edition, otherLanguage, edition])
+        #expect(evidence.language.confidence == nil)
     }
 }
