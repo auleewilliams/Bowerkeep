@@ -21,6 +21,8 @@
 		64A466EE1880FDED03BC7E3D /* PhysicalCopies.swift in Sources */ = {isa = PBXBuildFile; fileRef = 74BDCD327526D3AC494A9892 /* PhysicalCopies.swift */; };
 		0D9F670E4E68D6187674E627 /* Migrations.swift in Sources */ = {isa = PBXBuildFile; fileRef = BF101DD1C8C55A7776BF69DA /* Migrations.swift */; };
 		76D68CD5840A14598DA89ADC /* CardTextParserTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C605B747696B3E15E3D32AE /* CardTextParserTests.swift */; };
+		8B00F11FA43CBDA1BE021267 /* OCREvidence.swift in Sources */ = {isa = PBXBuildFile; fileRef = E846E969CDA1AD2B940E1461 /* OCREvidence.swift */; };
+		9196A22555CD579DD939DC28 /* CardTextParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4E7AEFBE6E52714DD2C0FB40 /* CardTextParser.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -57,6 +59,8 @@
 		74BDCD327526D3AC494A9892 /* PhysicalCopies.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhysicalCopies.swift; sourceTree = "<group>"; };
 		BF101DD1C8C55A7776BF69DA /* Migrations.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Migrations.swift; sourceTree = "<group>"; };
 		5C605B747696B3E15E3D32AE /* CardTextParserTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CardTextParserTests.swift; sourceTree = "<group>"; };
+		E846E969CDA1AD2B940E1461 /* OCREvidence.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OCREvidence.swift; sourceTree = "<group>"; };
+		4E7AEFBE6E52714DD2C0FB40 /* CardTextParser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CardTextParser.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -150,6 +154,8 @@
 			children = (
 				ACE267D2B4145F82A82EDC19 /* Inventory.swift */,
 				F102C4250BB3CDE2828FD947 /* Services.swift */,
+				E846E969CDA1AD2B940E1461 /* OCREvidence.swift */,
+				4E7AEFBE6E52714DD2C0FB40 /* CardTextParser.swift */,
 			);
 			path = Domain;
 			sourceTree = "<group>";
@@ -334,6 +340,8 @@
 				0A0FDB70728FF7E6CDE610F7 /* InventoryRows.swift in Sources */,
 				64A466EE1880FDED03BC7E3D /* PhysicalCopies.swift in Sources */,
 				0D9F670E4E68D6187674E627 /* Migrations.swift in Sources */,
+				8B00F11FA43CBDA1BE021267 /* OCREvidence.swift in Sources */,
+				9196A22555CD579DD939DC28 /* CardTextParser.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
