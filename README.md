@@ -66,6 +66,12 @@ The complete rules are in [AGENTS.md](AGENTS.md). Do not implement directly on `
 
 ## Build and test
 
+[iOS CI](.github/workflows/ios.yml) runs for pull requests, pushes to `main` and manual dispatch.
+The standard `xcode-27` runner logs its selected Xcode, SDK and installed iPhone simulator.
+It runs the complete Bowerkeep scheme and builds an unsigned Release app for a generic iOS device.
+Each run attempts to publish the Xcode result bundle and UI test attachments, including on failure.
+Use only synthetic data in tests. Never attach scan photos or private fixtures.
+
 List the shared project schemes with:
 
 ```sh
@@ -86,6 +92,13 @@ xcodebuild \
   -scheme Bowerkeep \
   -destination 'platform=iOS Simulator,name=iPhone 16 Pro,OS=18.0' \
   test
+```
+
+To check compilation for a physical iPhone without signing, run
+
+```sh
+xcodebuild -project apps/ios/Bowerkeep.xcodeproj -scheme Bowerkeep -configuration Release \
+  -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO build
 ```
 
 Record the exact commands and destination in each pull request.
