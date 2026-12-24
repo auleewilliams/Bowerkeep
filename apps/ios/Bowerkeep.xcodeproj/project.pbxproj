@@ -29,6 +29,11 @@
 		43403E9E7187B4DFC0F5D7A9 /* DeviceCamera.swift in Sources */ = {isa = PBXBuildFile; fileRef = 72FF3294A6C80C22C5CADF92 /* DeviceCamera.swift */; };
 		247483A10B7A01E6D8CF2401 /* CameraModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6A259135770F99568EAF0F5A /* CameraModelTests.swift */; };
 		F3517B502CD8AF22BBA9C8CF /* ScanCameraModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2FD31F9EF0BA1D7EE51071A6 /* ScanCameraModel.swift */; };
+		B0AD31AA682925778BC853D2 /* ScanAppearance.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2C3CCC5EA88285B42F91F190 /* ScanAppearance.swift */; };
+		BA060A6DD7699FBBFE7344CF /* CameraPreview.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3D1FDF75297571BBAA42E05A /* CameraPreview.swift */; };
+		1BBCDE4614C442B3FCC3C035 /* ManualSearchTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AF7005D780F496DBED89A513 /* ManualSearchTests.swift */; };
+		C76C2C5BAFB4F8E041EA0CF7 /* SimulatedScanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6AC1932BCBBBDF313C10021F /* SimulatedScanner.swift */; };
+		1D101549232A7103CEE39551 /* CameraScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6DE59CECAEAFA6AE5459EAF5 /* CameraScreen.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -73,6 +78,11 @@
 		72FF3294A6C80C22C5CADF92 /* DeviceCamera.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeviceCamera.swift; sourceTree = "<group>"; };
 		6A259135770F99568EAF0F5A /* CameraModelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraModelTests.swift; sourceTree = "<group>"; };
 		2FD31F9EF0BA1D7EE51071A6 /* ScanCameraModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScanCameraModel.swift; sourceTree = "<group>"; };
+		2C3CCC5EA88285B42F91F190 /* ScanAppearance.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScanAppearance.swift; sourceTree = "<group>"; };
+		3D1FDF75297571BBAA42E05A /* CameraPreview.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraPreview.swift; sourceTree = "<group>"; };
+		AF7005D780F496DBED89A513 /* ManualSearchTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ManualSearchTests.swift; sourceTree = "<group>"; };
+		6AC1932BCBBBDF313C10021F /* SimulatedScanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SimulatedScanner.swift; sourceTree = "<group>"; };
+		6DE59CECAEAFA6AE5459EAF5 /* CameraScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraScreen.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -149,6 +159,10 @@
 			isa = PBXGroup;
 			children = (
 				2FD31F9EF0BA1D7EE51071A6 /* ScanCameraModel.swift */,
+				2C3CCC5EA88285B42F91F190 /* ScanAppearance.swift */,
+				3D1FDF75297571BBAA42E05A /* CameraPreview.swift */,
+				6AC1932BCBBBDF313C10021F /* SimulatedScanner.swift */,
+				6DE59CECAEAFA6AE5459EAF5 /* CameraScreen.swift */,
 			);
 			path = Scan;
 			sourceTree = "<group>";
@@ -208,6 +222,7 @@
 				07C4C12E33AEF5762F661DB4 /* PersistenceTests.swift */,
 				87A26D8E0E668E6AE991B6E5 /* CameraCaptureTests.swift */,
 				6A259135770F99568EAF0F5A /* CameraModelTests.swift */,
+				AF7005D780F496DBED89A513 /* ManualSearchTests.swift */,
 			);
 			path = BowerkeepTests;
 			sourceTree = "<group>";
@@ -376,6 +391,10 @@
 				F33757A41406D4193FFDF8D1 /* CameraOCR.swift in Sources */,
 				43403E9E7187B4DFC0F5D7A9 /* DeviceCamera.swift in Sources */,
 				F3517B502CD8AF22BBA9C8CF /* ScanCameraModel.swift in Sources */,
+				B0AD31AA682925778BC853D2 /* ScanAppearance.swift in Sources */,
+				BA060A6DD7699FBBFE7344CF /* CameraPreview.swift in Sources */,
+				C76C2C5BAFB4F8E041EA0CF7 /* SimulatedScanner.swift in Sources */,
+				1D101549232A7103CEE39551 /* CameraScreen.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -387,6 +406,7 @@
 				146903D3024A7702185D6816 /* PersistenceTests.swift in Sources */,
 				A1FA6AB3CA9A70FA93D674D5 /* CameraCaptureTests.swift in Sources */,
 				247483A10B7A01E6D8CF2401 /* CameraModelTests.swift in Sources */,
+				1BBCDE4614C442B3FCC3C035 /* ManualSearchTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

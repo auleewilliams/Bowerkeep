@@ -1,0 +1,233 @@
+import SwiftUI
+
+struct CameraScreen: View {
+    let model: ScanCameraModel
+    let paused: Bool
+    let search: () -> Void
+    @Environment(\.scenePhase) private var phase
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.openURL) private var openURL
+    @State private var retry = UUID()
+
+    private struct Activation: Equatable {
+        let enabled: Bool
+        let retry: UUID
+    }
+
+    private var enabled: Bool { phase == .active && !paused }
+
+    var body: some View {
+        ZStack {
+            Paper.night.ignoresSafeArea()
+            GeometryReader { proxy in
+                let layout = viewfinder(in: proxy.size)
+                ZStack {
+                    if enabled && model.access.canCapture {
+                        viewfinderBackground
+                        ViewfinderCorners()
+                            .stroke(guideColor, lineWidth: 3)
+                            .frame(width: layout.guide.width, height: layout.guide.height)
+                            .position(x: layout.guide.midX, y: layout.guide.midY)
+                    }
+                }
+                .frame(width: proxy.size.width, height: proxy.size.height)
+                .accessibilityHidden(true)
+                .task(id: Activation(enabled: enabled, retry: retry)) {
+                    guard enabled else {
+                        model.stop()
+                        return
+                    }
+                    await model.start()
+                    if !Task.isCancelled && model.access.canCapture { model.camera.update(layout) }
+                }
+                .onChange(of: layout) { _, new in
+                    if enabled { model.camera.update(new) }
+                }
+            }
+            .ignoresSafeArea()
+            if phase == .active {
+                switch model.access {
+                case .authorized: controls
+                case .undetermined:
+                    ProgressView("Preparing camera").tint(Paper.cream)
+                case .denied, .restricted, .unavailable: fallback
+                }
+            }
+        }
+        .onDisappear { model.stop() }
+        .foregroundStyle(Paper.cream)
+        .preferredColorScheme(.dark)
+    }
+
+    private func viewfinder(in size: CGSize) -> Viewfinder {
+        let width = max(0, min(268, size.width - 52, size.height * (typeSize.isAccessibilitySize ? 0.28 : 0.37)))
+        let height = width * 7 / 5
+        let guide = CGRect(x: (size.width - width) / 2, y: (size.height - height) / 2, width: width, height: height)
+        return Viewfinder(guide: guide, preview: size)
+    }
+
+    @ViewBuilder private var viewfinderBackground: some View {
+        if let layer = model.camera.previewLayer {
+            CameraPreview(preview: layer)
+        } else {
+            #if DEBUG && targetEnvironment(simulator)
+            RadialGradient(
+                colors: [Paper.ink, Paper.nightRaised, Paper.night],
+                center: .center, startRadius: 30, endRadius: 430
+            )
+            VStack(spacing: 10) {
+                Image(systemName: "viewfinder").font(.title)
+                Text("Simulator").font(.caption.monospaced())
+            }
+            .foregroundStyle(Paper.cream.opacity(0.64))
+            #endif
+        }
+    }
+
+    private var reading: CameraText? { model.still ?? model.live }
+    private var title: String { reading?.singleTitle?.text ?? "Align one card" }
+    private var confidence: Double? { reading?.singleTitle?.confidence }
+    private var locked: Bool { model.still?.singleTitle != nil }
+    private var guideColor: Color { locked ? Paper.green : Paper.cream.opacity(0.38) }
+    private var progress: Double { min(1, max(0, confidence ?? 0.18)) }
+
+    private var controls: some View {
+        VStack(spacing: 0) {
+            HStack(alignment: .top, spacing: 12) {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Scan").font(.headline)
+                    ProgressView(value: progress)
+                        .tint(guideColor)
+                        .accessibilityLabel("Title confidence")
+                        .accessibilityValue(confidence.map { $0.formatted(.percent) } ?? "No reading")
+                    Text(model.stable || locked ? "STEADY · FOCUS OK" : "SEEKING EDGES")
+                        .font(.caption2.monospaced())
+                        .foregroundStyle(Paper.cream.opacity(0.76))
+                }
+                .frame(maxWidth: typeSize.isAccessibilitySize ? .infinity : 150, alignment: .leading)
+                Spacer(minLength: 0)
+                manualButton
+                    .labelStyle(.iconOnly)
+                    .font(.title3)
+                    .foregroundStyle(Paper.brass)
+            }
+            .padding(.horizontal, 18)
+            .padding(.top, 10)
+            .padding(.bottom, 26)
+            .background(LinearGradient(colors: [Paper.night.opacity(0.86), .clear],
+                                       startPoint: .top, endPoint: .bottom).ignoresSafeArea())
+            Spacer(minLength: 0)
+            VStack(spacing: 14) {
+                if model.unreadable {
+                    Text("Couldn’t read the card. Try again or search manually.")
+                        .font(.callout)
+                        .accessibilityIdentifier("camera.unreadable")
+                } else {
+                    ViewThatFits(in: .horizontal) {
+                        HStack(alignment: .firstTextBaseline, spacing: 10) {
+                            titleLabel.fixedSize()
+                            footerLabel.fixedSize()
+                            Spacer(minLength: 0)
+                            lockLabel.fixedSize()
+                        }
+                        VStack(alignment: .leading, spacing: 4) {
+                            titleLabel
+                            footerLabel
+                            lockLabel
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier("camera.readout")
+                }
+                Button(action: model.shutter) {
+                    Circle()
+                        .fill(Paper.cream)
+                        .frame(width: 76, height: 76)
+                        .overlay(Circle().stroke(Paper.ink.opacity(0.16), lineWidth: 1.5).padding(8))
+                        .background(Circle().fill(Paper.cream.opacity(0.16)).padding(-5))
+                        .overlay {
+                            if model.isCapturing { ProgressView().tint(Paper.ink) }
+                        }
+                }
+                .buttonStyle(ShutterStyle())
+                .disabled(!model.canShoot)
+                .accessibilityLabel("Capture card")
+                .accessibilityHint("Read the card inside the guide")
+                .accessibilityIdentifier("camera.shutter")
+            }
+            .padding(.horizontal, 18)
+            .padding(.bottom, 22)
+            .padding(.top, 36)
+            .background(LinearGradient(colors: [.clear, Paper.night.opacity(0.9)],
+                                       startPoint: .top, endPoint: .center).ignoresSafeArea())
+        }
+    }
+
+    private var titleLabel: some View {
+        Text(title)
+            .font(.system(.title2, design: .serif, weight: .semibold))
+            .foregroundStyle(Paper.cream.opacity(locked ? 1 : 0.76))
+            .lineLimit(2)
+    }
+
+    private var footerLabel: some View {
+        let lines = reading?.footer.map(\.text).joined(separator: " · ") ?? ""
+        return Text(lines.isEmpty ? "— · — · —" : lines)
+            .lineLimit(2)
+            .font(.caption.monospaced())
+            .foregroundStyle(Paper.cream.opacity(0.75))
+    }
+
+    private var lockLabel: some View {
+        Text(locked ? "LOCKED \((confidence ?? 0).formatted(.number.precision(.fractionLength(2))))" : "HOLD STEADY")
+            .font(.caption2.monospaced().weight(.semibold))
+            .foregroundStyle(locked ? Paper.brass : Paper.cream.opacity(0.76))
+    }
+
+    private var manualButton: some View {
+        Button(action: search) {
+            Label("Search manually", systemImage: "magnifyingglass")
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .accessibilityLabel("Search manually")
+        .accessibilityIdentifier("camera.manualSearch")
+    }
+
+    private var fallback: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                Image(systemName: "camera")
+                    .font(.largeTitle)
+                    .foregroundStyle(Paper.brass)
+                    .accessibilityHidden(true)
+                Text(model.access == .denied ? "Camera access is off" :
+                        model.access == .restricted ? "Camera access is restricted" : "Camera unavailable")
+                    .font(.system(.largeTitle, design: .serif, weight: .semibold))
+                    .accessibilityAddTraits(.isHeader)
+                Text("Search for a card by name or find its exact printing using the set code and collector number.")
+                    .font(.body)
+                    .foregroundStyle(Paper.cream.opacity(0.78))
+                manualButton
+                    .font(.headline)
+                    .foregroundStyle(Paper.ink)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 5)
+                    .background(Paper.cream, in: RoundedRectangle(cornerRadius: 12))
+                if model.access == .denied, let url = URL(string: UIApplication.openSettingsURLString) {
+                    Button("Open iPhone Settings") { openURL(url) }
+                        .frame(minHeight: 44)
+                        .foregroundStyle(Paper.brass)
+                } else if model.access == .unavailable {
+                    Button("Try camera again") { retry = UUID() }
+                        .frame(minHeight: 44)
+                        .foregroundStyle(Paper.brass)
+                }
+            }
+            .frame(maxWidth: 460, alignment: .leading)
+            .padding(24)
+        }
+        .defaultScrollAnchor(.center, for: .alignment)
+    }
+}
