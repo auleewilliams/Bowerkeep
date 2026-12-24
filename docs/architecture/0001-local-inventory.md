@@ -16,6 +16,8 @@ Each physical copy has a client UUID. Its nullable deck reference is its locatio
 
 The initial migration creates strict tables, foreign keys and the BOWK application identifier. The second adds lookup and live-inventory indexes. Append migrations in order. Keep SQLite's user version equal to the number of applied migrations. Opening a newer or discontinuous history fails before migrations run.
 
+Check ownership before writing. An existing store must carry the BOWK identifier. A new store must have zero application ID, zero user version and no user schema objects. An empty GRDB migration history table may remain after an interrupted first migration.
+
 UUIDs are 16-byte blobs. Dates store seconds since the Apple reference date as real numbers. Local edits advance the revision and preserve the creation timestamp and origin device. The database retains deleted rows. Prices use integer minor units and missing prices remain null. Scan history can contain candidate IDs and decisions, never camera images.
 
 ## Consequences

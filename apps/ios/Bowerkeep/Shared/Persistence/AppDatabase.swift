@@ -4,6 +4,8 @@ import GRDB
 /// All access, including migration, goes through a single serialized writer.
 /// Synchronous operations on the actor cannot interleave inside a transaction.
 actor AppDatabase: CollectionRepository {
+    static let applicationID = 0x424F_574B // BOWK
+
     let store: DatabaseQueue
     let deviceID: UUID
 
@@ -15,14 +17,7 @@ actor AppDatabase: CollectionRepository {
     init(store: DatabaseQueue? = nil, deviceID: UUID = UUID()) throws {
         let queue = try store ?? DatabaseQueue()
         let migrator = Self.migrations
-        try queue.read { db in
-            let applied = try migrator.appliedIdentifiers(db)
-            let completed = try migrator.completedMigrations(db)
-            guard applied == Set(completed),
-                  try Int.fetchOne(db, sql: "PRAGMA user_version") == completed.count else {
-                throw InventoryError.unsupportedSchema
-            }
-        }
+        try queue.read { try Self.checkSchema($0, migrator: migrator) }
         try migrator.migrate(queue)
         self.store = queue
         self.deviceID = try queue.write { db in
@@ -33,6 +28,29 @@ actor AppDatabase: CollectionRepository {
             guard let stored = try String.fetchOne(db, sql: "SELECT value FROM settings WHERE key = 'originDeviceID'"),
                   let id = UUID(uuidString: stored) else { throw InventoryError.invalidRecord }
             return id
+        }
+    }
+
+    /// Check ownership before GRDB creates its migration table or changes the file header.
+    private static func checkSchema(_ db: Database, migrator: DatabaseMigrator) throws {
+        let identifier = try Int.fetchOne(db, sql: "PRAGMA application_id")
+        let applied = try migrator.appliedIdentifiers(db)
+        let completed = try migrator.completedMigrations(db)
+        guard applied == Set(completed),
+              try Int.fetchOne(db, sql: "PRAGMA user_version") == completed.count else {
+            throw InventoryError.unsupportedSchema
+        }
+
+        if completed.isEmpty {
+            // An interrupted first migration may leave only GRDB's empty history table.
+            let otherObjects = try Int.fetchOne(db, sql: """
+                SELECT COUNT(*) FROM sqlite_schema
+                WHERE name NOT GLOB 'sqlite_*'
+                  AND NOT (type = 'table' AND name = 'grdb_migrations')
+                """)
+            guard identifier == 0, otherObjects == 0 else { throw InventoryError.unsupportedSchema }
+        } else if identifier != applicationID {
+            throw InventoryError.unsupportedSchema
         }
     }
 
