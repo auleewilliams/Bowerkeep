@@ -44,8 +44,12 @@ actor CatalogStub: HTTPTransport, RequestClock {
         """
     }
 
-    static func list(_ cards: [String]) -> HTTPResponse {
-        reply(#"{"object":"list","has_more":false,"data":[\#(cards.joined(separator: ","))]}"#)
+    static func list(_ cards: [String], missing: [UUID] = [], hasMore: Bool = false) -> HTTPResponse {
+        let identifiers = missing.map { #"{"id":"\#($0.uuidString)"}"# }.joined(separator: ",")
+        return reply("""
+            {"object":"list","has_more":\(hasMore),"data":[\(cards.joined(separator: ","))],
+             "not_found":[\(identifiers)]}
+            """)
     }
 }
 
@@ -134,9 +138,11 @@ struct ScryfallClientTests {
     }
 
     @Test func aThrottleStopsTheBatchAndHonorsRetryAfterWithoutAutomaticRetries() async throws {
-        let stub = CatalogStub([CatalogStub.reply("{}", status: 429, retryAfter: 90), CatalogStub.list([])])
-        let client = ScryfallClient(transport: stub, clock: stub)
         let ids = (0..<80).map { _ in UUID() }
+        let stub = CatalogStub([
+            CatalogStub.reply("{}", status: 429, retryAfter: 90), CatalogStub.list([], missing: [ids[0]])
+        ])
+        let client = ScryfallClient(transport: stub, clock: stub)
         await #expect(throws: CatalogError.throttled) { try await client.collection(ids: ids) }
         try await stub.sleep(for: .seconds(89))
         await #expect(throws: CatalogError.throttled) { try await client.fuzzy(name: "Archive") }
@@ -147,6 +153,47 @@ struct ScryfallClientTests {
         #expect(result.isEmpty)
         let times: [Duration] = await stub.times
         #expect(times == [.zero, .seconds(90)])
+    }
+
+    @Test func batchesDistinguishExplicitMissesFromIncompleteOrContradictoryReplies() async throws {
+        let first = UUID()
+        let second = UUID()
+        let cards = [CatalogStub.card(first)]
+        let stub = CatalogStub([
+            CatalogStub.list(cards, missing: [second]),
+            CatalogStub.list(cards),
+            CatalogStub.list(cards, missing: [first, second]),
+            CatalogStub.list(cards, missing: [second], hasMore: true),
+            CatalogStub.list(cards, missing: [second, second]),
+            CatalogStub.list(cards, missing: [UUID()])
+        ])
+        let client = ScryfallClient(transport: stub, clock: stub)
+        let found = try await client.collection(ids: [first, second])
+        #expect(found.map(\.id) == [first])
+        for _ in 0..<5 {
+            await #expect(throws: CatalogError.malformed) {
+                try await client.collection(ids: [first, second])
+            }
+        }
+    }
+
+    @Test func cancellationDoesNotDiscardAnAlreadyReceivedThrottle() async {
+        struct CancellingTransport: HTTPTransport {
+            let stub: CatalogStub
+            func send(_ request: URLRequest) async throws -> HTTPResponse {
+                let response = try await stub.send(request)
+                // Cancel only this request. The task handle never leaves its synchronous scope.
+                withUnsafeCurrentTask { $0?.cancel() }
+                return response
+            }
+        }
+        let stub = CatalogStub([CatalogStub.reply("{}", status: 429, retryAfter: 120)])
+        let client = ScryfallClient(transport: CancellingTransport(stub: stub), clock: stub)
+        let cancelled = Task { try await client.fuzzy(name: "Archive") }
+        await #expect(throws: CancellationError.self) { try await cancelled.value }
+        await #expect(throws: CatalogError.throttled) { try await client.fuzzy(name: "Meadow") }
+        let attempts = await stub.requests.count
+        #expect(attempts == 1)
     }
 
     @Test func distinguishesNoMatchBadJSONAndOutages() async throws {
