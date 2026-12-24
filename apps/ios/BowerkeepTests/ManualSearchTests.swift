@@ -4,16 +4,29 @@ import Testing
 
 private actor SearchStub: CardCatalog {
     private(set) var lookups: [String] = []
+    private var pendingEdit: (@MainActor @Sendable () -> Void)?
     let card = CardPrinting.fixture(name: "River Gate")
 
-    func fuzzy(name: String) throws -> CatalogResult {
+    func beforeNextResponse(_ edit: @escaping @MainActor @Sendable () -> Void) {
+        pendingEdit = edit
+    }
+
+    private func applyEdit() async {
+        let edit = pendingEdit
+        pendingEdit = nil
+        await edit?()
+    }
+
+    func fuzzy(name: String) async throws -> CatalogResult {
         lookups.append(name)
+        await applyEdit()
         if name == "Offline" { throw URLError(.notConnectedToInternet) }
         return CatalogResult(printings: name == card.name ? [card] : [], isStale: true)
     }
 
-    func exact(setCode: String, collectorNumber: String) -> CatalogResult {
+    func exact(setCode: String, collectorNumber: String) async -> CatalogResult {
         lookups.append("\(setCode)/\(collectorNumber)")
+        await applyEdit()
         return CatalogResult(printings: [card], isStale: false)
     }
 
@@ -61,5 +74,34 @@ struct ManualSearchTests {
         #expect(model.matches.isEmpty)
         let requests = await stub.lookups
         #expect(requests == ["River Gate", "Dawn", "Offline"])
+    }
+
+    @Test(arguments: ["River Gate", "Dawn", "Offline"])
+    func aLateResponseOrErrorCannotAppearUnderANewTitle(_ requested: String) async {
+        let stub = SearchStub()
+        let model = ManualSearchModel(catalog: stub)
+        model.query = requested
+        await stub.beforeNextResponse { model.query = "Different card" }
+        await model.search()
+        #expect(model.query == "Different card")
+        #expect(model.matches.isEmpty)
+        #expect(model.message == nil)
+        #expect(!model.stale)
+        let requests = await stub.lookups
+        #expect(requests == [requested])
+    }
+
+    @Test func editingTheNumberBeforeAnExactResponsePreventsAnIncorrectPrinting() async {
+        let stub = SearchStub()
+        let model = ManualSearchModel(catalog: stub)
+        model.setCode = "TST"
+        model.collectorNumber = "42a"
+        await stub.beforeNextResponse { model.collectorNumber = "42b" }
+        await model.search()
+        #expect(model.collectorNumber == "42b")
+        #expect(model.matches.isEmpty)
+        #expect(model.message == nil)
+        let requests = await stub.lookups
+        #expect(requests == ["TST/42a"])
     }
 }
