@@ -187,4 +187,88 @@ struct CatalogCacheTests {
             try await service.exact(setCode: "TST", collectorNumber: "42a")
         }
     }
+
+    @Test func aKnownEnglishTitleFindsEveryCachedPrintingWithoutAnotherRequest() async throws {
+        let database = try AppDatabase()
+        let first = UUID()
+        let second = UUID()
+        let stub = CatalogStub([CatalogStub.list([
+            CatalogStub.card(first, number: "1"), CatalogStub.card(second, number: "2")
+        ])])
+        let initial = catalog(database, stub)
+        _ = try await initial.batch(ids: [second, first])
+        let fresh = try await initial.fuzzy(name: "  DAWN & DUSK ")
+        #expect(fresh.printings.map(\.id) == [first, second])
+        #expect(!fresh.isStale)
+        let attempts = await stub.requests.count
+        #expect(attempts == 1)
+
+        let offline = try await catalog(database, stub, at: 86_400).fuzzy(name: "Dawn & Dusk")
+        #expect(offline.printings == fresh.printings)
+        #expect(offline.isStale)
+        #expect(offline.warning == .unavailable)
+    }
+
+    @Test func refreshingByIDDoesNotRenewAnOldFuzzyAlias() async throws {
+        let database = try AppDatabase()
+        let id = UUID()
+        let card = CatalogStub.card(id)
+        let stub = CatalogStub([CatalogStub.reply(card), CatalogStub.list([card])])
+        let initial = try await catalog(database, stub).fuzzy(name: "Dwn & Dsk")
+        let later = catalog(database, stub, at: 86_400)
+        let batch = try await later.batch(ids: [id])
+        #expect(!batch.isStale)
+        let fuzzy = try await later.fuzzy(name: "dwn & dsk")
+        #expect(fuzzy.printings == initial.printings)
+        #expect(fuzzy.isStale)
+        #expect(fuzzy.warning == .unavailable)
+    }
+
+    @Test func batchKeepsCompletedPagesWhenTheNextPageIsThrottled() async throws {
+        let database = try AppDatabase()
+        let ids = (0..<76).map { _ in UUID() }
+        let first = Array(ids.prefix(75))
+        let stub = CatalogStub([
+            CatalogStub.list(first.enumerated().map { CatalogStub.card($0.element, number: String($0.offset)) }),
+            CatalogStub.reply("{}", status: 429)
+        ])
+        let response = try await catalog(database, stub).batch(ids: ids + first)
+        #expect(response.printings.map(\.id) == first)
+        #expect(response.warning == .throttled)
+        let stored = try await catalog(database, stub).batch(ids: first)
+        #expect(stored.printings == response.printings)
+        #expect(stored.warning == nil)
+        let attempts = await stub.requests.count
+        #expect(attempts == 2)
+    }
+
+    @Test func aRefreshNormalizesCaseWithoutChangingTheOwnedPrinting() async throws {
+        let database = try AppDatabase()
+        let id = UUID()
+        let original = CardPrinting(
+            id: id, oracleID: nil, name: "Dawn & Dusk", setCode: "tst", setName: "Test Edition",
+            collectorNumber: "42A", language: "en", typeLine: "Artifact", finishes: [.foil, .etched], imageURL: nil
+        )
+        let owned = try await database.add(original, finish: .foil, condition: .played, to: .collection, quantity: 1)
+        let stub = CatalogStub([CatalogStub.reply(CatalogStub.card(id))])
+        let service = catalog(database, stub)
+        let result = try await service.exact(setCode: "TST", collectorNumber: "42A")
+        #expect(!result.isStale)
+        #expect(result.warning == nil)
+        let normalized = try #require(result.printings.first)
+        #expect(normalized.id == id)
+        #expect(normalized.setCode == "TST")
+        #expect(normalized.collectorNumber == "42a")
+        let cached = try await service.batch(ids: [id])
+        #expect(cached == result)
+        let attempts = await stub.requests.count
+        #expect(attempts == 1)
+        let stored = try await database.copies(of: id, includeDeleted: true)
+        #expect(stored == owned)
+        _ = try await database.add(normalized, finish: .foil, condition: .played, to: .collection, quantity: 1)
+        _ = try await database.add(original, finish: .foil, condition: .played, to: .collection, quantity: 1)
+        let groups = try await database.groups(matching: .init())
+        #expect(groups.map(\.printing) == [normalized])
+        #expect(groups.map(\.quantity) == [3])
+    }
 }
