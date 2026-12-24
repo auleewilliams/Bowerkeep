@@ -24,11 +24,25 @@ struct ScryfallCard: Decodable, Sendable {
     let imageUris: [String: String]?
     let cardFaces: [Face]?
 
+    private static func hasContent(_ text: String) -> Bool {
+        !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
     func validate() throws {
         guard object == "card", lang == "en", games.contains("paper"),
-              !name.isEmpty, !set.isEmpty, !setName.isEmpty, !collectorNumber.isEmpty,
+              [name, set, setName, collectorNumber].allSatisfy(Self.hasContent),
+              (cardFaces ?? []).allSatisfy({ Self.hasContent($0.name) }),
               !finishes.isEmpty, finishes.allSatisfy({ CardFinish(rawValue: $0) != nil }) else {
             throw CatalogError.malformed
+        }
+        if let typeLine {
+            guard Self.hasContent(typeLine) else { throw CatalogError.malformed }
+        } else {
+            // Separators must never turn missing or blank face types into valid metadata.
+            guard let cardFaces, !cardFaces.isEmpty,
+                  cardFaces.allSatisfy({ Self.hasContent($0.typeLine ?? "") }) else {
+                throw CatalogError.malformed
+            }
         }
     }
 
@@ -36,7 +50,6 @@ struct ScryfallCard: Decodable, Sendable {
         try validate()
         let faces = cardFaces ?? []
         let type = typeLine ?? faces.compactMap(\.typeLine).joined(separator: " // ")
-        guard !type.isEmpty else { throw CatalogError.malformed }
         return CardPrinting(
             id: id, oracleID: oracleId, name: name, setCode: set.uppercased(), setName: setName,
             collectorNumber: collectorNumber, language: lang, typeLine: type,

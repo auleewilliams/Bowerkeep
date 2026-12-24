@@ -14,6 +14,8 @@ Expose domain printings through `CardCatalog`. The Scryfall client uses an ephem
 
 Cache English paper printings in SQLite using Scryfall IDs. The third migration adds persistent aliases for successful fuzzy matches. Each alias uses a SHA-256 digest of the normalized query as the local lookup key. This avoids keeping the original query text and does not guarantee secrecy for predictable titles. The alias has its own retrieval date so refreshing a printing by ID cannot renew an old name match. Exact and batch queries share the same printing rows. A cache hit lasts 24 hours from retrieval. Failed lookups never advance that timestamp. A refresh can update catalogue fields, but it cannot change the identity of a printing or move any physical copy.
 
+Name lookups first check English titles already stored by any endpoint. Multiple printings are ordered by set, collector number and ID. Fuzzy aliases cover other spellings. With the same UUID, name and language, a refresh can normalize capitalization of a set code or collector suffix. Missing required metadata or blank type lines leave the previous entry and timestamp intact.
+
 ## Consequences
 
 A stale result carries a warning so screens can explain why a refresh failed. Without cached data, a genuine miss returns an empty result. Malformed responses, throttling and outages surface as separate errors. An alias helps find a candidate. The recognition rules still determine whether there is enough evidence to identify the exact printing.

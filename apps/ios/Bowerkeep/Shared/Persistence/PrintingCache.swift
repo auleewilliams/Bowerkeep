@@ -14,6 +14,16 @@ extension AppDatabase: CatalogCache {
                         AND language = 'en' ORDER BY id
                     """, arguments: [setCode, collectorNumber])
             case let .fuzzy(title):
+                // A printing learned by set or ID is also available by its canonical name offline.
+                let named = try Row.fetchAll(db, sql: """
+                    SELECT *, cachedAt AS retrieved FROM printings
+                    WHERE name = ? COLLATE NOCASE AND language = 'en'
+                    ORDER BY setCode, collectorNumber, id
+                    """, arguments: [title])
+                if !named.isEmpty {
+                    rows = named
+                    break
+                }
                 // A later refresh by ID must not extend the lifetime of an older fuzzy match.
                 rows = try Row.fetchAll(db, sql: """
                     SELECT p.*, min(a.cachedAt, p.cachedAt) AS retrieved

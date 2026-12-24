@@ -64,8 +64,7 @@ enum InventoryRows {
         if cachedAt != nil,
            let row = try Row.fetchOne(db, sql: "SELECT * FROM printings WHERE id = ?", arguments: [card.id]) {
             let old = try printing(row)
-            guard old.setCode == card.setCode, old.collectorNumber == card.collectorNumber,
-                  old.name == card.name, old.language == card.language,
+            guard old.hasSameIdentity(as: card),
                   old.oracleID == nil || old.oracleID == card.oracleID,
                   old.finishes.isSubset(of: card.finishes) else {
                 throw CatalogError.malformed
@@ -79,6 +78,7 @@ enum InventoryRows {
                 typeLine, finishes, imageURL, releaseYear, frame, faceNames, cachedAt)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(id) DO UPDATE SET
+                setCode = excluded.setCode, collectorNumber = excluded.collectorNumber,
                 oracleID = excluded.oracleID, setName = excluded.setName, typeLine = excluded.typeLine,
                 finishes = excluded.finishes, imageURL = excluded.imageURL, releaseYear = excluded.releaseYear,
                 frame = excluded.frame, faceNames = excluded.faceNames, cachedAt = excluded.cachedAt

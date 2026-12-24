@@ -32,6 +32,13 @@ struct CardPrinting: Identifiable, Hashable, Sendable {
     var releaseYear: Int?
     var frame: String?
     var faceNames: [String] = []
+
+    /// Set codes and collector suffixes may change case. Never infer identity from them alone.
+    func hasSameIdentity(as other: CardPrinting) -> Bool {
+        id == other.id && language == other.language && name == other.name
+            && setCode.lowercased() == other.setCode.lowercased()
+            && collectorNumber.lowercased() == other.collectorNumber.lowercased()
+    }
 }
 
 struct SyncMetadata: Hashable, Sendable {
