@@ -20,6 +20,8 @@
 		0A0FDB70728FF7E6CDE610F7 /* InventoryRows.swift in Sources */ = {isa = PBXBuildFile; fileRef = 652E5978E4BEB03F98FDE235 /* InventoryRows.swift */; };
 		64A466EE1880FDED03BC7E3D /* PhysicalCopies.swift in Sources */ = {isa = PBXBuildFile; fileRef = 74BDCD327526D3AC494A9892 /* PhysicalCopies.swift */; };
 		0D9F670E4E68D6187674E627 /* Migrations.swift in Sources */ = {isa = PBXBuildFile; fileRef = BF101DD1C8C55A7776BF69DA /* Migrations.swift */; };
+		A1FA6AB3CA9A70FA93D674D5 /* CameraCaptureTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 87A26D8E0E668E6AE991B6E5 /* CameraCaptureTests.swift */; };
+		0443782A02764150B81984BB /* CameraFlowTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 549A35FB18B7A4C7337833A7 /* CameraFlowTests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -55,6 +57,8 @@
 		652E5978E4BEB03F98FDE235 /* InventoryRows.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InventoryRows.swift; sourceTree = "<group>"; };
 		74BDCD327526D3AC494A9892 /* PhysicalCopies.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhysicalCopies.swift; sourceTree = "<group>"; };
 		BF101DD1C8C55A7776BF69DA /* Migrations.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Migrations.swift; sourceTree = "<group>"; };
+		87A26D8E0E668E6AE991B6E5 /* CameraCaptureTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraCaptureTests.swift; sourceTree = "<group>"; };
+		549A35FB18B7A4C7337833A7 /* CameraFlowTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraFlowTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -170,6 +174,7 @@
 			children = (
 				B10000000000000000000004 /* BowerkeepSmokeTests.swift */,
 				07C4C12E33AEF5762F661DB4 /* PersistenceTests.swift */,
+				87A26D8E0E668E6AE991B6E5 /* CameraCaptureTests.swift */,
 			);
 			path = BowerkeepTests;
 			sourceTree = "<group>";
@@ -178,6 +183,7 @@
 			isa = PBXGroup;
 			children = (
 				B10000000000000000000005 /* BowerkeepUITests.swift */,
+				549A35FB18B7A4C7337833A7 /* CameraFlowTests.swift */,
 			);
 			path = BowerkeepUITests;
 			sourceTree = "<group>";
@@ -340,6 +346,7 @@
 			files = (
 				A10000000000000000000005 /* BowerkeepSmokeTests.swift in Sources */,
 				146903D3024A7702185D6816 /* PersistenceTests.swift in Sources */,
+				A1FA6AB3CA9A70FA93D674D5 /* CameraCaptureTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -348,6 +355,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				A10000000000000000000006 /* BowerkeepUITests.swift in Sources */,
+				0443782A02764150B81984BB /* CameraFlowTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
