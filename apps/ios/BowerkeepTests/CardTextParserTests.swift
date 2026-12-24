@@ -198,4 +198,59 @@ struct CardTextParserTests {
         #expect(titleOnly.setCode.state == .missing)
         #expect(titleOnly.language.state == .missing)
     }
+
+    @Test(arguments: ["R 0042 / 269 / 300", "12 / 13 / 14", "© 1993 / 2024", "(c) 1999/2000",
+                      "R 0123 / XYZ", "R 0001 / 12  /  42", "23/045 / 300"])
+    func aBrokenFractionOrCopyrightDateCannotSupplyACollectorNumber(_ raw: String) {
+        let card = CardTextParser.parse([OCRLine(.footer, raw, confidence: 1)])
+        #expect(card.collectorNumber.state == .missing)
+        #expect(card.collectorNumber.needsReview)
+    }
+
+    @Test func oneTokenCannotSupplyBothCollectorAndSet() {
+        let card = CardTextParser.parse([OCRLine(.footer, "P 248s • EN", confidence: 0.98)])
+        #expect(card.collectorNumber.value == "248s")
+        #expect(card.setCode.state == .missing)
+        let realCode = CardTextParser.parse([OCRLine(.footer, "R 0042 40K • EN", confidence: 0.97)])
+        #expect(realCode.setCode.value == "40K")
+        #expect(realCode.collectorNumber.value == "42")
+        let suffix = CardTextParser.parse([OCRLine(.footer, "P 022a/245 M TST • EN", confidence: 0.98)])
+        #expect(suffix.setCode.value == "TST")
+        #expect(suffix.collectorNumber.value == "22a")
+    }
+
+    @Test(arguments: ["Illus. Yan En Li", "Illus. Ana de Silva", "ANA DE SILVA",
+                      "© 2024 Fan En Studio", "Sketch by Ben It"])
+    func artistCreditsCannotSupplyACodeAndLanguage(_ credit: String) {
+        let card = CardTextParser.parse([OCRLine(.footer, credit, confidence: 1)])
+        #expect(card.setCode.state == .missing)
+        #expect(card.language.state == .missing)
+    }
+
+    @Test(arguments: ["o", "l", "I", "O"])
+    func ambiguousLetterSuffixesRemainVisibleAndRequireReview(_ suffix: String) {
+        let letter = OCRLine(.footer, "R 001\(suffix)", confidence: 0.97)
+        let digit = OCRLine(.footer, "R 0010", confidence: 1)
+        let evidence = CardTextParser.parse([letter]).collectorNumber
+        #expect(evidence.value == "1\(suffix)")
+        #expect(evidence.needsReview)
+        let conflict = CardTextParser.parse([letter, digit]).collectorNumber
+        #expect(conflict.state == .conflict)
+        #expect(conflict.sources == [letter, digit])
+    }
+
+    @Test func separateFooterObservationsPreserveProvenanceAndConflictingLanguage() {
+        let set = OCRLine(.footer, "TST •", confidence: 0.86)
+        let language = OCRLine(.footer, "EN", confidence: 0.94)
+        let card = CardTextParser.parse([set, language])
+        #expect(card.setCode.value == "TST")
+        #expect(card.setCode.sources == [set])
+        #expect(card.language.value == "en")
+        #expect(card.language.sources == [language])
+        let conflicting = CardTextParser.parse([
+            OCRLine(.footer, "TST • EN", confidence: 1),
+            OCRLine(.footer, "FR", confidence: 0.89)
+        ])
+        #expect(conflicting.language.state == .conflict)
+    }
 }
