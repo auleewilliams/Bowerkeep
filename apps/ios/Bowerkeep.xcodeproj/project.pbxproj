@@ -34,6 +34,9 @@
 		1BBCDE4614C442B3FCC3C035 /* ManualSearchTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = AF7005D780F496DBED89A513 /* ManualSearchTests.swift */; };
 		C76C2C5BAFB4F8E041EA0CF7 /* SimulatedScanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6AC1932BCBBBDF313C10021F /* SimulatedScanner.swift */; };
 		1D101549232A7103CEE39551 /* CameraScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6DE59CECAEAFA6AE5459EAF5 /* CameraScreen.swift */; };
+		41F883FD47C97CB139E4BF5C /* ManualSearchModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1AB2012355F8BC7AB072C008 /* ManualSearchModel.swift */; };
+		F9B53D373C07DE33A08F051E /* ManualSearchSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 20595102EF0678FD852C044A /* ManualSearchSheet.swift */; };
+		1CB5DFABA8F47EDAF8DC74B5 /* CameraFlow.swift in Sources */ = {isa = PBXBuildFile; fileRef = A3E82469B8641C4B9E392191 /* CameraFlow.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -83,6 +86,9 @@
 		AF7005D780F496DBED89A513 /* ManualSearchTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ManualSearchTests.swift; sourceTree = "<group>"; };
 		6AC1932BCBBBDF313C10021F /* SimulatedScanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SimulatedScanner.swift; sourceTree = "<group>"; };
 		6DE59CECAEAFA6AE5459EAF5 /* CameraScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraScreen.swift; sourceTree = "<group>"; };
+		1AB2012355F8BC7AB072C008 /* ManualSearchModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ManualSearchModel.swift; sourceTree = "<group>"; };
+		20595102EF0678FD852C044A /* ManualSearchSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ManualSearchSheet.swift; sourceTree = "<group>"; };
+		A3E82469B8641C4B9E392191 /* CameraFlow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraFlow.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -163,6 +169,9 @@
 				3D1FDF75297571BBAA42E05A /* CameraPreview.swift */,
 				6AC1932BCBBBDF313C10021F /* SimulatedScanner.swift */,
 				6DE59CECAEAFA6AE5459EAF5 /* CameraScreen.swift */,
+				1AB2012355F8BC7AB072C008 /* ManualSearchModel.swift */,
+				20595102EF0678FD852C044A /* ManualSearchSheet.swift */,
+				A3E82469B8641C4B9E392191 /* CameraFlow.swift */,
 			);
 			path = Scan;
 			sourceTree = "<group>";
@@ -395,6 +404,9 @@
 				BA060A6DD7699FBBFE7344CF /* CameraPreview.swift in Sources */,
 				C76C2C5BAFB4F8E041EA0CF7 /* SimulatedScanner.swift in Sources */,
 				1D101549232A7103CEE39551 /* CameraScreen.swift in Sources */,
+				41F883FD47C97CB139E4BF5C /* ManualSearchModel.swift in Sources */,
+				F9B53D373C07DE33A08F051E /* ManualSearchSheet.swift in Sources */,
+				1CB5DFABA8F47EDAF8DC74B5 /* CameraFlow.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

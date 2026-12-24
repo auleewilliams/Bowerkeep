@@ -2,6 +2,15 @@
 import AVFoundation
 import Foundation
 
+extension CameraFlow {
+    @MainActor
+    static func simulator(arguments: [String]) -> Self {
+        let access: CameraAccess = arguments.contains("-BowerkeepCameraDenied") ? .denied : .authorized
+        let model = ScanCameraModel(permission: SimulatedAuthorization(access: access), camera: SimulatedScanner())
+        return Self(model: model, catalog: SimulatedCatalog())
+    }
+}
+
 /// The simulator never opens a camera or synthesizes a photo. It supplies text at the same
 /// boundary as the device OCR callback. These types and launch arguments are absent in Release.
 struct SimulatedAuthorization: CameraAuthorizing {
