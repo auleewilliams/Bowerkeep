@@ -46,7 +46,10 @@ actor ScryfallClient {
 
     func collection(ids: [UUID]) async throws -> [ScryfallCard] {
         struct Page: Decodable {
+            struct Identifier: Decodable { let id: UUID }
             let object: String
+            let hasMore: Bool
+            let notFound: [Identifier]?
             let data: [ScryfallCard]
         }
 
@@ -61,14 +64,20 @@ actor ScryfallClient {
             request.httpBody = try JSONEncoder().encode(["identifiers": batch.map { ["id": $0] }])
             guard let data = try await send(request) else { throw CatalogError.unavailable }
             let page = try Self.decode(Page.self, from: data)
-            guard page.object == "list" else { throw CatalogError.malformed }
+            guard page.object == "list", !page.hasMore else { throw CatalogError.malformed }
 
+            // Every requested ID must be returned or explicitly identified as missing, exactly once.
+            var outstanding = Set(batch)
             var byID: [UUID: ScryfallCard] = [:]
             for card in page.data {
                 try card.validate()
-                guard batch.contains(card.id), byID[card.id] == nil else { throw CatalogError.malformed }
+                guard outstanding.remove(card.id) != nil else { throw CatalogError.malformed }
                 byID[card.id] = card
             }
+            for missing in page.notFound ?? [] {
+                guard outstanding.remove(missing.id) != nil else { throw CatalogError.malformed }
+            }
+            guard outstanding.isEmpty else { throw CatalogError.malformed }
             output += batch.compactMap { byID[$0] }
         }
         return output
@@ -135,13 +144,15 @@ actor ScryfallClient {
             try Task.checkCancellation()
             throw CatalogError.unavailable
         }
+        // A rate limit applies to the entire client even when this caller no longer needs the result.
+        if response.status == 429 {
+            blockedUntil = await clock.now + .seconds(max(1, response.retryAfter ?? 60))
+        }
         try Task.checkCancellation()
         switch response.status {
         case 200: return response.body
         case 404: return nil
-        case 429:
-            blockedUntil = await clock.now + .seconds(max(1, response.retryAfter ?? 60))
-            throw CatalogError.throttled
+        case 429: throw CatalogError.throttled
         default: throw CatalogError.unavailable
         }
     }
