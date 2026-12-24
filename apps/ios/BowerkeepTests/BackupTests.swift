@@ -175,6 +175,7 @@ struct BackupTests {
     enum Invalid: CaseIterable {
         case empty, csv, truncated, future, foreign, incomplete, brokenIndex, orphan, trigger
         case unreadableFinish, badOrigin, violatedCheck, unsupportedFinish, deletedDeck
+        case badCandidateIDs, invalidRate, nonpositiveRate
     }
 
     @Test(arguments: Invalid.allCases)
@@ -211,6 +212,12 @@ struct BackupTests {
                     try db.execute(sql: "UPDATE copies SET finish = 'nonfoil'")
                 case .deletedDeck:
                     try db.execute(sql: "UPDATE decks SET deletedAt = modifiedAt")
+                case .badCandidateIDs:
+                    try db.execute(sql: "UPDATE recognitionEvents SET candidates = '[1]'")
+                case .invalidRate:
+                    try db.execute(sql: "UPDATE exchangeRates SET rate = '1.5oops'")
+                case .nonpositiveRate:
+                    try db.execute(sql: "UPDATE exchangeRates SET rate = '-1'")
                 case .trigger:
                     try db.execute(sql: """
                         CREATE TRIGGER preventEdit BEFORE UPDATE ON copies
@@ -260,7 +267,7 @@ struct BackupTests {
         defer { files.cleanUp() }
         try await populate(files.live)
         let original = try snapshot(files.live)
-        let store = try AppDatabase(url: files.live, backupCheckpoint: { step in
+        let store = try AppDatabase(url: files.live, exportDirectory: files.root, backupCheckpoint: { step in
             if step == .writingExport { throw Interruption.simulated }
         })
         let backup: any BackupService = store
@@ -322,5 +329,81 @@ struct BackupTests {
         await #expect(throws: (any Error).self) { try await backup.restore(earlier) }
         let unchanged = try await store.decks(includeDeleted: false)
         #expect(unchanged == [current])
+    }
+
+    @Test func aReadOnlyDocumentProducesAWritableCollectionWithoutModifyingTheSource() async throws {
+        let files = try Files()
+        defer { files.cleanUp() }
+        try await populate(files.incoming)
+        let manager = FileManager.default
+        try manager.setAttributes([.posixPermissions: 0o444], ofItemAtPath: files.incoming.path)
+        let original = try Data(contentsOf: files.incoming)
+        let store = try AppDatabase(url: files.live)
+        let backup: any BackupService = store
+        let report = try await backup.inspect(files.incoming)
+        try await backup.restore(report)
+        let newDeck = try await store.createDeck(named: "Writable")
+        let reopened = try AppDatabase(url: files.live)
+        let saved = try await reopened.decks(includeDeleted: false)
+        #expect(saved.contains(newDeck))
+        let attributes = try manager.attributesOfItem(atPath: files.incoming.path)
+        #expect((attributes[.posixPermissions] as? NSNumber)?.intValue == 0o444)
+        #expect(try Data(contentsOf: files.incoming) == original)
+    }
+
+    @Test func aLegacyPrintingAcceptedByTheRepositoryDoesNotBlockRollbackCreation() async throws {
+        let files = try Files()
+        defer { files.cleanUp() }
+        let store = try AppDatabase(url: files.live)
+        _ = try await store.add(.fixture(name: " "), finish: .foil, condition: .played, to: .collection, quantity: 1)
+        let before = try snapshot(files.live)
+        let backup: any BackupService = store
+        let file = try await backup.createBackup()
+        defer { try? FileManager.default.removeItem(at: file) }
+        #expect(try snapshot(file) == before)
+        let report = try await backup.inspect(file)
+        try await backup.restore(report)
+        #expect(try snapshot(files.live) == before)
+    }
+
+    @Test(arguments: [BackupCheckpoint.beforeInstall, .afterInstall])
+    func changingDataWithoutChangingCountsRollsBackTheWholeCollection(point: BackupCheckpoint) async throws {
+        let files = try Files()
+        defer { files.cleanUp() }
+        try await populate(files.live)
+        try await populate(files.incoming)
+        let original = try snapshot(files.live)
+        let store = try AppDatabase(url: files.live, backupCheckpoint: { step in
+            guard step == point else { return }
+            let file = step == .beforeInstall ? BackupFiles(live: files.live).candidate : files.live
+            let altered = try DatabaseQueue(path: file.path)
+            defer { try? altered.close() }
+            try altered.write { db in
+                try db.execute(sql: "UPDATE decks SET name = 'Changed in transit'")
+            }
+        })
+        let backup: any BackupService = store
+        let report = try await backup.inspect(files.incoming)
+        await #expect(throws: InventoryError.invalidRecord) { try await backup.restore(report) }
+        #expect(try snapshot(files.live) == original)
+        let added = try await store.createDeck(named: "After rollback")
+        let saved = try await store.decks(includeDeleted: false)
+        #expect(saved.contains(added))
+    }
+
+    @Test func discardedInspectionsDeleteTheirPrivateCopyAndCannotBeConfirmed() async throws {
+        let files = try Files()
+        defer { files.cleanUp() }
+        try await populate(files.incoming)
+        let store = try AppDatabase(url: files.live)
+        let backup: any BackupService = store
+        let original = try snapshot(files.live)
+        let report = try await backup.inspect(files.incoming)
+        let candidate = BackupFiles(live: files.live).candidate
+        #expect(FileManager.default.fileExists(atPath: candidate.path))
+        await backup.discardInspection(report)
+        #expect(!FileManager.default.fileExists(atPath: candidate.path))
+        await #expect(throws: (any Error).self) { try await backup.restore(report) }
+        #expect(try snapshot(files.live) == original)
     }
 }

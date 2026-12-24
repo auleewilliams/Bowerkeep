@@ -14,9 +14,10 @@ actor AppDatabase: CollectionRepository {
 
     init(
         url: URL, deviceID: UUID = UUID(),
+        exportDirectory: URL = FileManager.default.temporaryDirectory,
         backupCheckpoint: @escaping @Sendable (BackupCheckpoint) throws -> Void = { _ in }
     ) throws {
-        let files = BackupFiles(live: url)
+        let files = BackupFiles(live: url, exportDirectory: exportDirectory)
         try files.recoverIfNeeded()
         files.removeStaging()
         try self.init(

@@ -16,6 +16,7 @@ struct PendingImport: Sendable {
 /// Every file involved in replacement lives on the same volume as the private database.
 struct BackupFiles: Sendable {
     let live: URL
+    var exportDirectory: URL = FileManager.default.temporaryDirectory
 
     private var staging: URL { live.appendingPathExtension("restore-stage") }
     var candidate: URL { staging.appending(path: "candidate.sqlite") }

@@ -3,8 +3,8 @@ import GRDB
 
 extension AppDatabase: BackupService {
     func createBackup() throws -> URL {
-        let output = FileManager.default.temporaryDirectory
-            .appending(path: "Bowerkeep-\(UUID().uuidString).bowerkeep")
+        let directory = backupFiles?.exportDirectory ?? FileManager.default.temporaryDirectory
+        let output = directory.appending(path: "Bowerkeep-\(UUID().uuidString).bowerkeep")
         do {
             try writeSnapshot(to: output, phase: .writingExport)
             return output
