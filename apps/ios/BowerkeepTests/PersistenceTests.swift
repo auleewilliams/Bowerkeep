@@ -265,6 +265,20 @@ struct PersistenceTests {
         }
     }
 
+    @Test func anEmptyDatabaseClaimedByAnotherAppIsNotAvailable() throws {
+        let queue = try DatabaseQueue()
+        try queue.write { db in try db.execute(sql: "PRAGMA application_id = 12345") }
+        #expect(throws: InventoryError.unsupportedSchema) { try AppDatabase(store: queue) }
+        try queue.read { db in
+            let identifier = try Int.fetchOne(db, sql: "PRAGMA application_id")
+            let version = try Int.fetchOne(db, sql: "PRAGMA user_version")
+            let tables = try String.fetchAll(db, sql: "SELECT name FROM sqlite_master WHERE type = 'table'")
+            #expect(identifier == 12345)
+            #expect(version == 0)
+            #expect(tables.isEmpty)
+        }
+    }
+
     @Test func interruptedFirstMigrationCanResumeFromEmptyHistory() throws {
         let queue = try DatabaseQueue()
         try queue.write { db in
