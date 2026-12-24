@@ -127,6 +127,9 @@ extension AppDatabase {
                 CREATE INDEX printings_englishNumber
                     ON printings(setCode COLLATE NOCASE, collectorNumber COLLATE NOCASE)
                     WHERE language = 'en';
+                CREATE INDEX printings_englishTitle
+                    ON printings(name COLLATE swiftCaseInsensitiveCompare)
+                    WHERE language = 'en';
                 PRAGMA user_version = 3;
                 """)
         }

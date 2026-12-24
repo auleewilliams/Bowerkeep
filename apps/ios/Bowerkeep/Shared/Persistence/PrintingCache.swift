@@ -17,7 +17,7 @@ extension AppDatabase: CatalogCache {
                 // A printing learned by set or ID is also available by its canonical name offline.
                 let named = try Row.fetchAll(db, sql: """
                     SELECT *, cachedAt AS retrieved FROM printings
-                    WHERE name = ? COLLATE NOCASE AND language = 'en'
+                    WHERE name = ? COLLATE swiftCaseInsensitiveCompare AND language = 'en'
                     ORDER BY setCode, collectorNumber, id
                     """, arguments: [title])
                 if !named.isEmpty {

@@ -18,7 +18,7 @@ struct ScryfallCatalog: CardCatalog {
     func fuzzy(name: String) async throws -> CatalogResult {
         let title = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !title.isEmpty else { throw CatalogError.invalidQuery }
-        let alias = title.lowercased()
+        let alias = title.lowercased().precomposedStringWithCanonicalMapping
         let hits = try await cache.cachedPrintings(for: .fuzzy(alias))
         return try await lookup(hits, alias: alias) { try await client.fuzzy(name: title) }
     }
@@ -29,8 +29,11 @@ struct ScryfallCatalog: CardCatalog {
         try Task.checkCancellation()
         let date = now()
         let previous = hits.map(\.printing)
-        if !hits.isEmpty, hits.allSatisfy({ $0.isFresh(at: date) }) {
-            return CatalogResult(printings: previous, isStale: false)
+        // The named endpoint only returns one printing. Another name request cannot
+        // refresh every older edition, so leave those timestamps to the ID refresh.
+        let hasStale = hits.contains { !$0.isFresh(at: date) }
+        if !hits.isEmpty, !hasStale || (alias != nil && hits.contains { $0.isFresh(at: date) }) {
+            return CatalogResult(printings: previous, isStale: hasStale)
         }
 
         do {
@@ -40,7 +43,16 @@ struct ScryfallCatalog: CardCatalog {
             if alias == nil, previous.contains(where: { $0.id != printing.id }) {
                 throw CatalogError.malformed
             }
-            try await cache.cachePrintings([printing], alias: alias, at: now())
+            let retrieved = now()
+            try await cache.cachePrintings([printing], alias: alias, at: retrieved)
+            if let alias {
+                // Apply the same canonical-title precedence and ordering as an offline lookup.
+                let named = try await cache.cachedPrintings(for: .fuzzy(alias))
+                return CatalogResult(
+                    printings: named.map(\.printing),
+                    isStale: named.contains { !$0.isFresh(at: retrieved) }
+                )
+            }
             return CatalogResult(printings: [printing], isStale: false)
         } catch let error as CatalogError {
             guard !previous.isEmpty || error == .notFound else { throw error }

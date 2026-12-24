@@ -31,6 +31,7 @@ struct ScryfallCard: Decodable, Sendable {
     func validate() throws {
         guard object == "card", lang == "en", games.contains("paper"),
               [name, set, setName, collectorNumber].allSatisfy(Self.hasContent),
+              [frame, releasedAt].compactMap({ $0 }).allSatisfy(Self.hasContent),
               (cardFaces ?? []).allSatisfy({ Self.hasContent($0.name) }),
               !finishes.isEmpty, finishes.allSatisfy({ CardFinish(rawValue: $0) != nil }) else {
             throw CatalogError.malformed
