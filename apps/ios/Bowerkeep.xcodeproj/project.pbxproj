@@ -28,6 +28,7 @@
 		F33757A41406D4193FFDF8D1 /* CameraOCR.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2AF0A0CA75474C832A8FC4AA /* CameraOCR.swift */; };
 		43403E9E7187B4DFC0F5D7A9 /* DeviceCamera.swift in Sources */ = {isa = PBXBuildFile; fileRef = 72FF3294A6C80C22C5CADF92 /* DeviceCamera.swift */; };
 		247483A10B7A01E6D8CF2401 /* CameraModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6A259135770F99568EAF0F5A /* CameraModelTests.swift */; };
+		F3517B502CD8AF22BBA9C8CF /* ScanCameraModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2FD31F9EF0BA1D7EE51071A6 /* ScanCameraModel.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -71,6 +72,7 @@
 		2AF0A0CA75474C832A8FC4AA /* CameraOCR.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraOCR.swift; sourceTree = "<group>"; };
 		72FF3294A6C80C22C5CADF92 /* DeviceCamera.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeviceCamera.swift; sourceTree = "<group>"; };
 		6A259135770F99568EAF0F5A /* CameraModelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraModelTests.swift; sourceTree = "<group>"; };
+		2FD31F9EF0BA1D7EE51071A6 /* ScanCameraModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScanCameraModel.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -143,7 +145,14 @@
 			path = Features;
 			sourceTree = "<group>";
 		};
-		C10000000000000000000005 /* Scan */ = {isa = PBXGroup; children = (); path = Scan; sourceTree = "<group>"; };
+		C10000000000000000000005 /* Scan */ = {
+			isa = PBXGroup;
+			children = (
+				2FD31F9EF0BA1D7EE51071A6 /* ScanCameraModel.swift */,
+			);
+			path = Scan;
+			sourceTree = "<group>";
+		};
 		C10000000000000000000006 /* Collection */ = {isa = PBXGroup; children = (); path = Collection; sourceTree = "<group>"; };
 		C10000000000000000000007 /* Decks */ = {isa = PBXGroup; children = (); path = Decks; sourceTree = "<group>"; };
 		C10000000000000000000008 /* Value */ = {isa = PBXGroup; children = (); path = Value; sourceTree = "<group>"; };
@@ -366,6 +375,7 @@
 				D92D58656B2D5724A93B461D /* CameraSource.swift in Sources */,
 				F33757A41406D4193FFDF8D1 /* CameraOCR.swift in Sources */,
 				43403E9E7187B4DFC0F5D7A9 /* DeviceCamera.swift in Sources */,
+				F3517B502CD8AF22BBA9C8CF /* ScanCameraModel.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
