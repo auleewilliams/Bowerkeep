@@ -56,23 +56,37 @@ enum InventoryRows {
         return try printing(row)
     }
 
-    static func insertPrinting(_ card: CardPrinting, in db: Database) throws {
+    static func insertPrinting(_ card: CardPrinting, in db: Database, cachedAt: Date? = nil) throws {
         guard card.language == "en", !card.name.isEmpty, !card.setCode.isEmpty,
               !card.collectorNumber.isEmpty, !card.finishes.isEmpty else {
             throw InventoryError.invalidPrinting
+        }
+        if cachedAt != nil,
+           let row = try Row.fetchOne(db, sql: "SELECT * FROM printings WHERE id = ?", arguments: [card.id]) {
+            let old = try printing(row)
+            guard old.setCode == card.setCode, old.collectorNumber == card.collectorNumber,
+                  old.name == card.name, old.language == card.language,
+                  old.oracleID == nil || old.oracleID == card.oracleID,
+                  old.finishes.isSubset(of: card.finishes) else {
+                throw CatalogError.malformed
+            }
         }
         let finishes = CardFinish.allCases.filter(card.finishes.contains)
         let finishJSON = String(decoding: try JSONEncoder().encode(finishes), as: UTF8.self)
         let faceJSON = String(decoding: try JSONEncoder().encode(card.faceNames), as: UTF8.self)
         try db.execute(sql: """
             INSERT INTO printings (id, oracleID, name, setCode, setName, collectorNumber, language,
-                typeLine, finishes, imageURL, releaseYear, frame, faceNames)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            ON CONFLICT(id) DO NOTHING
+                typeLine, finishes, imageURL, releaseYear, frame, faceNames, cachedAt)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(id) DO UPDATE SET
+                oracleID = excluded.oracleID, setName = excluded.setName, typeLine = excluded.typeLine,
+                finishes = excluded.finishes, imageURL = excluded.imageURL, releaseYear = excluded.releaseYear,
+                frame = excluded.frame, faceNames = excluded.faceNames, cachedAt = excluded.cachedAt
+            WHERE excluded.cachedAt IS NOT NULL
             """, arguments: [
                 card.id, card.oracleID, card.name, card.setCode, card.setName, card.collectorNumber,
                 card.language, card.typeLine, finishJSON, card.imageURL?.absoluteString, card.releaseYear,
-                card.frame, faceJSON
+                card.frame, faceJSON, cachedAt?.timeIntervalSinceReferenceDate
             ])
     }
 

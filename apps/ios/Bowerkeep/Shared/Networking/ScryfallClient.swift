@@ -1,14 +1,8 @@
 import Foundation
 
-enum CatalogError: Error, Equatable {
-    case invalidQuery
-    case malformed
-    case throttled
-    case unavailable
-}
-
 /// One instance serves all lookups, including price refreshes, so they share the same rate limit.
 actor ScryfallClient {
+    static let batchLimit = 75
     private let transport: any HTTPTransport
     private let clock: any RequestClock
     private var nextRequest: Duration = .zero
@@ -56,8 +50,8 @@ actor ScryfallClient {
         var seen = Set<UUID>()
         let unique = ids.filter { seen.insert($0).inserted }
         var output: [ScryfallCard] = []
-        for start in stride(from: 0, to: unique.count, by: 75) {
-            let batch = unique[start...].prefix(75)
+        for start in stride(from: 0, to: unique.count, by: Self.batchLimit) {
+            let batch = unique[start...].prefix(Self.batchLimit)
             var request = try Self.request(path: "/cards/collection")
             request.httpMethod = "POST"
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
