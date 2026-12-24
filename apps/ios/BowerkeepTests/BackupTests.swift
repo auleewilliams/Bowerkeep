@@ -1,0 +1,262 @@
+import Foundation
+import GRDB
+import Testing
+@testable import Bowerkeep
+
+struct BackupTests {
+    private struct Files {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        var live: URL { root.appending(path: "library.sqlite") }
+        var incoming: URL { root.appending(path: "import.bowerkeep") }
+
+        init() throws {
+            try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        }
+
+        func cleanUp() {
+            try? FileManager.default.removeItem(at: root)
+        }
+    }
+
+    private enum Interruption: Error { case simulated }
+
+    /// Compare every stored column, including revision metadata, tombstones and migration history.
+    private func snapshot(_ url: URL) throws -> [String: [[DatabaseValue]]] {
+        var config = Configuration()
+        config.readonly = true
+        let queue = try DatabaseQueue(path: url.path, configuration: config)
+        defer { try? queue.close() }
+        return try queue.read { db in
+            let names = try String.fetchAll(db, sql: """
+                SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT GLOB 'sqlite_*'
+                """)
+            var tables = [String: [[DatabaseValue]]]()
+            for name in names {
+                let rows = try Row.fetchAll(db, sql: "SELECT * FROM \(name.quotedDatabaseIdentifier) ORDER BY rowid")
+                tables[name] = rows.map { Array($0.databaseValues) }
+            }
+            return tables
+        }
+    }
+
+    private func populate(_ file: URL) async throws {
+        let queue = try DatabaseQueue(path: file.path)
+        defer { try? queue.close() }
+        let store = try AppDatabase(store: queue)
+        let card = CardPrinting.fixture(finishes: [.foil, .etched])
+        let deck = try await store.createDeck(named: "Lanterns")
+        let old = try await store.createDeck(named: "Former deck")
+        try await store.deleteDeck(old.id)
+        let copies = try await store.add(card, finish: .etched, condition: .played, to: .deck(deck.id), quantity: 3)
+        _ = try await store.update(try #require(copies.first).id, .commander(true))
+        _ = try await store.update(try #require(copies.last).id, .delete)
+        let session = UUID()
+        try await queue.write { db in
+            try db.execute(sql: """
+                INSERT INTO scanSessions (id, deckID, defaultCondition, startedAt, endedAt,
+                    createdAt, modifiedAt, revision, originDeviceID)
+                VALUES (?, ?, 'played', 1, 2, 1, 2, 2, ?)
+                """, arguments: [session, deck.id, deck.sync.originDeviceID])
+            try db.execute(sql: """
+                INSERT INTO recognitionEvents (id, sessionID, recordedAt, outcome, confidence, candidates,
+                    resolvedPrintingID, corrected, latencyMilliseconds, createdAt, modifiedAt, revision, originDeviceID)
+                VALUES (?, ?, 2, 'reviewed', 0.7, json_array(?), ?, 1, 50, 2, 2, 1, ?)
+                """, arguments: [UUID(), session, card.id.uuidString, card.id, deck.sync.originDeviceID])
+            try db.execute(sql: """
+                INSERT INTO prices (printingID, finish, currency, minorUnits, source, retrievedAt)
+                VALUES (?, 'etched', 'USD', 1275, 'Fixture', 500)
+                """, arguments: [card.id])
+            try db.execute(sql: """
+                INSERT INTO exchangeRates (base, quote, rate, source, effectiveAt, retrievedAt)
+                VALUES ('USD', 'AUD', '1.506', 'Fixture', 400, 500);
+                INSERT INTO settings (key, value) VALUES ('testPreference', 'kept');
+                """)
+        }
+    }
+
+    @Test func roundTripPreservesEveryTableAndReopensForReadingAndWriting() async throws {
+        let files = try Files()
+        defer { files.cleanUp() }
+        try await populate(files.live)
+        let before = try snapshot(files.live)
+        let store = try AppDatabase(url: files.live)
+        let backup: any BackupService = store
+        let file = try await backup.createBackup()
+        defer { try? FileManager.default.removeItem(at: file) }
+        #expect(file.pathExtension == "bowerkeep")
+        #expect(try snapshot(file) == before)
+
+        let previous = try await store.createDeck(named: "After snapshot")
+        let inspection = try await backup.inspect(file)
+        #expect(inspection.copies == 2)
+        #expect(inspection.decks == 1)
+        #expect(inspection.schemaVersion == AppDatabase.migrations.migrations.count)
+        let decks = try await store.decks(includeDeleted: true)
+        #expect(decks.contains(previous))
+        try await backup.restore(inspection)
+        #expect(try snapshot(files.live) == before)
+        let active = try await store.copies(of: nil, includeDeleted: false)
+        #expect(active.count == 2)
+        #expect(active.filter(\.isCommander).count == 1)
+        let commander = try #require(active.first(where: \.isCommander))
+        let moved = try await store.update(commander.id, .move(.collection))
+        #expect(!moved.isCommander)
+        let reopened = try AppDatabase(url: files.live)
+        let saved = try await reopened.copies(of: nil, includeDeleted: true)
+        #expect(saved.count == 3)
+        #expect(saved.contains(moved))
+        #expect(saved.filter { $0.sync.deletedAt != nil }.count == 1)
+        let created = try await reopened.createDeck(named: "After restore")
+        #expect(created.sync.originDeviceID == commander.sync.originDeviceID)
+    }
+
+    @Test func restoreIsBoundToTheInspectedSnapshotAndCannotBeReplayed() async throws {
+        let files = try Files()
+        defer { files.cleanUp() }
+        try await populate(files.incoming)
+        let expected = try snapshot(files.incoming)
+        let store = try AppDatabase(url: files.live)
+        let backup: any BackupService = store
+        let current = try await store.createDeck(named: "Untouched")
+        let inspection = try await backup.inspect(files.incoming)
+        let forged = BackupInspection(id: inspection.id, schemaVersion: inspection.schemaVersion, copies: 0, decks: 0)
+        await #expect(throws: (any Error).self) { try await backup.restore(forged) }
+        let unchanged = try await store.decks(includeDeleted: false)
+        #expect(unchanged == [current])
+
+        let confirmed = try await backup.inspect(files.incoming)
+        try Data("different file".utf8).write(to: files.incoming, options: .atomic)
+        try await backup.restore(confirmed)
+        #expect(try snapshot(files.live) == expected)
+        let next = try await store.createDeck(named: "Newer edit")
+        await #expect(throws: (any Error).self) { try await backup.restore(confirmed) }
+        let final = try await store.decks(includeDeleted: true)
+        #expect(final.contains(next))
+        #expect(next.sync.originDeviceID == final.first(where: { $0.name == "Lanterns" })?.sync.originDeviceID)
+    }
+
+    @Test(arguments: AppDatabase.migrations.migrations.indices)
+    func inspectMigratesAPrivateCopyOfEachSupportedVersion(index: Int) async throws {
+        let files = try Files()
+        defer { files.cleanUp() }
+        let queue = try DatabaseQueue(path: files.incoming.path)
+        let migrator = AppDatabase.migrations
+        try migrator.migrate(queue, upTo: migrator.migrations[index])
+        let device = UUID()
+        let deck = UUID()
+        try await queue.write { db in
+            try db.execute(sql: "INSERT INTO settings (key, value) VALUES ('originDeviceID', ?)",
+                           arguments: [device.uuidString])
+            try db.execute(sql: """
+                INSERT INTO decks (id, name, createdAt, modifiedAt, revision, originDeviceID)
+                VALUES (?, 'Legacy', 10, 42, 7, ?)
+                """, arguments: [deck, device])
+        }
+        try queue.close()
+        let original = try Data(contentsOf: files.incoming)
+        let store = try AppDatabase(url: files.live)
+        let backup: any BackupService = store
+        let report = try await backup.inspect(files.incoming)
+        #expect(report.schemaVersion == index + 1)
+        #expect(report.decks == 1)
+        #expect(report.copies == 0)
+        try await backup.restore(report)
+        #expect(try Data(contentsOf: files.incoming) == original)
+        let reopened = try AppDatabase(url: files.live)
+        let rows = try await reopened.decks(includeDeleted: false)
+        #expect(rows.first?.id == deck)
+        #expect(rows.first?.sync.revision == 7)
+        #expect(try snapshot(files.live)["grdb_migrations"]?.count == migrator.migrations.count)
+    }
+
+    enum Invalid: CaseIterable {
+        case empty, csv, truncated, future, foreign, incomplete, brokenIndex, orphan, trigger, unreadableFinish, badOrigin
+    }
+
+    @Test(arguments: Invalid.allCases)
+    func invalidImportsNeverTouchTheCurrentCollection(problem: Invalid) async throws {
+        let files = try Files()
+        defer { files.cleanUp() }
+        try await populate(files.live)
+        let store = try AppDatabase(url: files.live)
+        let backup: any BackupService = store
+        let before = try snapshot(files.live)
+        try await populate(files.incoming)
+        switch problem {
+        case .empty:
+            try Data().write(to: files.incoming)
+        case .csv:
+            try Data("quantity,card\n1,Fixture\n".utf8).write(to: files.incoming)
+        case .truncated:
+            let bytes = try Data(contentsOf: files.incoming)
+            try bytes.prefix(bytes.count / 2).write(to: files.incoming)
+        default:
+            var config = Configuration()
+            config.foreignKeysEnabled = false
+            let queue = try DatabaseQueue(path: files.incoming.path, configuration: config)
+            try await queue.write { db in
+                switch problem {
+                case .future: try db.execute(sql: "PRAGMA user_version = 999")
+                case .foreign: try db.execute(sql: "PRAGMA application_id = 42")
+                case .incomplete: try db.execute(sql: "DELETE FROM grdb_migrations WHERE identifier = 'v1-inventory'")
+                case .brokenIndex: try db.execute(sql: "DROP INDEX printings_exact")
+                case .orphan: try db.execute(sql: "DELETE FROM printings")
+                case .trigger:
+                    try db.execute(sql: """
+                        CREATE TRIGGER preventEdit BEFORE UPDATE ON copies
+                        BEGIN SELECT RAISE(ABORT, 'bad import'); END
+                        """)
+                case .unreadableFinish: try db.execute(sql: "UPDATE printings SET finishes = '[\"unknown\"]'")
+                case .badOrigin: try db.execute(sql: "UPDATE settings SET value = 'x' WHERE key = 'originDeviceID'")
+                case .empty, .csv, .truncated: break
+                }
+            }
+            try queue.close()
+        }
+        let original = try Data(contentsOf: files.incoming)
+        await #expect(throws: (any Error).self) { try await backup.inspect(files.incoming) }
+        #expect(try Data(contentsOf: files.incoming) == original)
+        #expect(try snapshot(files.live) == before)
+        let groups = try await store.groups(matching: .init())
+        #expect(groups.reduce(0) { $0 + $1.quantity } == 2)
+    }
+
+    @Test(arguments: [BackupCheckpoint.writingRollback, .beforeInstall, .afterInstall, .afterReopen])
+    func everyInterruptionPreservesTheOriginalAndItsWriter(point: BackupCheckpoint) async throws {
+        let files = try Files()
+        defer { files.cleanUp() }
+        try await populate(files.live)
+        try await populate(files.incoming)
+        let store = try AppDatabase(url: files.live, backupCheckpoint: { step in
+            if step == point { throw Interruption.simulated }
+        })
+        let backup: any BackupService = store
+        let report = try await backup.inspect(files.incoming)
+        let latest = try await store.createDeck(named: "Created after inspection")
+        let original = try snapshot(files.live)
+        await #expect(throws: Interruption.self) { try await backup.restore(report) }
+        #expect(try snapshot(files.live) == original)
+        let live = try await store.decks(includeDeleted: false)
+        #expect(live.contains(latest))
+        let writable = try await store.createDeck(named: "Still writable")
+        let reopened = try AppDatabase(url: files.live)
+        let saved = try await reopened.decks(includeDeleted: false)
+        #expect(saved.contains(writable))
+        #expect(saved.contains(latest))
+    }
+
+    @Test func interruptedBackupWriteNeverPublishesAPartialFile() async throws {
+        let files = try Files()
+        defer { files.cleanUp() }
+        try await populate(files.live)
+        let original = try snapshot(files.live)
+        let store = try AppDatabase(url: files.live, backupCheckpoint: { step in
+            if step == .writingExport { throw Interruption.simulated }
+        })
+        let backup: any BackupService = store
+        await #expect(throws: Interruption.self) { try await backup.createBackup() }
+        #expect(try snapshot(files.live) == original)
+        let filesLeft = try FileManager.default.contentsOfDirectory(atPath: files.root.path)
+        #expect(filesLeft.filter { $0.hasSuffix(".bowerkeep") }.isEmpty)
+    }
+}
