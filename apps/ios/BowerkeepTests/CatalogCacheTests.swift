@@ -274,9 +274,45 @@ struct CatalogCacheTests {
 
     @Test(arguments: ["Test Edition", "Artifact", "1997", "2002-04-05"])
     func blankMetadataDoesNotReplaceUsableCachedFields(_ field: String) async throws {
-        let database = try AppDatabase()
         let body = CatalogStub.card(UUID())
         let invalid = body.replacingOccurrences(of: field, with: "   ")
+        try await verifyRejectedRefresh(body, invalid: invalid)
+    }
+
+    @Test(arguments: ["bad-date", "1999-bad", "2001-02-29", "2002-04-05extra", "2002-2-03"])
+    func invalidReleaseDatesKeepTheCachedYearAndExpiry(_ date: String) async throws {
+        let body = CatalogStub.card(UUID())
+        try await verifyRejectedRefresh(body, invalid: body.replacingOccurrences(of: "2002-04-05", with: date))
+    }
+
+    @Test(arguments: ["not-a-url", "http://cards.scryfall.io/a.jpg", "https://example.invalid/a.jpg"])
+    func invalidImageReferencesKeepTheCachedArtworkAndExpiry(_ url: String) async throws {
+        let id = UUID()
+        let body = CatalogStub.card(id)
+        let original = "https://cards.scryfall.io/normal/front/a/b/\(id.uuidString).jpg"
+        try await verifyRejectedRefresh(body, invalid: body.replacingOccurrences(of: original, with: url))
+    }
+
+    @Test func absentOptionalMetadataIsValidAndLeapDayHasAReleaseYear() async throws {
+        let first = CatalogStub.card(UUID()).replacingOccurrences(of: "2002-04-05", with: "2000-02-29")
+        let second = """
+            {"object":"card","id":"\(UUID())","name":"Quiet Beginning","lang":"en",
+             "set":"tst","set_name":"Test Edition","collector_number":"15",
+             "type_line":"Artifact","finishes":["nonfoil"],"games":["paper"]}
+            """
+        let service = catalog(try AppDatabase(), CatalogStub([CatalogStub.reply(first), CatalogStub.reply(second)]))
+        let leap = try await service.exact(setCode: "TST", collectorNumber: "42a")
+        #expect(leap.printings.first?.releaseYear == 2000)
+        let minimal = try await service.exact(setCode: "TST", collectorNumber: "15")
+        let card = try #require(minimal.printings.first)
+        #expect(card.releaseYear == nil)
+        #expect(card.imageURL == nil)
+        #expect(card.frame == nil)
+    }
+
+    private func verifyRejectedRefresh(_ body: String, invalid: String) async throws {
+        try #require(body != invalid)
+        let database = try AppDatabase()
         let stub = CatalogStub([CatalogStub.reply(body), CatalogStub.reply(invalid)])
         let original = try await catalog(database, stub).exact(setCode: "TST", collectorNumber: "42a")
         let later = catalog(database, stub, at: 86_400)
