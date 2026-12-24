@@ -4,6 +4,19 @@ struct HTTPResponse: Sendable {
     let status: Int
     let body: Data
     let retryAfter: Int?
+
+    /// Retry-After can give a delay in seconds or an absolute HTTP date.
+    static func retryDelay(_ value: String?, at now: Date) -> Int? {
+        guard let text = value?.trimmingCharacters(in: .whitespacesAndNewlines) else { return nil }
+        if let seconds = Int(text) { return seconds >= 0 ? seconds : nil }
+
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = TimeZone(secondsFromGMT: 0)
+        formatter.dateFormat = "EEE, dd MMM yyyy HH:mm:ss 'GMT'"
+        guard let date = formatter.date(from: text) else { return nil }
+        return max(0, Int(date.timeIntervalSince(now).rounded(.up)))
+    }
 }
 
 protocol HTTPTransport: Sendable {
@@ -29,7 +42,7 @@ struct URLSessionTransport: HTTPTransport {
         return HTTPResponse(
             status: http.statusCode,
             body: body,
-            retryAfter: http.value(forHTTPHeaderField: "Retry-After").flatMap { Int($0) }
+            retryAfter: HTTPResponse.retryDelay(http.value(forHTTPHeaderField: "Retry-After"), at: .now)
         )
     }
 
