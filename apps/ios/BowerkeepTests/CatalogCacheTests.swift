@@ -271,4 +271,37 @@ struct CatalogCacheTests {
         #expect(groups.map(\.printing) == [normalized])
         #expect(groups.map(\.quantity) == [3])
     }
+
+    @Test(arguments: ["Test Edition", "Artifact"])
+    func blankMetadataDoesNotReplaceUsableCachedFields(_ field: String) async throws {
+        let database = try AppDatabase()
+        let body = CatalogStub.card(UUID())
+        let invalid = body.replacingOccurrences(of: field, with: "   ")
+        let stub = CatalogStub([CatalogStub.reply(body), CatalogStub.reply(invalid)])
+        let original = try await catalog(database, stub).exact(setCode: "TST", collectorNumber: "42a")
+        let later = catalog(database, stub, at: 86_400)
+        let failed = try await later.exact(setCode: "TST", collectorNumber: "42a")
+        #expect(failed.printings == original.printings)
+        #expect(failed.isStale)
+        #expect(failed.warning == .malformed)
+        let offline = try await later.exact(setCode: "TST", collectorNumber: "42a")
+        #expect(offline.printings == original.printings)
+        #expect(offline.isStale)
+        #expect(offline.warning == .unavailable)
+        let attempts = await stub.requests.count
+        #expect(attempts == 3)
+    }
+
+    @Test func joiningEmptyFaceTypesDoesNotMakeAValidTypeLine() async throws {
+        let database = try AppDatabase()
+        let body = """
+            {"object":"card","id":"\(UUID())","lang":"en","name":"Day // Night",
+             "set":"tst","set_name":"Test Edition","collector_number":"9",
+             "finishes":["nonfoil"],"games":["paper"],"card_faces":[
+                {"name":"Day","type_line":""},{"name":"Night","type_line":"  "}
+             ]}
+            """
+        let service = catalog(database, CatalogStub([CatalogStub.reply(body)]))
+        await #expect(throws: CatalogError.malformed) { try await service.fuzzy(name: "Day") }
+    }
 }
