@@ -24,6 +24,7 @@
 		722BE4D3117A82662BA567C1 /* HTTPTransport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 14DF5FF17F7E56AD103B4652 /* HTTPTransport.swift */; };
 		5F34CD5AAD82929AB848022C /* ScryfallCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 68B3626D433BE47F1E7A9A9A /* ScryfallCard.swift */; };
 		5825D19D83CC8B4BC3DAC85B /* ScryfallClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 715AA19C8147239342BD1D60 /* ScryfallClient.swift */; };
+		F05CAC785D5AAC5924B738A9 /* CatalogCacheTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DFC8E7A42511ED86B7C1327D /* CatalogCacheTests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -63,6 +64,7 @@
 		14DF5FF17F7E56AD103B4652 /* HTTPTransport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HTTPTransport.swift; sourceTree = "<group>"; };
 		68B3626D433BE47F1E7A9A9A /* ScryfallCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScryfallCard.swift; sourceTree = "<group>"; };
 		715AA19C8147239342BD1D60 /* ScryfallClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScryfallClient.swift; sourceTree = "<group>"; };
+		DFC8E7A42511ED86B7C1327D /* CatalogCacheTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CatalogCacheTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -188,6 +190,7 @@
 				B10000000000000000000004 /* BowerkeepSmokeTests.swift */,
 				07C4C12E33AEF5762F661DB4 /* PersistenceTests.swift */,
 				250FEBD936699E0DCA7EC213 /* ScryfallClientTests.swift */,
+				DFC8E7A42511ED86B7C1327D /* CatalogCacheTests.swift */,
 			);
 			path = BowerkeepTests;
 			sourceTree = "<group>";
@@ -362,6 +365,7 @@
 				A10000000000000000000005 /* BowerkeepSmokeTests.swift in Sources */,
 				146903D3024A7702185D6816 /* PersistenceTests.swift in Sources */,
 				919C49491BB392A6F44B7D7B /* ScryfallClientTests.swift in Sources */,
+				F05CAC785D5AAC5924B738A9 /* CatalogCacheTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

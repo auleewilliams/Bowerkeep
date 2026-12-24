@@ -211,4 +211,13 @@ struct ScryfallClientTests {
             await #expect(throws: CatalogError.unavailable) { try await client.fuzzy(name: "Offline") }
         }
     }
+
+    @Test func retryAfterSupportsBothDelaySecondsAndHTTPDates() {
+        let now = Date(timeIntervalSince1970: 0.25)
+        #expect(HTTPResponse.retryDelay("90", at: now) == 90)
+        #expect(HTTPResponse.retryDelay("Thu, 01 Jan 1970 00:02:00 GMT", at: now) == 120)
+        #expect(HTTPResponse.retryDelay("-2", at: now) == nil)
+        #expect(HTTPResponse.retryDelay("bad response", at: now) == nil)
+        #expect(HTTPResponse.retryDelay(nil, at: now) == nil)
+    }
 }
