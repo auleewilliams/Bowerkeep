@@ -100,8 +100,9 @@ struct BackupTests {
         #expect(try snapshot(rollback) == beforeRestore)
         let active = try await store.copies(of: nil, includeDeleted: false)
         #expect(active.count == 2)
-        #expect(active.filter(\.isCommander).count == 1)
-        let commander = try #require(active.first(where: \.isCommander))
+        let commanders = active.filter(\.isCommander)
+        #expect(commanders.count == 1)
+        let commander = try #require(commanders.first)
         let moved = try await store.update(commander.id, .move(.collection))
         #expect(!moved.isCommander)
         let reopened = try AppDatabase(url: files.live)
@@ -280,7 +281,8 @@ struct BackupTests {
     @Test func appRegistersItsOwnBackupDocumentType() throws {
         let info = try #require(Bundle.main.infoDictionary)
         let exports = try #require(info["UTExportedTypeDeclarations"] as? [[String: Any]])
-        let type = try #require(exports.first { $0["UTTypeIdentifier"] as? String == "au.com.leew.bowerkeep.backup" })
+        let exported = exports.first { $0["UTTypeIdentifier"] as? String == "au.com.leew.bowerkeep.backup" }
+        let type = try #require(exported)
         let tags = try #require(type["UTTypeTagSpecification"] as? [String: Any])
         #expect(tags["public.filename-extension"] as? [String] == ["bowerkeep"])
         let documents = try #require(info["CFBundleDocumentTypes"] as? [[String: Any]])
