@@ -11,6 +11,24 @@ struct Viewfinder: Sendable, Equatable {
     }
 }
 
+struct CameraReadiness {
+    private var running = false
+    private(set) var viewfinder: Viewfinder?
+
+    var canCapture: Bool { running && viewfinder != nil }
+
+    mutating func started() { running = true }
+
+    mutating func update(_ layout: Viewfinder) {
+        viewfinder = layout.crop(for: layout.preview) == nil ? nil : layout
+    }
+
+    mutating func stop() {
+        running = false
+        viewfinder = nil
+    }
+}
+
 struct CameraText: Equatable, Sendable {
     struct Line: Equatable, Sendable {
         let text: String
@@ -66,21 +84,52 @@ struct DeviceAuthorization: CameraAuthorizing {
 
 /// Stop invalidates callbacks immediately, even if the capture queue is inside Vision.
 final class CameraRun: Sendable {
-    private let stopped = Mutex(false)
+    private struct State: Sendable {
+        var stopped = false
+        var operations: [UUID: @Sendable () -> Void] = [:]
+    }
+
+    private let state = Mutex(State())
     private let handler: CameraEventHandler
 
     init(_ handler: @escaping CameraEventHandler) {
         self.handler = handler
     }
 
-    var cancelled: Bool { stopped.withLock { $0 } }
+    var cancelled: Bool { state.withLock { $0.stopped } }
 
-    func cancel() {
-        stopped.withLock { $0 = true }
+    func withCancellation<Value>(
+        onCancel: @escaping @Sendable () -> Void, operation: () throws -> Value
+    ) throws -> Value {
+        let id = UUID()
+        try state.withLock {
+            guard !$0.stopped else { throw CancellationError() }
+            $0.operations[id] = onCancel
+        }
+        defer { state.withLock { $0.operations[id] = nil } }
+        let value = try operation()
+        guard !cancelled else { throw CancellationError() }
+        return value
+    }
+
+    func cancel(interrupted: Bool = false) {
+        // Never call Vision while holding the lock. Completion unregisters its own handler.
+        let callbacks: [@Sendable () -> Void]? = state.withLock {
+            guard !$0.stopped else { return nil }
+            $0.stopped = true
+            let pending = Array($0.operations.values)
+            $0.operations.removeAll()
+            return pending
+        }
+        guard let callbacks else { return }
+        callbacks.forEach { $0() }
+        if interrupted {
+            DispatchQueue.main.async { [handler] in handler(.unavailable) }
+        }
     }
 
     func send(_ event: CameraEvent) {
-        Task { @MainActor in
+        DispatchQueue.main.async { [self] in
             guard !cancelled else { return }
             handler(event)
         }

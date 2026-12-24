@@ -10,7 +10,7 @@ The scanner reads one card in memory. Only recognized text, field confidence and
 | Live OCR | The serial camera queue borrows the sample buffer inside its delegate callback. Vision reads the title and footer synchronously at fast speed. Late frames are discarded. |
 | Still | The photo delegate requests one Core Graphics image in an autorelease pool. Vision runs accurate text recognition on the two guide regions. The callback holds the image only for the synchronous read. |
 | Completion | The delegate keeps the extracted text while AVFoundation finishes the capture. It passes that text back to the camera queue and clears its reference. The worker removes the delegate by capture ID. |
-| Cancellation or error | Stop invalidates the run immediately. A late photo skips conversion. An in-flight synchronous read unwinds before its callback returns, and cancellation discards its result. No callback queues image data for later work. |
+| Cancellation or error | Stop or interruption invalidates the run and [cancels pending Vision requests](https://developer.apple.com/documentation/vision/vnrequest/cancel()). A late photo skips conversion. The app releases its references as each synchronous call unwinds and discards any late result. No callback queues image data for later work. |
 
 [AVFoundation rotation](https://developer.apple.com/documentation/avfoundation/avcaptureconnection/videorotationangle) applies directly to video buffers and through EXIF to photos. The portrait viewfinder accounts for aspect-fill cropping and translates the two strips to [Vision’s lower-left coordinate system](https://developer.apple.com/documentation/vision/vnimagebasedrequest/regionofinterest). An invalid crop stops recognition. The scanner never falls back to reading the whole image.
 
@@ -28,6 +28,6 @@ The initial audit found no file, photo library, network, database or logging sin
 
 ## Verify lifetime and cancellation
 
-The CI test suite runs `CameraCaptureTests` with synthetic objects that have no pixels. Weak references check deallocation after success, a thrown recognition error and cancellation during recognition. Cancellation before recognition must avoid creating the object at all. `CameraModelTests` injects callbacks after stop and restart to check that stale readings are ignored.
+The CI test suite runs `CameraCaptureTests` with synthetic objects that have no pixels. Weak references check deallocation after success, a thrown recognition error and cancellation during recognition. Cancellation before recognition must avoid creating the object at all. A blocking test double verifies that stopping the run actively cancels work. `CameraModelTests` injects callbacks after stop and restart to check that stale readings are ignored.
 
 Simulator evidence covers code paths and synthetic object lifetime. It cannot establish physical camera accuracy, hardware buffer timing or the absence of system-managed transient buffers. On an iPhone, inspect allocations across repeated captures and cancellations, compare app container file names and sizes before and after, and check that no new pictures appear in Photos. Keep device artifacts private. Never attach a camera screenshot, scan photo, collection database or device dump to an issue or commit.

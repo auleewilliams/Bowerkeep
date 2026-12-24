@@ -8,11 +8,11 @@ enum CameraOCRError: Error {
 }
 
 enum CameraOCR {
-    static func live(_ pixels: CVPixelBuffer, viewfinder: Viewfinder) throws -> CameraText {
+    static func live(_ pixels: CVPixelBuffer, viewfinder: Viewfinder, run: CameraRun) throws -> CameraText {
         // Video output already delivers upright portrait pixels.
         let size = CGSize(width: CVPixelBufferGetWidth(pixels), height: CVPixelBufferGetHeight(pixels))
         let handler = VNImageRequestHandler(cvPixelBuffer: pixels, orientation: .up, options: [:])
-        return try text(handler, size: size, viewfinder: viewfinder, level: .fast)
+        return try text(handler, size: size, viewfinder: viewfinder, level: .fast, run: run)
     }
 
     static func still(_ photo: AVCapturePhoto, viewfinder: Viewfinder, run: CameraRun) throws -> CameraText {
@@ -29,13 +29,13 @@ enum CameraOCR {
                 ? CGSize(width: image.height, height: image.width)
                 : CGSize(width: image.width, height: image.height)
             let handler = VNImageRequestHandler(cgImage: image, orientation: orientation, options: [:])
-            return try text(handler, size: size, viewfinder: viewfinder, level: .accurate)
+            return try text(handler, size: size, viewfinder: viewfinder, level: .accurate, run: run)
         })
     }
 
     private static func text(
         _ handler: VNImageRequestHandler, size: CGSize, viewfinder: Viewfinder,
-        level: VNRequestTextRecognitionLevel
+        level: VNRequestTextRecognitionLevel, run: CameraRun
     ) throws -> CameraText {
         guard let crop = viewfinder.crop(for: size) else { throw CameraOCRError.invalidCrop }
         func request(in region: CGRect) -> VNRecognizeTextRequest {
@@ -49,7 +49,10 @@ enum CameraOCR {
         }
         let title = request(in: crop.title)
         let footer = request(in: crop.footer)
-        try handler.perform([title, footer])
+        let cancellation = VisionCancellation(requests: [title, footer])
+        try run.withCancellation(onCancel: { cancellation.cancel() }) {
+            try handler.perform([title, footer])
+        }
 
         func lines(_ request: VNRecognizeTextRequest) -> [CameraText.Line] {
             (request.results ?? []).compactMap { observation in
@@ -58,6 +61,16 @@ enum CameraOCR {
             }
         }
         return CameraText(title: lines(title), footer: lines(footer))
+    }
+}
+
+/// Only VNRequest.cancel() crosses the queue boundary. Vision owns execution while
+/// synchronous perform is active. Configuration and result reads stay on that thread.
+private struct VisionCancellation: @unchecked Sendable {
+    let requests: [VNRequest]
+
+    func cancel() {
+        requests.forEach { $0.cancel() }
     }
 }
 

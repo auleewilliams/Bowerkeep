@@ -21,11 +21,18 @@ enum CameraAccess: Sendable {
 struct CaptureGate {
     private var previous = ""
     private var streak = 0
+    private var lastRevision: UInt64 = 0
     private var lastCapture: String?
     private(set) var isCapturing = false
 
-    mutating func observe(_ title: String, focusStable: Bool, exposureStable: Bool) -> Bool {
+    mutating func observe(
+        _ title: String, focusStable: Bool, exposureStable: Bool, revision: UInt64 = 0
+    ) -> Bool {
         guard !isCapturing else { return false }
+        if revision != lastRevision {
+            lastRevision = revision
+            streak = 0
+        }
         let key = Self.key(title)
         guard focusStable, exposureStable, !key.isEmpty, key != lastCapture else {
             previous = key

@@ -1,5 +1,6 @@
 import AVFoundation
 import Foundation
+import Synchronization
 
 @MainActor
 final class DeviceCamera: CameraSource {
@@ -38,7 +39,8 @@ final class DeviceCamera: CameraSource {
     }
 }
 
-/// All mutable state, configuration and sample callbacks are confined to one serial queue.
+/// Configuration, capture state and sample callbacks are confined to one serial queue.
+/// KVO only increments a locked revision. Notifications invalidate the thread-safe run.
 /// The preview receives its session once, on the main actor, before the worker starts.
 /// Photo callbacks return only Sendable values to the queue. No sample or photo crosses it.
 private final class CameraWorker: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, @unchecked Sendable {
@@ -49,7 +51,10 @@ private final class CameraWorker: NSObject, AVCaptureVideoDataOutputSampleBuffer
     private var camera: AVCaptureDevice?
     private var readers: [Int64: PhotoReader] = [:]
     private var current: CameraRun?
-    private var viewfinder: Viewfinder?
+    private var readiness = CameraReadiness()
+    private let adjustments = Mutex<UInt64>(0)
+    private var observations: [NSKeyValueObservation] = []
+    private var notifications: [NSObjectProtocol] = []
     private var gate = CaptureGate()
     private var nextFrame = ContinuousClock.now
 
@@ -66,18 +71,34 @@ private final class CameraWorker: NSObject, AVCaptureVideoDataOutputSampleBuffer
             }
             guard !run.cancelled else { return }
             current = run
+            observeInterruptions(for: run)
             session.startRunning()
-            run.send(session.isRunning ? .ready : .unavailable)
+            guard session.isRunning else {
+                run.cancel(interrupted: true)
+                return
+            }
+            readiness.started()
+            if readiness.canCapture { run.send(.ready) }
         }
     }
 
     func update(_ layout: Viewfinder) {
-        queue.async { [self] in viewfinder = layout }
+        queue.async { [self] in
+            guard readiness.viewfinder != layout else { return }
+            markAdjustment()
+            readiness.update(layout)
+            if readiness.canCapture { current?.send(.ready) }
+        }
     }
 
     func shutter() {
         queue.async { [self] in
-            guard let current, !current.cancelled, let viewfinder, gate.manual() else { return }
+            guard let current, !current.cancelled else { return }
+            guard readiness.canCapture, let viewfinder = readiness.viewfinder else {
+                current.send(.unreadable)
+                return
+            }
+            guard gate.manual() else { return }
             capture(current, viewfinder: viewfinder)
         }
     }
@@ -86,8 +107,24 @@ private final class CameraWorker: NSObject, AVCaptureVideoDataOutputSampleBuffer
         queue.async { [self] in
             current = nil
             gate.reset()
+            readiness.stop()
+            notifications.forEach { NotificationCenter.default.removeObserver($0) }
+            notifications.removeAll()
             if session.isRunning { session.stopRunning() }
         }
+    }
+
+    private func observeInterruptions(for run: CameraRun) {
+        let names = [AVCaptureSession.wasInterruptedNotification, AVCaptureSession.runtimeErrorNotification]
+        notifications = names.map { name in
+            NotificationCenter.default.addObserver(forName: name, object: session, queue: nil) { _ in
+                run.cancel(interrupted: true)
+            }
+        }
+    }
+
+    private func markAdjustment() {
+        adjustments.withLock { $0 &+= 1 }
     }
 
     private func configure() -> Bool {
@@ -116,6 +153,11 @@ private final class CameraWorker: NSObject, AVCaptureVideoDataOutputSampleBuffer
             connection.videoRotationAngle = 90
         }
         video.setSampleBufferDelegate(self, queue: queue)
+        // Focus or exposure can change between two sampled frames, even during a Vision call.
+        observations = [
+            device.observe(\.isAdjustingFocus) { [weak self] _, _ in self?.markAdjustment() },
+            device.observe(\.isAdjustingExposure) { [weak self] _, _ in self?.markAdjustment() }
+        ]
         camera = device
         return true
     }
@@ -124,19 +166,25 @@ private final class CameraWorker: NSObject, AVCaptureVideoDataOutputSampleBuffer
         _ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection
     ) {
         dispatchPrecondition(condition: .onQueue(queue))
-        guard let current, !current.cancelled, !gate.isCapturing, let camera, let viewfinder,
-              ContinuousClock.now >= nextFrame,
-              let pixels = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
-        nextFrame = .now + .milliseconds(120)
+        guard let current, !current.cancelled, !gate.isCapturing, let camera, readiness.canCapture,
+              let viewfinder = readiness.viewfinder else { return }
         let focused = !camera.isAdjustingFocus
         let exposed = !camera.isAdjustingExposure
-        let reading = autoreleasepool { try? CameraOCR.live(pixels, viewfinder: viewfinder) }
+        if !focused || !exposed { markAdjustment() }
+        guard ContinuousClock.now >= nextFrame,
+              let pixels = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
+        nextFrame = .now + .milliseconds(120)
+        let revision = adjustments.withLock { $0 }
+        let reading = autoreleasepool { try? CameraOCR.live(pixels, viewfinder: viewfinder, run: current) }
             ?? CameraText(title: [], footer: [])
-        let focusStable = focused && !camera.isAdjustingFocus
+        guard !current.cancelled else { return }
+        let unchanged = adjustments.withLock { $0 == revision }
+        let focusStable = unchanged && focused && !camera.isAdjustingFocus
         let exposureStable = exposed && !camera.isAdjustingExposure
         current.send(.live(reading, stable: focusStable && exposureStable))
         if gate.observe(
-            reading.singleTitle?.text ?? "", focusStable: focusStable, exposureStable: exposureStable
+            reading.singleTitle?.text ?? "", focusStable: focusStable,
+            exposureStable: exposureStable, revision: revision
         ) {
             capture(current, viewfinder: viewfinder)
         }
