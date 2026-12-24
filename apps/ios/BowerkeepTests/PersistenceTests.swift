@@ -156,18 +156,58 @@ struct PersistenceTests {
 
     @Test func upgradeFromFirstMigrationPreservesDataAndAddsIndexes() async throws {
         let queue = try DatabaseQueue()
+        let printingID = UUID()
+        let deckID = UUID()
+        let commanderID = UUID()
+        let deletedID = UUID()
+        let deviceID = UUID()
         try AppDatabase.migrations.migrate(queue, upTo: "v1-inventory")
         try await queue.write { db in
             try db.execute(sql: "INSERT INTO settings (key, value) VALUES ('fixture', 'preserve')")
+            try db.execute(sql: """
+                INSERT INTO printings (id, name, setCode, setName, collectorNumber, language,
+                    typeLine, finishes, faceNames)
+                VALUES (?, 'Old Archive', 'TST', 'Test Edition', '12b', 'en', 'Artifact', '["foil"]', '[]')
+                """, arguments: [printingID])
+            try db.execute(sql: """
+                INSERT INTO decks (id, name, createdAt, modifiedAt, revision, originDeviceID)
+                VALUES (?, 'Autumn', 100, 200, 3, ?)
+                """, arguments: [deckID, deviceID])
+            try db.execute(sql: """
+                INSERT INTO copies (id, printingID, finish, condition, deckID, isCommander, createdAt,
+                    modifiedAt, deletedAt, revision, originDeviceID)
+                VALUES (?, ?, 'foil', 'nearMint', ?, 1, 101, 201, NULL, 4, ?),
+                       (?, ?, 'foil', 'played', NULL, 0, 102, 202, 202, 2, ?)
+                """, arguments: [commanderID, printingID, deckID, deviceID, deletedID, printingID, deviceID])
         }
         _ = try AppDatabase(store: queue)
-        _ = try AppDatabase(store: queue)
+        let reopened = try AppDatabase(store: queue)
+        let deck = try await reopened.decks(includeDeleted: false)
+        #expect(deck.map(\.id) == [deckID])
+        #expect(deck.first?.sync.revision == 3)
+        let copies = try await reopened.copies(of: printingID, includeDeleted: true)
+        #expect(copies.map(\.id) == [commanderID, deletedID])
+        #expect(copies.first?.isCommander == true)
+        #expect(copies.first?.location == .deck(deckID))
+        #expect(copies.first?.sync.createdAt == Date(timeIntervalSinceReferenceDate: 101))
+        #expect(copies.first?.sync.modifiedAt == Date(timeIntervalSinceReferenceDate: 201))
+        #expect(copies.first?.sync.revision == 4)
+        #expect(copies.last?.sync.deletedAt == Date(timeIntervalSinceReferenceDate: 202))
+        #expect(copies.last?.sync.revision == 2)
+        #expect(copies.allSatisfy { $0.sync.originDeviceID == deviceID })
+        let groups = try await reopened.groups(matching: .init())
+        #expect(groups.map(\.quantity) == [1])
+        #expect(groups.first?.printing.id == printingID)
         try await queue.read { db in
-            #expect(try String.fetchOne(db, sql: "SELECT value FROM settings WHERE key = 'fixture'") == "preserve")
-            #expect(try String.fetchOne(db, sql: "PRAGMA integrity_check") == "ok")
-            #expect(try Row.fetchAll(db, sql: "PRAGMA foreign_key_check").isEmpty)
+            let saved = try String.fetchOne(db, sql: "SELECT value FROM settings WHERE key = 'fixture'")
+            let integrity = try String.fetchOne(db, sql: "PRAGMA integrity_check")
+            let violations = try Row.fetchAll(db, sql: "PRAGMA foreign_key_check")
+            #expect(saved == "preserve")
+            #expect(integrity == "ok")
+            #expect(violations.isEmpty)
             for table in ["printings", "copies", "decks", "scanSessions", "recognitionEvents", "prices", "exchangeRates", "settings"] {
-                #expect(try db.tableExists(table))
+                let exists = try db.tableExists(table)
+                #expect(exists)
             }
             let plan = try Row.fetchAll(db, sql: """
                 EXPLAIN QUERY PLAN SELECT id FROM copies WHERE deckID = 'example' AND deletedAt IS NULL
@@ -184,7 +224,8 @@ struct PersistenceTests {
         }
         #expect(throws: InventoryError.unsupportedSchema) { try AppDatabase(store: queue) }
         try queue.read { db in
-            #expect(try AppDatabase.migrations.appliedIdentifiers(db).contains("v999-future"))
+            let identifiers = try AppDatabase.migrations.appliedIdentifiers(db)
+            #expect(identifiers.contains("v999-future"))
         }
     }
 
@@ -200,9 +241,12 @@ struct PersistenceTests {
         }
         #expect(throws: InventoryError.unsupportedSchema) { try AppDatabase(store: queue) }
         try queue.read { db in
-            #expect(try Int.fetchOne(db, sql: "PRAGMA application_id") == applicationID)
-            #expect(try Int.fetchOne(db, sql: "PRAGMA user_version") == 0)
-            #expect(try String.fetchOne(db, sql: "SELECT marker FROM unrelated") == "preserve")
+            let identifier = try Int.fetchOne(db, sql: "PRAGMA application_id")
+            let version = try Int.fetchOne(db, sql: "PRAGMA user_version")
+            let marker = try String.fetchOne(db, sql: "SELECT marker FROM unrelated")
+            #expect(identifier == applicationID)
+            #expect(version == 0)
+            #expect(marker == "preserve")
             let tables = try String.fetchAll(db, sql: "SELECT name FROM sqlite_master WHERE type = 'table'")
             #expect(tables == ["unrelated"])
         }
@@ -214,8 +258,10 @@ struct PersistenceTests {
         try queue.write { db in try db.execute(sql: "PRAGMA application_id = 81") }
         #expect(throws: InventoryError.unsupportedSchema) { try AppDatabase(store: queue) }
         try queue.read { db in
-            #expect(try Int.fetchOne(db, sql: "PRAGMA user_version") == 1)
-            #expect(try Int.fetchOne(db, sql: "PRAGMA application_id") == 81)
+            let version = try Int.fetchOne(db, sql: "PRAGMA user_version")
+            let identifier = try Int.fetchOne(db, sql: "PRAGMA application_id")
+            #expect(version == 1)
+            #expect(identifier == 81)
         }
     }
 
@@ -226,8 +272,10 @@ struct PersistenceTests {
         }
         _ = try AppDatabase(store: queue)
         try queue.read { db in
-            #expect(try AppDatabase.migrations.hasCompletedMigrations(db))
-            #expect(try db.tableExists("copies"))
+            let complete = try AppDatabase.migrations.hasCompletedMigrations(db)
+            let copiesExist = try db.tableExists("copies")
+            #expect(complete)
+            #expect(copiesExist)
         }
     }
 
