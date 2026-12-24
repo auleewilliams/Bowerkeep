@@ -272,7 +272,7 @@ struct CatalogCacheTests {
         #expect(groups.map(\.quantity) == [3])
     }
 
-    @Test(arguments: ["Test Edition", "Artifact"])
+    @Test(arguments: ["Test Edition", "Artifact", "1997", "2002-04-05"])
     func blankMetadataDoesNotReplaceUsableCachedFields(_ field: String) async throws {
         let database = try AppDatabase()
         let body = CatalogStub.card(UUID())
@@ -303,5 +303,62 @@ struct CatalogCacheTests {
             """
         let service = catalog(database, CatalogStub([CatalogStub.reply(body)]))
         await #expect(throws: CatalogError.malformed) { try await service.fuzzy(name: "Day") }
+    }
+
+    @Test func canonicalTitlesUseUnicodeCaseMatchingOffline() async throws {
+        let database = try AppDatabase()
+        let id = UUID()
+        let body = CatalogStub.card(id, name: "Élan of the North")
+        let stub = CatalogStub([CatalogStub.reply(body)])
+        let service = catalog(database, stub)
+        let exact = try await service.exact(setCode: "tst", collectorNumber: "42a")
+        for title in ["Élan of the North", "éLAN OF THE NORTH", "E\u{301}lan of the North"] {
+            let offline = try await service.fuzzy(name: title)
+            #expect(offline == exact)
+        }
+        let calls = await stub.requests.count
+        #expect(calls == 1)
+    }
+
+    @Test func mixedAgeCandidatesDoNotRefetchTheSameNameOrRenewStaleData() async throws {
+        let database = try AppDatabase()
+        let first = UUID()
+        let second = UUID()
+        let a = CatalogStub.card(first, number: "1")
+        let b = CatalogStub.card(second, number: "2")
+        let stub = CatalogStub([CatalogStub.list([a, b]), CatalogStub.list([b])])
+        _ = try await catalog(database, stub).batch(ids: [first, second])
+        let later = catalog(database, stub, at: 86_400)
+        _ = try await later.batch(ids: [second])
+        for _ in 0..<2 {
+            let named = try await later.fuzzy(name: "Dawn & Dusk")
+            #expect(named.printings.map(\.id) == [first, second])
+            #expect(named.isStale)
+            #expect(named.warning == nil)
+        }
+        let calls = await stub.requests.count
+        #expect(calls == 2)
+        let old = try await later.exact(setCode: "TST", collectorNumber: "1")
+        #expect(old.isStale)
+        #expect(old.warning == .unavailable)
+    }
+
+    @Test func successfulNameRefreshKeepsOtherPrintingsInStableOrder() async throws {
+        let database = try AppDatabase()
+        let first = UUID()
+        let second = UUID()
+        let a = CatalogStub.card(first, number: "1")
+        let b = CatalogStub.card(second, number: "2")
+        let stub = CatalogStub([CatalogStub.list([a, b]), CatalogStub.reply(b)])
+        _ = try await catalog(database, stub).batch(ids: [second, first])
+        let later = catalog(database, stub, at: 86_400)
+        let refreshed = try await later.fuzzy(name: "Dawn & Dusk")
+        let again = try await later.fuzzy(name: "Dawn & Dusk")
+        #expect(refreshed.printings.map(\.id) == [first, second])
+        #expect(refreshed.isStale)
+        #expect(refreshed.warning == nil)
+        #expect(again == refreshed)
+        let calls = await stub.requests.count
+        #expect(calls == 2)
     }
 }
