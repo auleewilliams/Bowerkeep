@@ -22,6 +22,8 @@
 		0D9F670E4E68D6187674E627 /* Migrations.swift in Sources */ = {isa = PBXBuildFile; fileRef = BF101DD1C8C55A7776BF69DA /* Migrations.swift */; };
 		A1FA6AB3CA9A70FA93D674D5 /* CameraCaptureTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 87A26D8E0E668E6AE991B6E5 /* CameraCaptureTests.swift */; };
 		0443782A02764150B81984BB /* CameraFlowTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 549A35FB18B7A4C7337833A7 /* CameraFlowTests.swift */; };
+		C7EA6D3F5A3A77A47893495A /* CapturePolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = 79AE1E34E4BCD988A86269A6 /* CapturePolicy.swift */; };
+		1202F24765C54B0367943A57 /* CardCrop.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8EB4362210E5790D1C38EF4A /* CardCrop.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -59,6 +61,8 @@
 		BF101DD1C8C55A7776BF69DA /* Migrations.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Migrations.swift; sourceTree = "<group>"; };
 		87A26D8E0E668E6AE991B6E5 /* CameraCaptureTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraCaptureTests.swift; sourceTree = "<group>"; };
 		549A35FB18B7A4C7337833A7 /* CameraFlowTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraFlowTests.swift; sourceTree = "<group>"; };
+		79AE1E34E4BCD988A86269A6 /* CapturePolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CapturePolicy.swift; sourceTree = "<group>"; };
+		8EB4362210E5790D1C38EF4A /* CardCrop.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CardCrop.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -168,7 +172,15 @@
 			sourceTree = "<group>";
 		};
 		C1000000000000000000000D /* Networking */ = {isa = PBXGroup; children = (); path = Networking; sourceTree = "<group>"; };
-		C1000000000000000000000E /* Camera */ = {isa = PBXGroup; children = (); path = Camera; sourceTree = "<group>"; };
+		C1000000000000000000000E /* Camera */ = {
+			isa = PBXGroup;
+			children = (
+				79AE1E34E4BCD988A86269A6 /* CapturePolicy.swift */,
+				8EB4362210E5790D1C38EF4A /* CardCrop.swift */,
+			);
+			path = Camera;
+			sourceTree = "<group>";
+		};
 		C1000000000000000000000F /* BowerkeepTests */ = {
 			isa = PBXGroup;
 			children = (
@@ -337,6 +349,8 @@
 				0A0FDB70728FF7E6CDE610F7 /* InventoryRows.swift in Sources */,
 				64A466EE1880FDED03BC7E3D /* PhysicalCopies.swift in Sources */,
 				0D9F670E4E68D6187674E627 /* Migrations.swift in Sources */,
+				C7EA6D3F5A3A77A47893495A /* CapturePolicy.swift in Sources */,
+				1202F24765C54B0367943A57 /* CardCrop.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
