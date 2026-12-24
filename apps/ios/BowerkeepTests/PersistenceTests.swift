@@ -79,6 +79,33 @@ struct PersistenceTests {
         #expect(remaining == [original])
     }
 
+    @Test func reopenPreservesIdentityAndCollectionIsSQLNull() async throws {
+        let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let file = directory.appending(path: "test.sqlite")
+        let card = CardPrinting.fixture()
+        let saved: OwnedCardCopy
+        do {
+            let first = try AppDatabase(url: file)
+            let added = try await first.add(card, finish: .foil, condition: .played, to: .collection, quantity: 1)
+            let copy = try #require(added.first)
+            saved = try await first.update(copy.id, .edit(finish: .nonfoil, condition: .damaged))
+        }
+        let queue = try DatabaseQueue(path: file.path)
+        let reopened = try AppDatabase(store: queue)
+        let records = try await reopened.copies(of: card.id, includeDeleted: false)
+        #expect(records == [saved])
+        #expect(saved.finish == .nonfoil)
+        #expect(saved.condition == .damaged)
+        let count = try await queue.read { db in
+            try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM copies WHERE deckID IS NULL AND isCommander = 0")
+        }
+        #expect(count == 1)
+        let extra = try await reopened.add(card, finish: .foil, condition: .nearMint, to: .collection, quantity: 1)
+        #expect(extra.first?.sync.originDeviceID == saved.sync.originDeviceID)
+    }
+
     @Test func deletionKeepsTombstonesAndCannotResurrectCopies() async throws {
         let database = try AppDatabase()
         let deck = try await database.createDeck(named: "Dusk")
@@ -146,6 +173,18 @@ struct PersistenceTests {
                 EXPLAIN QUERY PLAN SELECT id FROM copies WHERE deckID = 'example' AND deletedAt IS NULL
                 """)
             #expect(plan.contains { ($0["detail"] as String).contains("INDEX") })
+        }
+    }
+
+    @Test func newerSchemaIsRejectedWithoutRewritingItsHistory() throws {
+        let queue = try DatabaseQueue()
+        try AppDatabase.migrations.migrate(queue)
+        try queue.write { db in
+            try db.execute(sql: "INSERT INTO grdb_migrations (identifier) VALUES ('v999-future')")
+        }
+        #expect(throws: InventoryError.unsupportedSchema) { try AppDatabase(store: queue) }
+        try queue.read { db in
+            #expect(try AppDatabase.migrations.appliedIdentifiers(db).contains("v999-future"))
         }
     }
 
