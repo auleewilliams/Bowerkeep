@@ -2,9 +2,45 @@ import Foundation
 
 /// Scryfall's wire representation. Database rows and domain objects use their own types.
 struct ScryfallCard: Decodable, Sendable {
+    /// A supplied date must describe a real calendar day before its year can
+    /// contribute evidence to printing resolution.
+    struct ReleaseDate: Decodable, Sendable {
+        let year: Int
+
+        init(from decoder: any Decoder) throws {
+            let raw = try decoder.singleValueContainer().decode(String.self)
+            var calendar = Calendar(identifier: .gregorian)
+            calendar.timeZone = .gmt
+            guard let fields = raw.wholeMatch(of: #/([0-9]{4})-([0-9]{2})-([0-9]{2})/#),
+                  let year = Int(fields.1), let month = Int(fields.2), let day = Int(fields.3),
+                  DateComponents(year: year, month: month, day: day).isValidDate(in: calendar) else {
+                throw CatalogError.malformed
+            }
+            self.year = year
+        }
+    }
+
+    struct Images: Decodable, Sendable {
+        let preferred: URL?
+
+        init(from decoder: any Decoder) throws {
+            let values = try decoder.singleValueContainer().decode([String: String].self)
+            guard let raw = values["normal"] ?? values["small"] else {
+                preferred = nil
+                return
+            }
+            guard let url = URL(string: raw, encodingInvalidCharacters: false),
+                  url.scheme == "https", url.host == "cards.scryfall.io",
+                  url.user == nil, url.password == nil, url.port == nil, url.path.count > 1 else {
+                throw CatalogError.malformed
+            }
+            preferred = url
+        }
+    }
+
     struct Face: Decodable, Sendable {
         let name: String
-        let imageUris: [String: String]?
+        let imageUris: Images?
         let typeLine: String?
     }
 
@@ -19,9 +55,9 @@ struct ScryfallCard: Decodable, Sendable {
     let typeLine: String?
     let finishes: [String]
     let games: [String]
-    let releasedAt: String?
+    let releasedAt: ReleaseDate?
     let frame: String?
-    let imageUris: [String: String]?
+    let imageUris: Images?
     let cardFaces: [Face]?
 
     private static func hasContent(_ text: String) -> Bool {
@@ -31,7 +67,7 @@ struct ScryfallCard: Decodable, Sendable {
     func validate() throws {
         guard object == "card", lang == "en", games.contains("paper"),
               [name, set, setName, collectorNumber].allSatisfy(Self.hasContent),
-              [frame, releasedAt].compactMap({ $0 }).allSatisfy(Self.hasContent),
+              frame.map(Self.hasContent) != false,
               (cardFaces ?? []).allSatisfy({ Self.hasContent($0.name) }),
               !finishes.isEmpty, finishes.allSatisfy({ CardFinish(rawValue: $0) != nil }) else {
             throw CatalogError.malformed
@@ -54,16 +90,9 @@ struct ScryfallCard: Decodable, Sendable {
         return CardPrinting(
             id: id, oracleID: oracleId, name: name, setCode: set.uppercased(), setName: setName,
             collectorNumber: collectorNumber, language: lang, typeLine: type,
-            finishes: Set(finishes.compactMap(CardFinish.init(rawValue:))), imageURL: frontImage,
-            releaseYear: releasedAt.flatMap { Int($0.prefix(4)) }, frame: frame, faceNames: faces.map(\.name)
+            finishes: Set(finishes.compactMap(CardFinish.init(rawValue:))),
+            imageURL: imageUris?.preferred ?? faces.first?.imageUris?.preferred,
+            releaseYear: releasedAt?.year, frame: frame, faceNames: faces.map(\.name)
         )
-    }
-
-    private var frontImage: URL? {
-        let images = imageUris ?? cardFaces?.first?.imageUris
-        guard let raw = images?["normal"] ?? images?["small"], let url = URL(string: raw),
-              url.scheme == "https", url.host == "cards.scryfall.io", url.user == nil,
-              url.password == nil, url.port == nil else { return nil }
-        return url
     }
 }
