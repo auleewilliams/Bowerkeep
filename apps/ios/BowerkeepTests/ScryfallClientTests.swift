@@ -82,7 +82,7 @@ struct ScryfallClientTests {
         async let third = client.fuzzy(name: "C")
         let answers = try await [first, second, third]
         #expect(answers.allSatisfy { $0 == nil })
-        let times = await stub.times
+        let times: [Duration] = await stub.times
         #expect(times == [.zero, .milliseconds(150), .milliseconds(300)])
     }
 
@@ -114,7 +114,7 @@ struct ScryfallClientTests {
         }
         #expect(batches.map(\.count) == [75, 75, 1])
         #expect(batches.flatMap { $0 } == ids)
-        let times = await stub.times
+        let times: [Duration] = await stub.times
         #expect(times == [.zero, .milliseconds(150), .milliseconds(300)])
     }
 
@@ -145,7 +145,7 @@ struct ScryfallClientTests {
         try await stub.sleep(for: .seconds(1))
         let result = try await client.collection(ids: [ids[0]])
         #expect(result.isEmpty)
-        let times = await stub.times
+        let times: [Duration] = await stub.times
         #expect(times == [.zero, .seconds(90)])
     }
 

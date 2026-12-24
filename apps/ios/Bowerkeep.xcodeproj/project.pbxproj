@@ -14,6 +14,9 @@
 		A10000000000000000000005 /* BowerkeepSmokeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000004 /* BowerkeepSmokeTests.swift */; };
 		A10000000000000000000006 /* BowerkeepUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000000000000000000005 /* BowerkeepUITests.swift */; };
 		919C49491BB392A6F44B7D7B /* ScryfallClientTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 250FEBD936699E0DCA7EC213 /* ScryfallClientTests.swift */; };
+		722BE4D3117A82662BA567C1 /* HTTPTransport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 14DF5FF17F7E56AD103B4652 /* HTTPTransport.swift */; };
+		5F34CD5AAD82929AB848022C /* ScryfallCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 68B3626D433BE47F1E7A9A9A /* ScryfallCard.swift */; };
+		5825D19D83CC8B4BC3DAC85B /* ScryfallClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 715AA19C8147239342BD1D60 /* ScryfallClient.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -43,6 +46,9 @@
 		B10000000000000000000007 /* BowerkeepTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = BowerkeepTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		B10000000000000000000008 /* BowerkeepUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = BowerkeepUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		250FEBD936699E0DCA7EC213 /* ScryfallClientTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScryfallClientTests.swift; sourceTree = "<group>"; };
+		14DF5FF17F7E56AD103B4652 /* HTTPTransport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HTTPTransport.swift; sourceTree = "<group>"; };
+		68B3626D433BE47F1E7A9A9A /* ScryfallCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScryfallCard.swift; sourceTree = "<group>"; };
+		715AA19C8147239342BD1D60 /* ScryfallClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScryfallClient.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -133,7 +139,16 @@
 		};
 		C1000000000000000000000B /* Domain */ = {isa = PBXGroup; children = (); path = Domain; sourceTree = "<group>"; };
 		C1000000000000000000000C /* Persistence */ = {isa = PBXGroup; children = (); path = Persistence; sourceTree = "<group>"; };
-		C1000000000000000000000D /* Networking */ = {isa = PBXGroup; children = (); path = Networking; sourceTree = "<group>"; };
+		C1000000000000000000000D /* Networking */ = {
+			isa = PBXGroup;
+			children = (
+				14DF5FF17F7E56AD103B4652 /* HTTPTransport.swift */,
+				68B3626D433BE47F1E7A9A9A /* ScryfallCard.swift */,
+				715AA19C8147239342BD1D60 /* ScryfallClient.swift */,
+			);
+			path = Networking;
+			sourceTree = "<group>";
+		};
 		C1000000000000000000000E /* Camera */ = {isa = PBXGroup; children = (); path = Camera; sourceTree = "<group>"; };
 		C1000000000000000000000F /* BowerkeepTests */ = {
 			isa = PBXGroup;
@@ -295,6 +310,9 @@
 			files = (
 				A10000000000000000000001 /* BowerkeepApp.swift in Sources */,
 				A10000000000000000000002 /* ContentView.swift in Sources */,
+				722BE4D3117A82662BA567C1 /* HTTPTransport.swift in Sources */,
+				5F34CD5AAD82929AB848022C /* ScryfallCard.swift in Sources */,
+				5825D19D83CC8B4BC3DAC85B /* ScryfallClient.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
