@@ -82,7 +82,12 @@ jobs:
         if: always()
         run: |
           xcrun xcresulttool export attachments --path Bowerkeep.xcresult --output-path Screenshots
-          test -n "$(find Screenshots -iname '*.png' -print -quit)"
+          launch=$(jq -er '
+            [.[] | select(.testIdentifier | contains("testAppLaunches"))
+             | .attachments[] | select(.suggestedHumanReadableName | startswith("Launch"))
+             | .exportedFileName] | first // empty
+          ' Screenshots/manifest.json)
+          test -s "Screenshots/$launch"
 
       - name: Upload Xcode result bundle
         if: always()

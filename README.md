@@ -94,6 +94,13 @@ xcodebuild \
   test
 ```
 
+To check compilation for a physical iPhone without signing, run
+
+```sh
+xcodebuild -project apps/ios/Bowerkeep.xcodeproj -scheme Bowerkeep -configuration Release \
+  -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO build
+```
+
 Record the exact commands and destination in each pull request.
 
 ## Data and privacy
