@@ -1,0 +1,123 @@
+import CryptoKit
+import Darwin
+import Foundation
+import GRDB
+
+enum BackupCheckpoint: Sendable {
+    case writingExport, writingRollback, beforeInstall, afterInstall, afterReopen
+}
+
+struct PendingImport: Sendable {
+    let inspection: BackupInspection
+    let contents: BackupContents
+    let digest: Data
+}
+
+/// Every file involved in replacement lives on the same volume as the private database.
+struct BackupFiles: Sendable {
+    let live: URL
+
+    private var staging: URL { live.appendingPathExtension("restore-stage") }
+    var candidate: URL { staging.appending(path: "candidate.sqlite") }
+    var current: URL { staging.appending(path: "current.sqlite") }
+    private var pending: URL { live.appendingPathExtension("restore-pending") }
+    private var rollback: URL { live.appendingPathExtension("rollback") }
+
+    func removeStaging() {
+        try? FileManager.default.removeItem(at: staging)
+    }
+
+    func stage(_ source: URL) throws -> PendingImport {
+        guard source.isFileURL, source.pathExtension.lowercased() == "bowerkeep" else {
+            throw InventoryError.unsupportedSchema
+        }
+        let scoped = source.startAccessingSecurityScopedResource()
+        defer { if scoped { source.stopAccessingSecurityScopedResource() } }
+        let manager = FileManager.default
+        try manager.createDirectory(at: staging, withIntermediateDirectories: false)
+        var directory = staging
+        var attributes = URLResourceValues()
+        attributes.isExcludedFromBackup = true
+        try directory.setResourceValues(attributes)
+
+        // Never open a document provider's original with SQLite. Only the private
+        // snapshot shown in the confirmation may be migrated and eventually installed.
+        try Self.requireRegularFile(source)
+        try manager.copyItem(at: source, to: candidate)
+        try Self.requireRegularFile(candidate)
+        let sourceContents = try BackupContents.read(candidate)
+        let migrated: BackupContents
+        if sourceContents.version < AppDatabase.migrations.migrations.count {
+            let queue = try DatabaseQueue(path: candidate.path)
+            defer { try? queue.close() }
+            try AppDatabase.migrations.migrate(queue)
+            migrated = try BackupContents.verify(queue)
+            guard migrated.copies == sourceContents.copies, migrated.decks == sourceContents.decks,
+                  migrated.deviceID == sourceContents.deviceID else { throw InventoryError.invalidRecord }
+        } else {
+            migrated = sourceContents
+        }
+        let inspection = BackupInspection(
+            id: UUID(), schemaVersion: sourceContents.version,
+            copies: sourceContents.copies, decks: sourceContents.decks
+        )
+        return try PendingImport(inspection: inspection, contents: migrated, digest: digest())
+    }
+
+    private static func requireRegularFile(_ url: URL) throws {
+        let properties = try url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey])
+        guard properties.isRegularFile == true, properties.isSymbolicLink != true,
+              let size = properties.fileSize, size > 0 else { throw InventoryError.invalidRecord }
+    }
+
+    func digest() throws -> Data {
+        try Self.requireRegularFile(candidate)
+        let bytes = try Data(contentsOf: candidate, options: .mappedIfSafe)
+        return Data(SHA256.hash(data: bytes))
+    }
+
+    /// Called only with closed writers. Never move a single file out from under a live journal.
+    func install() throws {
+        try Self.requireStandalone(live)
+        try Self.requireStandalone(candidate)
+        try Self.requireStandalone(current)
+        try Self.move(current, to: pending)
+        try Self.move(candidate, to: live)
+    }
+
+    /// A single rename retains the previous collection and clears the recovery signal.
+    func confirm() throws {
+        try Self.move(pending, to: rollback)
+    }
+
+    /// Runs before ordinary launch as well as on a failed install. Until confirmation
+    /// the pending file is the verified, pre-restore database, even after process death.
+    func recoverIfNeeded() throws {
+        guard FileManager.default.fileExists(atPath: pending.path) else { return }
+        try Self.requireStandalone(pending)
+        _ = try BackupContents.read(pending)
+        // Even a missing or unreadable candidate must be replaceable.
+        try Self.requireNoSidecars(live)
+        try Self.move(pending, to: live)
+    }
+
+    private static func requireStandalone(_ file: URL) throws {
+        try requireRegularFile(file)
+        try requireNoSidecars(file)
+    }
+
+    private static func requireNoSidecars(_ file: URL) throws {
+        for suffix in ["-wal", "-shm", "-journal"] {
+            guard !FileManager.default.fileExists(atPath: file.path + suffix) else {
+                throw InventoryError.invalidRecord
+            }
+        }
+    }
+
+    /// Darwin rename replaces the destination atomically without an unlink window.
+    private static func move(_ file: URL, to destination: URL) throws {
+        guard Darwin.rename(file.path, destination.path) == 0 else {
+            throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+        }
+    }
+}

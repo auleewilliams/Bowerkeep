@@ -89,4 +89,5 @@ protocol BackupService: Sendable {
     func createBackup() async throws -> URL
     func inspect(_ url: URL) async throws -> BackupInspection
     func restore(_ inspection: BackupInspection) async throws
+    func discardInspection(_ inspection: BackupInspection) async
 }

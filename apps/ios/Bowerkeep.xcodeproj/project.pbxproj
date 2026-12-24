@@ -21,6 +21,9 @@
 		64A466EE1880FDED03BC7E3D /* PhysicalCopies.swift in Sources */ = {isa = PBXBuildFile; fileRef = 74BDCD327526D3AC494A9892 /* PhysicalCopies.swift */; };
 		0D9F670E4E68D6187674E627 /* Migrations.swift in Sources */ = {isa = PBXBuildFile; fileRef = BF101DD1C8C55A7776BF69DA /* Migrations.swift */; };
 		D7691E9FC493B1E4FD16A2D1 /* BackupTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BC90F59E72B2EBB5F4ABCF0D /* BackupTests.swift */; };
+		CBC3F2858615CE2FCC040A02 /* BackupValidation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4D586574B8C96F18F6DA0ED8 /* BackupValidation.swift */; };
+		E5A5BB197BA59FA7FDB6D5B9 /* BackupFiles.swift in Sources */ = {isa = PBXBuildFile; fileRef = E160CD14A88C55B423EDB28E /* BackupFiles.swift */; };
+		E2BCC6FC0E68C9DB53257BF7 /* DatabaseBackup.swift in Sources */ = {isa = PBXBuildFile; fileRef = B4498EB3AA8F3824EF0520FF /* DatabaseBackup.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -57,6 +60,9 @@
 		74BDCD327526D3AC494A9892 /* PhysicalCopies.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhysicalCopies.swift; sourceTree = "<group>"; };
 		BF101DD1C8C55A7776BF69DA /* Migrations.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Migrations.swift; sourceTree = "<group>"; };
 		BC90F59E72B2EBB5F4ABCF0D /* BackupTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackupTests.swift; sourceTree = "<group>"; };
+		4D586574B8C96F18F6DA0ED8 /* BackupValidation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackupValidation.swift; sourceTree = "<group>"; };
+		E160CD14A88C55B423EDB28E /* BackupFiles.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackupFiles.swift; sourceTree = "<group>"; };
+		B4498EB3AA8F3824EF0520FF /* DatabaseBackup.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DatabaseBackup.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -161,6 +167,9 @@
 				652E5978E4BEB03F98FDE235 /* InventoryRows.swift */,
 				74BDCD327526D3AC494A9892 /* PhysicalCopies.swift */,
 				BF101DD1C8C55A7776BF69DA /* Migrations.swift */,
+				4D586574B8C96F18F6DA0ED8 /* BackupValidation.swift */,
+				E160CD14A88C55B423EDB28E /* BackupFiles.swift */,
+				B4498EB3AA8F3824EF0520FF /* DatabaseBackup.swift */,
 			);
 			path = Persistence;
 			sourceTree = "<group>";
@@ -334,6 +343,9 @@
 				0A0FDB70728FF7E6CDE610F7 /* InventoryRows.swift in Sources */,
 				64A466EE1880FDED03BC7E3D /* PhysicalCopies.swift in Sources */,
 				0D9F670E4E68D6187674E627 /* Migrations.swift in Sources */,
+				CBC3F2858615CE2FCC040A02 /* BackupValidation.swift in Sources */,
+				E5A5BB197BA59FA7FDB6D5B9 /* BackupFiles.swift in Sources */,
+				E2BCC6FC0E68C9DB53257BF7 /* DatabaseBackup.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -500,6 +512,7 @@
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Bowerkeep/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = Bowerkeep;
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
@@ -530,6 +543,7 @@
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Bowerkeep/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = Bowerkeep;
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
