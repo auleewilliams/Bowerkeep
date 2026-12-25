@@ -21,6 +21,7 @@ final class CopyDetailModel {
     private var previewGroup: InventoryGroup.ID
     private var actionGroup: InventoryGroup.ID
     private var selectionID: UUID?
+    @ObservationIgnored private var pendingRefresh: Task<Void, Never>?
     private(set) var copies: [OwnedCardCopy] = []
     private(set) var selected: OwnedCardCopy?
     private(set) var busy = false
@@ -61,8 +62,13 @@ final class CopyDetailModel {
     func refreshAfterExternalChange() async {
         guard !busy else { return }
         busy = true
-        defer { busy = false }
-        await refresh()
+        let request = Task {
+            await refresh()
+            busy = false
+            pendingRefresh = nil
+        }
+        pendingRefresh = request
+        await request.value
     }
 
     func select(_ id: UUID) {
@@ -103,7 +109,16 @@ final class CopyDetailModel {
         matching expected: OwnedCardCopy? = nil,
         _ operation: @MainActor (OwnedCardCopy) async throws -> OwnedCardCopy?
     ) async {
-        guard !busy, let selected = actionTarget, expected == nil || selected == expected else { return }
+        // An already presented sheet can finish during a read triggered by
+        // another screen. Validate its exact copy again after the read settles.
+        if let expected {
+            while let pendingRefresh { await pendingRefresh.value }
+            guard actionTarget == expected else {
+                if notice != .reload { notice = .changed }
+                return
+            }
+        }
+        guard !busy, let selected = actionTarget else { return }
         busy = true
         notice = nil
         defer { busy = false }
@@ -113,8 +128,12 @@ final class CopyDetailModel {
             if let committed = try await operation(selected) {
                 actionGroup = committed.groupID
             }
-        } catch InventoryError.staleCopy, InventoryError.missingCopy, InventoryError.invalidLocation {
+        } catch InventoryError.staleCopy, InventoryError.missingCopy {
             collection.dismissUndo(for: selected)
+            notice = .changed
+        } catch InventoryError.invalidLocation {
+            // A rejected move leaves the last successful move intact.
+            // Undo itself checks whether its original destination still exists.
             notice = .changed
         } catch {
             notice = .failed
