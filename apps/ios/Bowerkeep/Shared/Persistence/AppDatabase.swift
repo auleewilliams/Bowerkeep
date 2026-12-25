@@ -101,12 +101,14 @@ actor AppDatabase: CollectionRepository {
     }
 
     func decks(includeDeleted: Bool) throws -> [Deck] {
-        try store.read { db in
-            let predicate = includeDeleted ? "" : "WHERE deletedAt IS NULL"
-            return try Row.fetchAll(db, sql: """
-                SELECT * FROM decks \(predicate) ORDER BY name COLLATE NOCASE, id
-                """).map(InventoryRows.deck)
-        }
+        try store.read { try Self.decks(in: $0, includeDeleted: includeDeleted) }
+    }
+
+    static func decks(in db: Database, includeDeleted: Bool) throws -> [Deck] {
+        let predicate = includeDeleted ? "" : "WHERE deletedAt IS NULL"
+        return try Row.fetchAll(db, sql: """
+            SELECT * FROM decks \(predicate) ORDER BY name COLLATE NOCASE, id
+            """).map(InventoryRows.deck)
     }
 
     func deleteDeck(_ id: UUID) throws {

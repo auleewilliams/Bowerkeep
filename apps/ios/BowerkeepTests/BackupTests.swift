@@ -43,6 +43,7 @@ struct BackupTests {
         let queue = try DatabaseQueue(path: file.path)
         defer { try? queue.close() }
         let store = try AppDatabase(store: queue)
+        try await store.setDefaultCondition(.played)
         let card = CardPrinting.fixture(finishes: [.foil, .etched])
         try await store.cachePrintings([card], alias: "winter archiv", at: Date(timeIntervalSinceReferenceDate: 500))
         try await store.cacheEditionSearch(
@@ -90,6 +91,7 @@ struct BackupTests {
         #expect(file.pathExtension == "bowerkeep")
         #expect(try snapshot(file) == before)
 
+        try await store.setDefaultCondition(.damaged)
         let previous = try await store.createDeck(named: "After snapshot")
         let inspection = try await backup.inspect(file)
         #expect(inspection.copies == 2)
@@ -100,6 +102,8 @@ struct BackupTests {
         let beforeRestore = try snapshot(files.live)
         try await backup.restore(inspection)
         #expect(try snapshot(files.live) == before)
+        let restoredCondition = try await store.defaultCondition()
+        #expect(restoredCondition == .played)
         let rollback = files.live.appendingPathExtension("rollback")
         #expect(try snapshot(rollback) == beforeRestore)
         let active = try await store.copies(of: nil, includeDeleted: false)
@@ -199,7 +203,7 @@ struct BackupTests {
     enum Invalid: CaseIterable {
         case empty, csv, truncated, future, foreign, incomplete, brokenIndex, orphan, trigger
         case unreadableFinish, badOrigin, violatedCheck, unsupportedFinish, deletedDeck, missingEdition
-        case badCandidateIDs, invalidRate, nonpositiveRate, malformedReceipt, negativeReceipt
+        case badCandidateIDs, invalidRate, nonpositiveRate, malformedReceipt, negativeReceipt, invalidCondition
     }
 
     @Test(arguments: Invalid.allCases)
@@ -244,6 +248,8 @@ struct BackupTests {
                     try db.execute(sql: "UPDATE exchangeRates SET rate = '1.5oops'")
                 case .nonpositiveRate:
                     try db.execute(sql: "UPDATE exchangeRates SET rate = '-1'")
+                case .invalidCondition:
+                    try db.execute(sql: "UPDATE settings SET value = 'unknown' WHERE key = 'defaultCondition'")
                 case .malformedReceipt:
                     try db.execute(sql: "INSERT INTO settings (key, value) VALUES ('lastBackup', 'unreadable')")
                 case .negativeReceipt:

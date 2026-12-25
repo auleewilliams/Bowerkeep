@@ -64,6 +64,13 @@ private struct HeldCard {
     }
 }
 
+/// Only the visible inventory needs notifications for late results.
+@MainActor
+protocol ScanInventoryObserver: AnyObject {
+    func refreshAfterWrite(to printingID: UUID) async
+    func reloadValues() async
+}
+
 @MainActor @Observable
 final class ScanSessionModel {
     private struct Choice {
@@ -141,9 +148,14 @@ final class ScanSessionModel {
     }
 
     private let repository: any ScanRepository
+    private let preferences: (any SettingsRepository)?
     private let recognizer: any PrintingRecognizing
     private let confirm: @MainActor () -> Void
-    private let prices: ScanPrices
+    let prices: ScanPrices
+    @ObservationIgnored weak var inventoryObserver: (any ScanInventoryObserver)?
+    @ObservationIgnored private var preparationID = UUID()
+    private var savedCondition: CardCondition?
+    private var configured = false
     private var sessionID = UUID()
     private(set) var startedAt = Date.now
     private(set) var endedAt: Date?
@@ -172,9 +184,11 @@ final class ScanSessionModel {
 
     init(
         repository: any ScanRepository, recognizer: any PrintingRecognizing,
-        valuation: any ValuationService, confirm: @escaping @MainActor () -> Void = {}
+        valuation: any ValuationService, preferences: (any SettingsRepository)? = nil,
+        confirm: @escaping @MainActor () -> Void = {}
     ) {
         self.repository = repository
+        self.preferences = preferences
         self.recognizer = recognizer
         self.prices = ScanPrices(valuation: valuation)
         self.confirm = confirm
@@ -219,15 +233,31 @@ final class ScanSessionModel {
         ScanContext(id: sessionID, destination: destination, condition: condition, startedAt: startedAt)
     }
 
+    private static let readError = "Couldn’t load your destinations or default condition. Check Settings in Collection and try again."
+
+    /// Each visit reads Settings again. A delayed response from an earlier
+    /// visit must not overwrite a newer choice or interrupt a capture.
     func prepare() async {
-        let readError = "Couldn’t read your destinations. Try again."
+        let request = UUID()
+        preparationID = request
+        if canConfigure && !configured && manualSearch == nil { prepared = false }
         do {
-            decks = try await repository.decks(includeDeleted: false)
-            deckNames = Deck.labels(for: decks)
+            let destinations = try await repository.decks(includeDeleted: false)
+            guard request == preparationID, !Task.isCancelled else { return }
+            let preferred = try await preferences?.defaultCondition() ?? .nearMint
+            guard request == preparationID, !Task.isCancelled else { return }
+            decks = destinations
+            deckNames = Deck.labels(for: destinations)
+            savedCondition = preferred
             prepared = true
-            if message == readError { message = nil }
+            if canConfigure && !configured && manualSearch == nil { condition = preferred }
+            if message == Self.readError { message = nil }
         } catch {
-            if message == nil { message = readError }
+            guard request == preparationID, !Task.isCancelled else { return }
+            // A configured or recorded session can still finish and undo.
+            // The next session must load a valid default before accepting cards.
+            savedCondition = nil
+            if !prepared && message == nil { message = Self.readError }
         }
     }
 
@@ -236,6 +266,7 @@ final class ScanSessionModel {
         if let id = destination.deckID, !decks.contains(where: { $0.id == id }) { return }
         self.destination = destination
         self.condition = condition
+        configured = true
     }
 
     /// Still callbacks can overlap a slow catalogue lookup. Process the queued evidence
@@ -301,10 +332,17 @@ final class ScanSessionModel {
             reading.reviewed = true
             if reading.candidates.isEmpty { reading.candidates = [printing.id] }
             choice = Choice(reading: reading, decision: decision)
-            await prices.load(printing.id)
+            await loadPrices(for: printing.id)
         case let .ready(printing, finish):
             if reading.candidates.isEmpty { reading.candidates = [printing.id] }
             await file(printing, finish: finish, reading: reading)
+        }
+    }
+
+    private func loadPrices(for id: UUID) async {
+        await prices.load(id) { [weak self] in
+            // The visible tab may have changed while the network was busy.
+            await self?.inventoryObserver?.reloadValues()
         }
     }
 
@@ -372,7 +410,8 @@ final class ScanSessionModel {
             filed.append(FiledScan(printing: printing, copy: copy))
             undoAvailable = !showingSummary
             confirm()
-            await prices.load(printing.id)
+            await inventoryObserver?.refreshAfterWrite(to: printing.id)
+            await loadPrices(for: printing.id)
             return
         } catch InventoryError.invalidLocation {
             message = "That deck is unavailable. No copy was added. Check the destination before continuing."
@@ -446,6 +485,7 @@ final class ScanSessionModel {
             try await repository.undoScan(latest.copy, in: sessionID)
             filed.removeLast()
             undoAvailable = false
+            await inventoryObserver?.refreshAfterWrite(to: latest.printing.id)
         } catch InventoryError.missingCopy {
             failedUndos.append(latest)
             undoAvailable = false
@@ -488,7 +528,10 @@ final class ScanSessionModel {
         sessionID = UUID()
         startedAt = .now
         endedAt = nil
-        message = nil
+        configured = false
+        prepared = savedCondition != nil
+        if let savedCondition { condition = savedCondition }
+        message = prepared ? nil : Self.readError
         recorded = false
         undoAvailable = false
         filed.removeAll()
