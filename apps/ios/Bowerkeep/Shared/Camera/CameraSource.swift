@@ -40,6 +40,13 @@ struct CameraText: Equatable, Sendable {
 
     /// Never use one of several competing readings to trigger an automatic capture.
     var singleTitle: Line? { title.count == 1 ? title.first : nil }
+
+    /// Keep the regions and individual confidence values from this frame together.
+    var evidence: CardEvidence {
+        let names = title.map { OCRLine(.title, $0.text, confidence: $0.confidence) }
+        let details = footer.map { OCRLine(.footer, $0.text, confidence: $0.confidence) }
+        return CardTextParser.parse(names + details)
+    }
 }
 
 enum CameraEvent: Sendable {

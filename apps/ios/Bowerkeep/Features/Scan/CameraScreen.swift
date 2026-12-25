@@ -8,6 +8,7 @@ struct CameraScreen: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.openURL) private var openURL
     @State private var retry = UUID()
+    @State private var guideSpace = CGRect.zero
 
     private struct Activation: Equatable {
         let enabled: Bool
@@ -20,18 +21,22 @@ struct CameraScreen: View {
         ZStack {
             Paper.night.ignoresSafeArea()
             GeometryReader { proxy in
-                let layout = viewfinder(in: proxy.size)
+                let layout = viewfinder(in: proxy.frame(in: .global))
                 ZStack {
                     if enabled && model.access.canCapture {
-                        viewfinderBackground
+                        viewfinderBackground(in: layout.guide)
+                            .accessibilityHidden(true)
                         ViewfinderCorners()
                             .stroke(guideColor, lineWidth: 3)
                             .frame(width: layout.guide.width, height: layout.guide.height)
+                            .accessibilityElement(children: .ignore)
+                            .accessibilityLabel("Card guide")
+                            .accessibilityHint("Align one card inside the four corners")
+                            .accessibilityIdentifier("camera.guide")
                             .position(x: layout.guide.midX, y: layout.guide.midY)
                     }
                 }
                 .frame(width: proxy.size.width, height: proxy.size.height)
-                .accessibilityHidden(true)
                 .task(id: Activation(enabled: enabled, retry: retry)) {
                     guard enabled else {
                         model.stop()
@@ -56,14 +61,19 @@ struct CameraScreen: View {
         .preferredColorScheme(.dark)
     }
 
-    private func viewfinder(in size: CGSize) -> Viewfinder {
-        let width = max(0, min(268, size.width - 52, size.height * (typeSize.isAccessibilitySize ? 0.28 : 0.37)))
+    private func viewfinder(in preview: CGRect) -> Viewfinder {
+        // Use the actual space between the controls, including any wrapped text.
+        // Keep the guide and Vision crop in the same full-bleed preview coordinates.
+        let top = max(0, guideSpace.minY - preview.minY + 2)
+        let bottom = min(preview.height, guideSpace.maxY - preview.minY - 2)
+        let width = max(0, min(268, preview.width - 52, (bottom - top) * 5 / 7))
         let height = width * 7 / 5
-        let guide = CGRect(x: (size.width - width) / 2, y: (size.height - height) / 2, width: width, height: height)
-        return Viewfinder(guide: guide, preview: size)
+        let y = max(top, min((preview.height - height) / 2, bottom - height))
+        let guide = CGRect(x: (preview.width - width) / 2, y: y, width: width, height: height)
+        return Viewfinder(guide: guide, preview: preview.size)
     }
 
-    @ViewBuilder private var viewfinderBackground: some View {
+    @ViewBuilder private func viewfinderBackground(in guide: CGRect) -> some View {
         if let layer = model.camera.previewLayer {
             CameraPreview(preview: layer)
         } else {
@@ -72,11 +82,16 @@ struct CameraScreen: View {
                 colors: [Paper.ink, Paper.nightRaised, Paper.night],
                 center: .center, startRadius: 30, endRadius: 430
             )
-            VStack(spacing: 10) {
-                Image(systemName: "viewfinder").font(.title)
-                Text("Simulator").font(.caption.monospaced())
+            ViewThatFits {
+                VStack(spacing: 10) {
+                    Image(systemName: "viewfinder").font(.title)
+                    Text("Simulator").font(.caption.monospaced()).lineLimit(1)
+                }
+                Image(systemName: "viewfinder").resizable().scaledToFit().frame(maxWidth: 36)
             }
             .foregroundStyle(Paper.cream.opacity(0.64))
+            .frame(width: max(0, guide.width - 12), height: max(0, guide.height - 12))
+            .position(x: guide.midX, y: guide.midY)
             #endif
         }
     }
@@ -114,6 +129,8 @@ struct CameraScreen: View {
             .background(LinearGradient(colors: [Paper.night.opacity(0.86), .clear],
                                        startPoint: .top, endPoint: .bottom).ignoresSafeArea())
             Spacer(minLength: 0)
+                .frame(maxWidth: .infinity)
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { guideSpace = $0 }
             VStack(spacing: 14) {
                 if model.unreadable {
                     Text("Couldn’t read the card. Try again or search manually.")
@@ -169,8 +186,14 @@ struct CameraScreen: View {
     }
 
     private var footerLabel: some View {
-        let lines = reading?.footer.map(\.text).joined(separator: " · ") ?? ""
-        return Text(lines.isEmpty ? "— · — · —" : lines)
+        let evidence = reading?.evidence
+        let number = evidence?.collectorNumber
+        let fields = [
+            evidence?.setCode.value,
+            number?.needsReview == false ? number?.value : nil,
+            evidence?.language.value?.uppercased()
+        ]
+        return Text(fields.map { $0 ?? "—" }.joined(separator: " · "))
             .lineLimit(2)
             .font(.caption.monospaced())
             .foregroundStyle(Paper.cream.opacity(0.75))
