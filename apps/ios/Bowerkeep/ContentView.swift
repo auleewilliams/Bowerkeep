@@ -1,13 +1,19 @@
+import AudioToolbox
 import SwiftUI
 
 struct ContentView: View {
     let openServices: @Sendable () async throws -> AppServices
-    let makeCamera: @MainActor () -> ScanCameraModel
+    var makeCamera: @MainActor (ScanSessionModel) -> ScanCameraModel = { session in
+        ScanCameraModel(permission: DeviceAuthorization(), camera: DeviceCamera()) {
+            [weak session] id, evidence, trigger in
+            Task { await session?.accept(evidence, captureID: id, trigger: trigger) }
+        }
+    }
     @State private var startup = Startup.opening
 
     private enum Startup {
         case opening
-        case ready(ScanCameraModel, CollectionModel, AppServices)
+        case ready(ScanCameraModel, ScanSessionModel, CollectionModel, AppServices)
         case failed
     }
 
@@ -20,15 +26,23 @@ struct ContentView: View {
                         let services = try await openServices()
                         guard !Task.isCancelled else { return }
                         let collection = CollectionModel(repository: services.repository, valuation: services.valuation)
-                        startup = .ready(makeCamera(), collection, services)
+                        let session = ScanSessionModel(
+                            repository: services.repository, recognizer: PrintingResolver(catalog: services.catalog),
+                            valuation: services.valuation, preferences: services.preferences
+                        ) {
+                            UINotificationFeedbackGenerator().notificationOccurred(.success)
+                            AudioServicesPlaySystemSound(1104)
+                        }
+                        startup = .ready(makeCamera(session), session, collection, services)
                     } catch {
                         if !Task.isCancelled { startup = .failed }
                     }
                 }
-        case let .ready(model, collection, services):
+        case let .ready(model, session, collection, services):
             // Tabs share the same SQLite writer, catalogue and request queue.
             LibraryTabs {
-                CameraFlow(model: model, catalog: services.catalog)
+                CameraFlow(model: model, session: session, catalog: services.catalog, artwork: services.artwork)
+                    .preference(key: LibraryTabsHidden.self, value: session.showingSummary)
             } collection: {
                 CollectionScreen(
                     model: collection, catalog: services.catalog,

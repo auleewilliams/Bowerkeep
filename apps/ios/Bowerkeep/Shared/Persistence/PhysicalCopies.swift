@@ -6,37 +6,48 @@ extension AppDatabase {
         _ printing: CardPrinting, finish: CardFinish, condition: CardCondition,
         to location: InventoryLocation, quantity: Int
     ) throws -> [OwnedCardCopy] {
+        try store.write { db in
+            try Self.insertCopies(
+                printing, finish: finish, condition: condition, to: location,
+                quantity: quantity, deviceID: deviceID, in: db
+            )
+        }
+    }
+
+    /// A scan supplies the event ID for its one copy. Manual additions use fresh IDs.
+    static func insertCopies(
+        _ printing: CardPrinting, finish: CardFinish, condition: CardCondition, to location: InventoryLocation,
+        quantity: Int, firstID: UUID = UUID(), deviceID: UUID, in db: Database
+    ) throws -> [OwnedCardCopy] {
         guard quantity > 0 else { throw InventoryError.invalidQuantity }
         guard printing.finishes.contains(finish) else { throw InventoryError.unsupportedFinish }
-        return try store.write { db in
-            if let deckID = location.deckID { _ = try Self.liveDeck(deckID, in: db) }
-            try InventoryRows.insertPrinting(printing, in: db)
-            let stored = try InventoryRows.printing(id: printing.id, in: db)
-            guard stored.hasSameIdentity(as: printing) else {
-                throw InventoryError.invalidPrinting
-            }
-            guard stored.finishes.contains(finish) else { throw InventoryError.unsupportedFinish }
+        if let deckID = location.deckID { _ = try Self.liveDeck(deckID, in: db) }
+        try InventoryRows.insertPrinting(printing, in: db)
+        let stored = try InventoryRows.printing(id: printing.id, in: db)
+        guard stored.hasSameIdentity(as: printing) else {
+            throw InventoryError.invalidPrinting
+        }
+        guard stored.finishes.contains(finish) else { throw InventoryError.unsupportedFinish }
 
-            let insert = try db.makeStatement(sql: """
-                INSERT INTO copies (id, printingID, finish, condition, deckID, isCommander,
-                    createdAt, modifiedAt, revision, originDeviceID)
-                VALUES (?, ?, ?, ?, ?, 0, ?, ?, 1, ?)
-                """)
-            let now = Date.now
-            let stamp = now.timeIntervalSinceReferenceDate
-            let metadata = SyncMetadata(
-                createdAt: now, modifiedAt: now, deletedAt: nil, revision: 1, originDeviceID: deviceID
+        let insert = try db.makeStatement(sql: """
+            INSERT INTO copies (id, printingID, finish, condition, deckID, isCommander,
+                createdAt, modifiedAt, revision, originDeviceID)
+            VALUES (?, ?, ?, ?, ?, 0, ?, ?, 1, ?)
+            """)
+        let now = Date.now
+        let stamp = now.timeIntervalSinceReferenceDate
+        let metadata = SyncMetadata(
+            createdAt: now, modifiedAt: now, deletedAt: nil, revision: 1, originDeviceID: deviceID
+        )
+        return try (0..<quantity).map { index in
+            let id = index == 0 ? firstID : UUID()
+            try insert.execute(arguments: [
+                id, printing.id, finish.rawValue, condition.rawValue, location.deckID, stamp, stamp, deviceID
+            ])
+            return OwnedCardCopy(
+                id: id, printingID: printing.id, finish: finish, condition: condition,
+                location: location, isCommander: false, sync: metadata
             )
-            return try (0..<quantity).map { _ in
-                let id = UUID()
-                try insert.execute(arguments: [
-                    id, printing.id, finish.rawValue, condition.rawValue, location.deckID, stamp, stamp, deviceID
-                ])
-                return OwnedCardCopy(
-                    id: id, printingID: printing.id, finish: finish, condition: condition,
-                    location: location, isCommander: false, sync: metadata
-                )
-            }
         }
     }
 

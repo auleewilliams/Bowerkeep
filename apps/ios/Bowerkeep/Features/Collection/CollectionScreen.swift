@@ -3,7 +3,7 @@ import SwiftUI
 struct CollectionScreen: View {
     let model: CollectionModel
     @State private var settings: SettingsModel
-    private let catalog: any CardCatalog
+    private let catalog: any PrintingCatalog
     private let artwork: any ArtworkProviding
     @Environment(\.dynamicTypeSize) private var textSize
     @FocusState private var searching: Bool
@@ -14,7 +14,7 @@ struct CollectionScreen: View {
     @State private var selected: InventoryGroup?
 
     init(
-        model: CollectionModel, catalog: any CardCatalog,
+        model: CollectionModel, catalog: any PrintingCatalog,
         artwork: any ArtworkProviding, preferences: any SettingsRepository
     ) {
         self.model = model

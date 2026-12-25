@@ -417,6 +417,80 @@ final class CollectionFlowTests: XCTestCase {
     }
 
     @MainActor
+    func testSettingsDriveNewScansAndSwitchingTabsKeepsTheSamePhysicalCopyAndSession() throws {
+        let app = try launch()
+        tap(app.buttons["collection.settings"])
+        tap(app.buttons["settings.condition"])
+        tap(app.buttons["Played"])
+        expect(app.buttons["settings.condition"], contains: "Played")
+        tap(app.buttons["settings.done"])
+        tap(app.buttons["tab.scan"])
+        let tally = app.buttons["scan.configure"]
+        let played = expectation(for: NSPredicate(format: "value CONTAINS 'Played'"), evaluatedWith: tally)
+        wait(for: [played], timeout: 10)
+        tap(app.buttons["camera.shutter"])
+        let added = expectation(for: NSPredicate(format: "value CONTAINS '1 card filed'"), evaluatedWith: tally)
+        wait(for: [added], timeout: 10)
+        tap(app.buttons["tab.collection"])
+        let river = app.buttons["collection.row.TST.42"].firstMatch
+        expect(river, contains: "Played")
+        expect(river, contains: "1 copy")
+        tap(app.buttons["collection.settings"])
+        tap(app.buttons["settings.condition"])
+        tap(app.buttons["Damaged"])
+        expect(app.buttons["settings.condition"], contains: "Damaged")
+        tap(app.buttons["settings.done"])
+        tap(app.buttons["tab.scan"])
+        XCTAssertTrue(tally.waitForExistence(timeout: 10))
+        XCTAssertTrue((tally.value as? String)?.contains("Played") == true)
+        tap(app.buttons["scan.undo"])
+        let reversed = expectation(for: NSPredicate(format: "value CONTAINS '0 cards filed'"), evaluatedWith: tally)
+        wait(for: [reversed], timeout: 10)
+        tap(app.buttons["scan.done"])
+        expect(app.staticTexts["summary.destination"], contains: "Played")
+        XCTAssertTrue(app.buttons["tab.scan"].waitForNonExistence(timeout: 5))
+        XCTAssertEqual(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'tab.'")).count, 0)
+        tap(app.buttons["summary.again"])
+        XCTAssertTrue(app.buttons["tab.scan"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["tab.scan"].isSelected)
+        let damaged = expectation(for: NSPredicate(format: "value CONTAINS 'Damaged'"), evaluatedWith: tally)
+        wait(for: [damaged], timeout: 10)
+        tap(app.buttons["tab.collection"])
+        XCTAssertTrue(app.staticTexts["Your collection is empty"].waitForExistence(timeout: 10))
+        XCTAssertFalse(river.exists)
+    }
+
+    @MainActor
+    func testManualCollectionSearchRequiresAChoiceAfterExpandingOlderPrintings() throws {
+        let app = try launch()
+        tap(app.buttons["collection.add"])
+        let field = app.textFields["search.query"]
+        tap(field)
+        field.typeText("Frost Harbour")
+        tap(app.buttons["search.submit"])
+        let latest = app.buttons["search.choose.MST.12"]
+        let older = app.buttons["search.choose.ASH.108"]
+        XCTAssertTrue(latest.waitForExistence(timeout: 10))
+        XCTAssertFalse(older.exists)
+        tap(app.buttons["search.viewAll.MST.12"])
+        XCTAssertTrue(older.waitForExistence(timeout: 10))
+        XCTAssertTrue(older.label.contains("Ash and Snow"))
+        XCTAssertFalse(app.buttons["entry.save"].exists)
+        if !older.isHittable { app.swipeUp() }
+        tap(older)
+        expect(app.staticTexts["entry.edition"], contains: "1996")
+        XCTAssertTrue(app.staticTexts["Ash and Snow"].exists)
+        tap(app.buttons["entry.save"])
+        let selected = app.buttons["collection.row.ASH.108"]
+        expect(selected, contains: "1 copy")
+        XCTAssertTrue(selected.label.contains("Frost Harbour"))
+        XCTAssertFalse(app.buttons["collection.row.MST.12"].exists)
+        tap(selected)
+        expect(app.staticTexts["detail.edition"], contains: "1996")
+        XCTAssertTrue(app.staticTexts["Ash and Snow"].exists)
+    }
+
+    @MainActor
     private func tap(_ element: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
         guard element.exists || element.waitForExistence(timeout: 10) else {
             capture(XCUIApplication(), "Missing control at line \(line)")

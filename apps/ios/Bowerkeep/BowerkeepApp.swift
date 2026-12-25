@@ -9,7 +9,7 @@ struct BowerkeepApp: App {
                 let arguments = ProcessInfo.processInfo.arguments
                 ContentView(
                     openServices: { try await ExampleCollection.open(arguments: arguments) },
-                    makeCamera: { ScanCameraModel.simulator(arguments: arguments) }
+                    makeCamera: { ScanCameraModel.simulator(arguments: arguments, session: $0) }
                 )
             } else {
                 device
@@ -21,10 +21,7 @@ struct BowerkeepApp: App {
     }
 
     private var device: ContentView {
-        ContentView(
-            openServices: AppServices.open,
-            makeCamera: { ScanCameraModel(permission: DeviceAuthorization(), camera: DeviceCamera()) }
-        )
+        ContentView(openServices: AppServices.open)
     }
 
     #if DEBUG

@@ -392,3 +392,47 @@ struct PrintingSearchTests {
         #expect(copies.isEmpty)
     }
 }
+
+extension PrintingSearchTests {
+    @MainActor
+    @Test func anEmptyReviewCanExpandAColdNameResultWithoutPreselectingTheFirstEdition() async throws {
+        let id = UUID()
+        let otherID = UUID()
+        let store = try AppDatabase()
+        let stub = CatalogStub([
+            CatalogStub.reply(card(id)),
+            list([card(id), card(otherID, number: "59")], total: 2)
+        ])
+        let service = catalog(store, stub)
+        let access = AppServices(database: store, cards: CatalogStub(), rates: CatalogStub(), isExpensive: { true })
+        let session = ScanSessionModel(
+            repository: store, recognizer: PrintingResolver(catalog: service), valuation: access.valuation
+        )
+        await session.prepare()
+        let event = UUID()
+        await session.accept(CardEvidence(face: .front), captureID: event)
+        try #require(session.review?.candidates.isEmpty == true)
+        let search = ManualSearchModel(catalog: service)
+        search.query = "Dawn & Dusk"
+        await search.search()
+        #expect(search.matches.map(\.id) == [id])
+        let first = try #require(search.matches.first)
+        await search.viewAllPrintings(of: first)
+        #expect(Set(search.matches.map(\.id)) == [id, otherID])
+        #expect(!search.stale)
+        #expect(search.message == nil)
+        #expect(session.count == 0)
+        #expect(session.review?.candidates.isEmpty == true)
+        let selected = try #require(search.matches.first { $0.id == otherID })
+        await session.selectManually(selected)
+        #expect(session.finishPrinting?.id == otherID)
+        #expect(session.count == 0)
+        await session.chooseFinish(.etched)
+        let copies = try await store.copies(of: nil, includeDeleted: false)
+        #expect(copies.map(\.id) == [event])
+        #expect(copies.map(\.printingID) == [otherID])
+        #expect(copies.map(\.finish) == [.etched])
+        let paths = await stub.requests.map(\.url?.path)
+        #expect(paths == ["/cards/named", "/cards/search"])
+    }
+}

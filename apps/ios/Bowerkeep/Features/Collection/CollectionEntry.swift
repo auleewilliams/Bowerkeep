@@ -2,7 +2,7 @@ import SwiftUI
 
 struct CollectionEntry: View {
     let model: CollectionModel
-    let catalog: any CardCatalog
+    let catalog: any PrintingCatalog
     let settings: SettingsModel
     @State private var printing: CardPrinting?
 
@@ -12,7 +12,7 @@ struct CollectionEntry: View {
                 self.printing = nil
             }
         } else {
-            ManualSearchSheet(catalog: catalog) { choice in printing = choice }
+            ManualSearchSheet(catalog: catalog, choose: { printing = $0 })
         }
     }
 }

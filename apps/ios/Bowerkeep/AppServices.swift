@@ -2,7 +2,7 @@ import Foundation
 
 /// The device composition root shares one SQLite writer and one Scryfall request queue.
 struct AppServices: Sendable {
-    let repository: any CollectionRepository
+    let repository: any ScanRepository & CollectionRepository
     let catalog: any PrintingCatalog
     let valuation: any ValuationService
     let artwork: any ArtworkProviding
@@ -13,12 +13,13 @@ struct AppServices: Sendable {
         cards: any HTTPTransport = URLSessionTransport(),
         rates: any HTTPTransport = URLSessionTransport(),
         isExpensive: @escaping @Sendable () async -> Bool = NetworkCost.isExpensive,
-        now: @escaping @Sendable () -> Date = { .now }
+        now: @escaping @Sendable () -> Date = { .now },
+        catalog: (any PrintingCatalog)? = nil
     ) {
         let client = ScryfallClient(transport: cards)
         repository = database
         preferences = database
-        catalog = ScryfallCatalog(client: client, cache: database, now: now)
+        self.catalog = catalog ?? ScryfallCatalog(client: client, cache: database, now: now)
         artwork = CatalogArtworkCache(directory: URL.cachesDirectory.appending(path: "PrintingArtwork"), client: client)
         valuation = ValuationEngine(
             store: database, client: client,

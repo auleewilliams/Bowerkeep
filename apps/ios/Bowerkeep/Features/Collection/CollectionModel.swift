@@ -61,29 +61,6 @@ final class CollectionModel {
         return deckNames[id] ?? "Unavailable deck"
     }
 
-    /// Keep unique user names intact even when a name resembles a generated suffix.
-    private static func labels(for decks: [Deck]) -> [UUID: String] {
-        let names = Dictionary(grouping: decks, by: { $0.name.lowercased() })
-        let menuLabels: Set<String> = ["collection", "all locations"]
-        var reserved = menuLabels.union(names.keys)
-        var next: [String: Int] = [:]
-        var result: [UUID: String] = [:]
-        for deck in decks {
-            let key = deck.name.lowercased()
-            if !menuLabels.contains(key), names[key]?.count == 1 {
-                result[deck.id] = deck.name
-                continue
-            }
-            var label: String
-            repeat {
-                next[key, default: 0] += 1
-                label = "\(deck.name) (deck \(next[key, default: 1]))"
-            } while !reserved.insert(label.lowercased()).inserted
-            result[deck.id] = label
-        }
-        return result
-    }
-
     var rows: [InventoryGroup] {
         guard filters != CollectionFilters() else { return groups }
         return groups.filter { group in
@@ -143,7 +120,7 @@ final class CollectionModel {
     private func publish(_ latest: [InventoryGroup], decks: [Deck]) {
         groups = latest
         self.decks = decks
-        deckNames = Self.labels(for: decks)
+        deckNames = Deck.labels(for: decks)
         counts = latest.reduce(into: [:]) { $0[$1.location, default: 0] += $1.quantity }
         copyCount = latest.reduce(0) { $0 + $1.quantity }
         // Different groups of the same printing must not cause an edition collision.

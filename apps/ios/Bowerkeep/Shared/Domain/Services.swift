@@ -1,6 +1,10 @@
 import Foundation
 
-protocol CollectionRepository: Sendable {
+protocol DeckListing: Sendable {
+    func decks(includeDeleted: Bool) async throws -> [Deck]
+}
+
+protocol CollectionRepository: DeckListing {
     func add(
         _ printing: CardPrinting, finish: CardFinish, condition: CardCondition,
         to location: InventoryLocation, quantity: Int
@@ -13,7 +17,6 @@ protocol CollectionRepository: Sendable {
         includingCopiesOf printingID: UUID?
     ) async throws -> (groups: [InventoryGroup], decks: [Deck], copies: [OwnedCardCopy])
     func createDeck(named name: String) async throws -> Deck
-    func decks(includeDeleted: Bool) async throws -> [Deck]
     func deleteDeck(_ id: UUID) async throws
 }
 

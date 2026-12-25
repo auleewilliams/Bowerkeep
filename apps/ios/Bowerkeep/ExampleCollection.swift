@@ -13,8 +13,27 @@ enum ExampleCollection {
     static func open(arguments: [String]) async throws -> AppServices {
         let memory = try DatabaseQueue()
         let store = try AppDatabase(store: memory)
-        let river = SimulatedCatalog().printing
-        try await store.cachePrintings([river], alias: nil, at: .now)
+        let catalog = SimulatedCatalog(includeCompeting: arguments.contains("-BowerkeepCompetingScans"))
+        let now = Date.now
+        let quotes = CardFinish.allCases.map { finish in
+            PriceRecord(
+                printingID: catalog.glade.id, finish: finish,
+                usdMinorUnits: finish == .etched ? nil : (finish == .foil ? 1_600 : 300),
+                retrievedAt: now, source: "Sample market"
+            )
+        }
+        try await store.cachePrintings(catalog.cards, alias: nil, at: now, prices: quotes)
+        let river = catalog.printing
+        if !arguments.contains("-BowerkeepExampleCollection") {
+            try await store.cacheRate(ExchangeRate(
+                audPerUSD: 1.5, effectiveAt: now, retrievedAt: now, source: "Sample"
+            ))
+        }
+        if arguments.contains("-BowerkeepCompetingDecks") {
+            for name in ["Collection", "Morning mist", "Morning mist"] {
+                _ = try await store.createDeck(named: name)
+            }
+        }
         try await populate(store, river: river, arguments: arguments)
         if arguments.contains("-BowerkeepSimilarPrintings") {
             let oracle = UUID()
@@ -50,7 +69,11 @@ enum ExampleCollection {
                     """)
             }
         }
-        return AppServices(database: store, cards: Offline(), rates: Offline(), isExpensive: { false })
+        // Exercise the real offline cache for the two editions sharing a printed number.
+        return AppServices(
+            database: store, cards: Offline(), rates: Offline(), isExpensive: { true },
+            catalog: arguments.contains("-BowerkeepSimilarPrintings") ? nil : catalog
+        )
     }
 
     static func populate(_ store: AppDatabase, river: CardPrinting, arguments: [String]) async throws {

@@ -3,10 +3,13 @@ import AVFoundation
 import Foundation
 
 extension ScanCameraModel {
-    static func simulator(arguments: [String]) -> ScanCameraModel {
+    static func simulator(arguments: [String], session: ScanSessionModel) -> ScanCameraModel {
         let access: CameraAccess = arguments.contains("-BowerkeepCameraDenied") ? .denied : .authorized
         let scanner = SimulatedScanner(longReadout: arguments.contains("-BowerkeepLongReadout"))
-        return ScanCameraModel(permission: SimulatedAuthorization(access: access), camera: scanner)
+        return ScanCameraModel(permission: SimulatedAuthorization(access: access), camera: scanner) {
+            [weak session] id, evidence, trigger in
+            Task { await session?.accept(evidence, captureID: id, trigger: trigger) }
+        }
     }
 }
 
@@ -23,6 +26,7 @@ final class SimulatedScanner: CameraSource {
     let previewLayer: AVCaptureVideoPreviewLayer? = nil
     private var receive: CameraEventHandler?
     private let longReadout: Bool
+    private var step = 0
 
     init(longReadout: Bool = false) { self.longReadout = longReadout }
 
@@ -45,35 +49,84 @@ final class SimulatedScanner: CameraSource {
             )))
             return
         }
-        let reading = CameraText(
-            title: [.init(text: "River Gate", confidence: 0.96)],
-            footer: [.init(text: "R 0042", confidence: 0.95), .init(text: "TST • EN", confidence: 0.98)]
-        )
+        // This cursor survives a sheet dismissal just like a stack of physical cards.
+        let reading: CameraText
+        switch step {
+        case 1:
+            reading = CameraText(
+                title: [.init(text: "Green Glade", confidence: 0.97)],
+                footer: [.init(text: "R 0091", confidence: 0.96), .init(text: "TST • EN", confidence: 0.98)]
+            )
+        case 2:
+            reading = CameraText(title: [.init(text: "Frost Harbour", confidence: 0.92)], footer: [])
+        default:
+            reading = CameraText(
+                title: [.init(text: "River Gate", confidence: 0.96)],
+                footer: [.init(text: "R 0042", confidence: 0.95), .init(text: "TST • EN", confidence: 0.98)]
+            )
+        }
+        step = (step + 1) % 3
         receive(.recognized(reading))
     }
 
     func stop() { receive = nil }
 }
 
-struct SimulatedCatalog: CardCatalog {
+struct SimulatedCatalog: PrintingCatalog {
     let printing = CardPrinting(
         id: UUID(), oracleID: UUID(), name: "River Gate", setCode: "TST", setName: "Test Edition",
         collectorNumber: "42", language: "en", typeLine: "Land", finishes: [.nonfoil], imageURL: nil
     )
+    let glade = CardPrinting(
+        id: UUID(), oracleID: UUID(), name: "Green Glade", setCode: "TST", setName: "Test Edition",
+        collectorNumber: "91", language: "en", typeLine: "Land", finishes: [.nonfoil, .foil, .etched], imageURL: nil
+    )
+    private let long = CardPrinting(
+        id: UUID(), oracleID: UUID(), name: "Mist Beyond the Long River", setCode: "ABCDE", setName: "River Tales",
+        collectorNumber: "12345a", language: "en", typeLine: "Land", finishes: [.nonfoil], imageURL: nil
+    )
+    private let harbour: [CardPrinting] = {
+        let oracle = UUID()
+        return [
+            ("MST", "Mists of Winter", "12", 2026, "2015"),
+            ("WTR", "Winter Light", "36", 2008, "2003"),
+            ("SEA", "The Quiet Sea", "54", 1998, "1997"),
+            ("ASH", "Ash and Snow", "108", 1996, "1993")
+        ].map { code, set, number, year, frame in
+            CardPrinting(
+                id: UUID(), oracleID: oracle, name: "Frost Harbour", setCode: code, setName: set,
+                collectorNumber: number, language: "en", typeLine: "Land", finishes: [.nonfoil], imageURL: nil,
+                releaseYear: year, frame: frame
+            )
+        }
+    }()
+
+    private let competing = CardPrinting(
+        id: UUID(), oracleID: UUID(), name: "River Gate", setCode: "TST", setName: "Test Edition",
+        collectorNumber: "42", language: "en", typeLine: "Land", finishes: [.etched], imageURL: nil
+    )
+    private let includeCompeting: Bool
+
+    init(includeCompeting: Bool = false) { self.includeCompeting = includeCompeting }
+
+    var cards: [CardPrinting] { [printing, glade, long] + harbour + (includeCompeting ? [competing] : []) }
 
     func fuzzy(name: String) async throws -> CatalogResult {
-        let match = printing.name.localizedCaseInsensitiveContains(name)
-        return CatalogResult(printings: match ? [printing] : [], isStale: false)
+        let matches = cards.filter { $0.name.localizedCaseInsensitiveContains(name) }
+        return CatalogResult(printings: Array(matches.prefix(3)), isStale: false)
     }
 
     func exact(setCode: String, collectorNumber: String) async throws -> CatalogResult {
-        let match = printing.setCode == setCode.uppercased()
-            && collectorNumber == printing.collectorNumber
-        return CatalogResult(printings: match ? [printing] : [], isStale: false)
+        let matches = cards.filter { $0.setCode == setCode.uppercased() && $0.collectorNumber == collectorNumber }
+        return CatalogResult(printings: matches, isStale: false)
     }
 
     func batch(ids: [UUID]) async throws -> CatalogResult {
-        CatalogResult(printings: ids.contains(printing.id) ? [printing] : [], isStale: false)
+        CatalogResult(printings: cards.filter { ids.contains($0.id) }, isStale: false)
+    }
+
+    func allPrintings(of printing: CardPrinting) async throws -> CatalogResult {
+        CatalogResult(printings: cards.filter { $0.oracleID == printing.oracleID }, isStale: false)
     }
 }
 #endif

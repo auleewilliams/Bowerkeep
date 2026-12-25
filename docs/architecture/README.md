@@ -20,6 +20,7 @@ The [Bowerkeep MVP implementation plan](../superpowers/plans/2026-08-30-bowerkee
 - [0003 · Evidence from a single card face](0003-ocr-evidence.md)
 - [0005 · Indicative AUD values](0005-indicative-values.md)
 - [0006 · Recognising one exact printing](0006-printing-resolution.md)
+- [0007 · Filing a scan exactly once](0007-scan-sessions.md)
 - [0008 · Grouped inventory and individual copy actions](0008-collection-snapshots.md)
 
 Create an architecture decision record when a change establishes or reverses a project-wide technical constraint, including:
