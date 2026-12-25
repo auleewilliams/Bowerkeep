@@ -18,6 +18,9 @@ private struct Reading {
     let started = ContinuousClock.now
     var candidates: [UUID] = []
     var reviewed = false
+    // Only the first camera lookup can establish that the observed title
+    // and footer belong together. Expanding a review must not change it.
+    var footerMatchesTitle = false
 
     func record(resolvingDeferred: Bool) -> ScanRecord {
         let fields = [
@@ -43,12 +46,14 @@ private struct HeldCard {
     let fallbackTitle: String?
     let face: OCRLine.Face
 
-    init(_ evidence: CardEvidence, printingID: UUID?) {
+    init(_ reading: Reading, printingID: UUID?) {
         self.printingID = printingID
-        // A weak pair can suppress a repeat even when OCR misspelled the title.
-        // Only a reliable pair can distinguish two editions of the same title.
+        let evidence = reading.evidence
+        // A weak or disputed pair can suppress a repeat but cannot establish
+        // that the next reading of the same title is a different edition.
         footer = evidence.observedFooter
-        fallbackTitle = evidence.reliableFooter == nil ? evidence.title.value : nil
+        let distinguishesEditions = reading.footerMatchesTitle && evidence.reliableFooter != nil
+        fallbackTitle = distinguishesEditions ? nil : evidence.title.value
         face = evidence.face
     }
 
@@ -71,9 +76,9 @@ final class ScanSessionModel {
         var heldCard: HeldCard {
             switch decision {
             case let .ready(printing, _), let .chooseFinish(printing, _):
-                HeldCard(reading.evidence, printingID: printing.id)
+                HeldCard(reading, printingID: printing.id)
             case .review:
-                HeldCard(reading.evidence, printingID: nil)
+                HeldCard(reading, printingID: nil)
             }
         }
     }
@@ -247,7 +252,7 @@ final class ScanSessionModel {
         busy = true
         defer { busy = false }
         while canScan, !queue.isEmpty {
-            let reading = queue.removeFirst()
+            var reading = queue.removeFirst()
             message = nil
             lookingUp = true
             let decision: PrintingDecision
@@ -262,17 +267,23 @@ final class ScanSessionModel {
             lookingUp = false
             // Undo can overlap recognition. Only one write may update the tally at a time.
             await undoTask?.value
-            // A manual search or an incomplete still can leave the same physical
-            // card in the guide. Only suppress another automatic exact match.
-            // Conflicting evidence always goes to review. The shutter can file
-            // a second copy deliberately, even after an undo.
-            if reading.trigger == .automatic {
-                switch decision {
-                case let .ready(printing, _), let .chooseFinish(printing, _):
-                    if printing.id == lastConfirmedPrintingID || heldCard?.matches(printing) == true { continue }
-                case .review:
-                    break
-                }
+            switch decision {
+            case let .ready(printing, _), let .chooseFinish(printing, _):
+                // The shutter can file a second copy deliberately, even after Undo.
+                if reading.trigger == .automatic,
+                   printing.id == lastConfirmedPrintingID || heldCard?.matches(printing) == true { continue }
+                // An intervening exact camera capture changes the card in view,
+                // even if its finish is deferred. Manual searches never enter here.
+                if printing.id != lastConfirmedPrintingID { lastConfirmedPrintingID = nil }
+                reading.footerMatchesTitle = true
+            case let .review(review):
+                // A conflicting number may be perfectly legible. Keep the title as
+                // a second safeguard unless one candidate agrees with all three fields.
+                reading.footerMatchesTitle = review.reason != .conflictingEvidence &&
+                    !review.isStale && review.warning == nil && review.candidates.contains { candidate in
+                        candidate.matches.contains(.title) && candidate.matches.contains(.setCode) &&
+                            candidate.matches.contains(.collectorNumber)
+                    }
             }
             // An earlier undo error belongs to that copy, never to this card's
             // save, retry or discard controls. Keep it in the session summary.
@@ -358,7 +369,7 @@ final class ScanSessionModel {
             lastConfirmedPrintingID = printing.id
             // A correction can name a different printing from the one originally
             // read. Guard both until the next card is filed or set aside.
-            heldCard = reading.reviewed ? HeldCard(reading.evidence, printingID: printing.id) : nil
+            heldCard = reading.reviewed ? HeldCard(reading, printingID: printing.id) : nil
             choice = nil
             deferred.removeAll { $0.reading.id == reading.id }
             filed.append(FiledScan(printing: printing, copy: copy))
