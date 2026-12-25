@@ -342,21 +342,21 @@ struct ScanSessionTests {
 
     @Test func aSheetOrTabRestartMustNotAutoCaptureTheCardStillInTheGuide() {
         var gate = CaptureGate()
-        for _ in 0..<2 { #expect(!gate.observe("Glade", focusStable: true, exposureStable: true)) }
-        #expect(gate.observe("Glade", focusStable: true, exposureStable: true))
+        for _ in 0..<2 { #expect(gate.observe("Glade", focusStable: true, exposureStable: true) == false) }
+        #expect(gate.observe("Glade", focusStable: true, exposureStable: true) == true)
         gate.finish(title: "Green Glade")
         gate.suspend()
         for title in ["Glade", "Green Glade"] {
-            for _ in 0..<4 { #expect(!gate.observe(title, focusStable: true, exposureStable: true)) }
+            for _ in 0..<4 { #expect(gate.observe(title, focusStable: true, exposureStable: true) == false) }
         }
-        #expect(gate.manual())
+        #expect(gate.manual() == true)
         gate.finish(title: "Green Glade")
-        #expect(!gate.observe("River Gate", focusStable: true, exposureStable: true))
-        #expect(!gate.observe("River Gate", focusStable: true, exposureStable: true))
+        #expect(gate.observe("River Gate", focusStable: true, exposureStable: true) == false)
+        #expect(gate.observe("River Gate", focusStable: true, exposureStable: true) == false)
         gate.suspend()
-        #expect(!gate.observe("River Gate", focusStable: true, exposureStable: true))
-        #expect(!gate.observe("River Gate", focusStable: true, exposureStable: true))
-        #expect(gate.observe("River Gate", focusStable: true, exposureStable: true))
+        #expect(gate.observe("River Gate", focusStable: true, exposureStable: true) == false)
+        #expect(gate.observe("River Gate", focusStable: true, exposureStable: true) == false)
+        #expect(gate.observe("River Gate", focusStable: true, exposureStable: true) == true)
     }
 }
 /// Hold the first response at a deterministic point while later still callbacks arrive.
@@ -545,22 +545,22 @@ extension ScanSessionTests {
 extension ScanSessionTests {
     @Test func interruptingTheNextStillRetainsOnlyTheLastCompletedTitles() {
         var gate = CaptureGate()
-        for _ in 0..<2 { #expect(!gate.observe("Quiet PooI", focusStable: true, exposureStable: true)) }
-        #expect(gate.observe("Quiet PooI", focusStable: true, exposureStable: true))
+        for _ in 0..<2 { #expect(gate.observe("Quiet PooI", focusStable: true, exposureStable: true) == false) }
+        #expect(gate.observe("Quiet PooI", focusStable: true, exposureStable: true) == true)
         gate.finish(title: "Quiet Pool")
-        for _ in 0..<2 { #expect(!gate.observe("Blue River", focusStable: true, exposureStable: true)) }
-        #expect(gate.observe("Blue River", focusStable: true, exposureStable: true))
+        for _ in 0..<2 { #expect(gate.observe("Blue River", focusStable: true, exposureStable: true) == false) }
+        #expect(gate.observe("Blue River", focusStable: true, exposureStable: true) == true)
         gate.suspend()
         #expect(!gate.isCapturing)
         for name in ["Quiet PooI", "Quiet Pool"] {
-            for _ in 0..<4 { #expect(!gate.observe(name, focusStable: true, exposureStable: true)) }
+            for _ in 0..<4 { #expect(gate.observe(name, focusStable: true, exposureStable: true) == false) }
         }
-        for _ in 0..<2 { #expect(!gate.observe("Blue River", focusStable: true, exposureStable: true)) }
-        #expect(gate.observe("Blue River", focusStable: true, exposureStable: true))
+        for _ in 0..<2 { #expect(gate.observe("Blue River", focusStable: true, exposureStable: true) == false) }
+        #expect(gate.observe("Blue River", focusStable: true, exposureStable: true) == true)
         gate.suspend()
-        #expect(gate.manual())
+        #expect(gate.manual() == true)
         gate.suspend()
-        for _ in 0..<4 { #expect(!gate.observe("Quiet Pool", focusStable: true, exposureStable: true)) }
+        for _ in 0..<4 { #expect(gate.observe("Quiet Pool", focusStable: true, exposureStable: true) == false) }
     }
 
     @Test
