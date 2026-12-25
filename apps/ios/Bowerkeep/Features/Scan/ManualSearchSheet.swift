@@ -145,30 +145,50 @@ struct ManualSearchSheet: View {
                         .font(.footnote)
                         .foregroundStyle(Paper.ochre)
                 }
+                let variants = Dictionary(grouping: model.matches, by: \.printingLabel)
                 ForEach(model.matches) { card in
-                    VStack(alignment: .leading, spacing: 5) {
-                        Text(card.name)
-                            .font(.system(.body, design: .serif, weight: .semibold))
-                        Text(card.setName).font(.subheadline).foregroundStyle(Paper.muted)
-                        Text(verbatim: "\(card.setCode.uppercased()) · \(card.collectorNumber) · \(card.language.uppercased())")
-                            .font(.caption.monospaced().weight(.medium))
-                            .foregroundStyle(Paper.forest)
-                        if let choose {
-                            Button("Choose this printing") { choose(card) }
-                                .font(.subheadline.weight(.semibold))
-                                .frame(minHeight: 44)
-                                .accessibilityLabel("Choose \(card.name), \(card.printingLabel)")
-                                .accessibilityIdentifier("search.choose.\(card.setCode.uppercased()).\(card.collectorNumber)")
-                        }
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(14)
-                    .background(Paper.raised, in: RoundedRectangle(cornerRadius: 12))
-                    .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(Paper.rule).allowsHitTesting(false) }
-                    .accessibilityElement(children: .contain)
+                    resultRow(card, variants: variants[card.printingLabel] ?? [])
                 }
             }
         }
+    }
+
+    private func resultRow(_ card: CardPrinting, variants: [CardPrinting]) -> some View {
+        let detail = variantDescription(for: card, in: variants)
+        let identifier = "search.choose.\(card.setCode.uppercased()).\(card.collectorNumber)"
+        let label = "Choose \(card.name), \(card.printingLabel)" + (detail.map { ", \($0)" } ?? "")
+        return VStack(alignment: .leading, spacing: 5) {
+            Text(card.name)
+                .font(.system(.body, design: .serif, weight: .semibold))
+            Text(card.setName).font(.subheadline).foregroundStyle(Paper.muted)
+            Text(verbatim: card.printingLabel)
+                .font(.caption.monospaced().weight(.medium))
+                .foregroundStyle(Paper.forest)
+            if let detail {
+                Text(detail).font(.footnote).foregroundStyle(Paper.muted)
+            }
+            if let choose {
+                Button("Choose this printing") { choose(card) }
+                    .font(.subheadline.weight(.semibold))
+                    .frame(minHeight: 44)
+                    .accessibilityLabel(label)
+                    .accessibilityIdentifier(detail == nil ? identifier : "\(identifier).\(card.id.uuidString)")
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(14)
+        .background(Paper.raised, in: RoundedRectangle(cornerRadius: 12))
+        .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(Paper.rule).allowsHitTesting(false) }
+        .accessibilityElement(children: .contain)
+    }
+
+    private func variantDescription(for card: CardPrinting, in variants: [CardPrinting]) -> String? {
+        guard variants.count > 1, let index = variants.firstIndex(where: { $0.id == card.id }) else { return nil }
+        var parts = ["Option \(index + 1) of \(variants.count)"]
+        if let year = card.releaseYear { parts.append(String(year)) }
+        if let frame = card.frame, !frame.isEmpty { parts.append("Frame \(frame)") }
+        parts.append(contentsOf: card.orderedFinishes.map(\.label))
+        return parts.joined(separator: " · ")
     }
 
     private func explanation(for message: ManualSearchModel.Message) -> String {

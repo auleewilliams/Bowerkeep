@@ -178,11 +178,13 @@ final class CollectionModel {
         lastMove = nil
     }
 
-    func undoMove() async throws {
-        guard let move = lastMove else { return }
+    @discardableResult
+    func undoMove() async throws -> OwnedCardCopy? {
+        guard let move = lastMove else { return nil }
         let copy = move.original
+        let restored: OwnedCardCopy
         do {
-            _ = try await update(
+            restored = try await update(
                 copy, .undoMove(to: copy.location, commander: copy.isCommander), revision: move.revision
             )
         } catch let error as InventoryError {
@@ -198,6 +200,7 @@ final class CollectionModel {
         // one while the repository was working, so only consume the matching undo.
         if lastMove == move { dismissUndo() }
         await refreshAfterWrite(keepingMove: true)
+        return restored
     }
 
     func delete(_ copy: OwnedCardCopy) async throws {

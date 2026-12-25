@@ -65,13 +65,13 @@ final class CopyDetailModel {
 
     func edit(finish: CardFinish, condition: CardCondition) async {
         await change { copy in
-            _ = try await collection.edit(copy, finish: finish, condition: condition)
+            try await collection.edit(copy, finish: finish, condition: condition)
         }
     }
 
     func move(to location: InventoryLocation) async {
         await change { copy in
-            _ = try await collection.move(copy, to: location)
+            try await collection.move(copy, to: location)
         }
     }
 
@@ -81,16 +81,23 @@ final class CopyDetailModel {
     }
 
     func delete() async {
-        await change { copy in try await collection.delete(copy) }
+        await change { copy in
+            try await collection.delete(copy)
+            return nil
+        }
     }
 
-    private func change(_ operation: @MainActor (OwnedCardCopy) async throws -> Void) async {
+    private func change(_ operation: @MainActor (OwnedCardCopy) async throws -> OwnedCardCopy?) async {
         guard !busy, let selected = actionTarget else { return }
         busy = true
         notice = nil
         defer { busy = false }
         do {
-            try await operation(selected)
+            // The write is authoritative even when the next read is interrupted.
+            // A reload must never rearm the group the user just left.
+            if let committed = try await operation(selected) {
+                actionGroup = committed.groupID
+            }
         } catch InventoryError.staleCopy, InventoryError.missingCopy, InventoryError.invalidLocation {
             collection.dismissUndo()
             notice = .changed
