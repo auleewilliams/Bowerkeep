@@ -745,3 +745,70 @@ extension CameraModelTests {
         #expect(gate.manual() == true)
     }
 }
+
+extension CameraModelTests {
+    @Test(arguments: ["unstable", "one", "two"], [false, true])
+    func firstShutterCannotLockOutAnUncapturedLiveCard(prior: String, sameTitle: Bool) throws {
+        let river = CameraText(
+            title: reading.title, footer: reading.footer + [.init(text: "R 0042", confidence: 0.98)]
+        )
+        let captured = CameraText(
+            title: sameTitle ? reading.title : [.init(text: "Green Glade", confidence: 0.99)],
+            footer: reading.footer + [.init(text: "R 0091", confidence: 0.98)]
+        )
+        var gate = CaptureGate()
+        for _ in 0..<(prior == "two" ? 2 : 1) {
+            #expect(gate.observe(river, focusStable: prior != "unstable", exposureStable: true) == false)
+        }
+        try #require(gate.manual() == true)
+        gate.finish(still: captured)
+        gate.suspend()
+        for _ in 0..<4 { #expect(gate.observe(captured, focusStable: true, exposureStable: true) == false) }
+        for _ in 0..<2 { #expect(gate.observe(river, focusStable: true, exposureStable: true) == false) }
+        try #require(gate.observe(river, focusStable: true, exposureStable: true) == true)
+        gate.finish(still: river)
+        for _ in 0..<4 { #expect(gate.observe(river, focusStable: true, exposureStable: true) == false) }
+    }
+
+    @Test(arguments: [false, true])
+    func displayAfterShutterCannotLabelThePreviousLiveCardAsTheNewPrinting(sameTitle: Bool) async throws {
+        let source = CameraDouble()
+        let model = ScanCameraModel(permission: AccessResult(access: .authorized), camera: source)
+        await model.start()
+        let send = try #require(source.callbacks.first)
+        let river = CameraText(
+            title: reading.title, footer: reading.footer + [.init(text: "R 0042", confidence: 0.98)]
+        )
+        let captured = CameraText(
+            title: sameTitle ? reading.title : [.init(text: "Green Glade", confidence: 0.99)],
+            footer: reading.footer + [.init(text: "R 0091", confidence: 0.98)]
+        )
+        send(.live(river, stable: true))
+        model.shutter()
+        send(.capturing)
+        send(.recognized(captured))
+        try #require(model.still == captured)
+        send(.live(captured, stable: true))
+        #expect(model.still == captured)
+        send(.live(river, stable: true))
+        send(.live(river, stable: true))
+        #expect(model.still == nil)
+        #expect(model.captureID == nil)
+        #expect(model.live == river)
+        #expect(model.canShoot)
+    }
+
+    @Test func shutterRetainsALiveSpellingWhenItsFooterAgreesWithTheStill() throws {
+        let footer = reading.footer + [CameraText.Line(text: "R 0042", confidence: 0.98)]
+        let typo = CameraText(title: [.init(text: "Rlver Gate", confidence: 0.91)], footer: footer)
+        let corrected = CameraText(title: reading.title, footer: footer)
+        var gate = CaptureGate()
+        #expect(gate.observe(typo, focusStable: true, exposureStable: true) == false)
+        try #require(gate.manual() == true)
+        gate.finish(still: corrected)
+        gate.suspend()
+        for frame in [typo, corrected] {
+            for _ in 0..<4 { #expect(gate.observe(frame, focusStable: true, exposureStable: true) == false) }
+        }
+    }
+}
