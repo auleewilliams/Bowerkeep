@@ -106,7 +106,7 @@ private final class CameraWorker: NSObject, AVCaptureVideoDataOutputSampleBuffer
     func stop() {
         queue.async { [self] in
             current = nil
-            gate.reset()
+            gate.suspend()
             readiness.stop()
             notifications.forEach { NotificationCenter.default.removeObserver($0) }
             notifications.removeAll()

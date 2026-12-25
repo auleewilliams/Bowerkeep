@@ -1,0 +1,313 @@
+import Foundation
+import Observation
+
+struct FiledScan: Identifiable {
+    let printing: CardPrinting
+    let copy: OwnedCardCopy
+    var id: UUID { copy.id }
+}
+
+/// A pending choice exists only for the current session. The store receives IDs and
+/// decision metadata, never the original evidence or any part of the viewfinder.
+private struct Reading {
+    let id: UUID
+    let evidence: CardEvidence
+    let started = ContinuousClock.now
+    var candidates: [UUID] = []
+    var reviewed = false
+
+    func record(resolvingDeferred: Bool) -> ScanRecord {
+        let fields = [
+            evidence.title.confidence, evidence.setCode.confidence, evidence.collectorNumber.confidence,
+            evidence.language.confidence, evidence.copyrightYear.confidence
+        ]
+        let minimum = fields.compactMap { $0 }.filter { (0...1).contains($0) }.min()
+        let duration = started.duration(to: .now).components
+        let milliseconds = Int(duration.seconds) * 1_000 + Int(duration.attoseconds / 1_000_000_000_000_000)
+        return ScanRecord(
+            id: id, recordedAt: .now, confidence: minimum, candidates: candidates,
+            latencyMilliseconds: minimum == nil ? nil : max(0, milliseconds),
+            reviewed: reviewed, resolvingDeferred: resolvingDeferred
+        )
+    }
+}
+
+@MainActor @Observable
+final class ScanSessionModel {
+    private struct Choice {
+        let reading: Reading
+        let decision: PrintingDecision
+    }
+
+    private let repository: any ScanRepository
+    private let recognizer: any PrintingRecognizing
+    private let confirm: @MainActor () -> Void
+    private let prices: ScanPrices
+    private var sessionID = UUID()
+    private(set) var startedAt = Date.now
+    private(set) var endedAt: Date?
+    private(set) var destination = InventoryLocation.collection
+    private(set) var condition = CardCondition.nearMint
+    private(set) var decks: [Deck] = []
+    private(set) var message: String?
+    private(set) var busy = false
+    private(set) var prepared = false
+    private var recorded = false
+    private var undoAvailable = false
+    private var filed: [FiledScan] = []
+    private var deferred: [Choice] = []
+    private var choice: Choice?
+    private var queue: [Reading] = []
+    @ObservationIgnored private var seen = Set<UUID>()
+    var threshold: Int64 = 2_000
+
+    init(
+        repository: any ScanRepository, recognizer: any PrintingRecognizing,
+        valuation: any ValuationService, confirm: @escaping @MainActor () -> Void = {}
+    ) {
+        self.repository = repository
+        self.recognizer = recognizer
+        self.prices = ScanPrices(valuation: valuation)
+        self.confirm = confirm
+    }
+
+    var showingSummary: Bool { endedAt != nil }
+    var needsChoice: Bool { choice != nil }
+    var canScan: Bool { prepared && !showingSummary && !needsChoice }
+    var canConfigure: Bool { canScan && !busy && !recorded }
+    var canUndo: Bool { canScan && !busy && undoAvailable }
+    var count: Int { filed.count }
+    var recent: [FiledScan] { Array(filed.suffix(3).reversed()) }
+    var unresolvedCount: Int { deferred.count }
+    var pendingCount: Int { queue.count }
+    var review: PrintingReview? { choice?.decision.reviewDetails }
+    var evidence: CardEvidence? { choice?.reading.evidence }
+    var finishPrinting: CardPrinting? {
+        guard case let .chooseFinish(printing, _) = choice?.decision else { return nil }
+        return printing
+    }
+    var finishes: [CardFinish] {
+        guard case let .chooseFinish(_, choices) = choice?.decision else { return [] }
+        return choices
+    }
+
+    var highValue: [FiledScan] {
+        filed.filter { item in
+            guard let cents = value(for: item.printing, finish: item.copy.finish)?.audMinorUnits else { return false }
+            return cents >= threshold
+        }
+    }
+
+    func value(for printing: CardPrinting, finish: CardFinish) -> IndicativeValue? {
+        prices.value(for: printing.id, finish: finish)
+    }
+
+    private var context: ScanContext {
+        ScanContext(id: sessionID, destination: destination, condition: condition, startedAt: startedAt)
+    }
+
+    func prepare() async {
+        do {
+            decks = try await repository.decks(includeDeleted: false)
+            prepared = true
+        } catch {
+            message = "Couldn’t read your destinations. Try again."
+        }
+    }
+
+    func configure(destination: InventoryLocation, condition: CardCondition) {
+        guard canConfigure else { return }
+        if let id = destination.deckID, !decks.contains(where: { $0.id == id }) { return }
+        self.destination = destination
+        self.condition = condition
+    }
+
+    /// Still callbacks can overlap a slow catalogue lookup. Process the queued evidence
+    /// in capture order, stopping at each decision until the user has dealt with it.
+    func accept(_ evidence: CardEvidence, captureID: UUID) async {
+        guard prepared, !showingSummary, !Task.isCancelled, seen.insert(captureID).inserted else { return }
+        queue.append(Reading(id: captureID, evidence: evidence))
+        await drain()
+    }
+
+    private func drain() async {
+        guard !busy, canScan, !queue.isEmpty else { return }
+        busy = true
+        defer { busy = false }
+        while canScan, !queue.isEmpty {
+            let reading = queue.removeFirst()
+            message = nil
+            do {
+                let decision = try await recognizer.recognize(reading.evidence)
+                try Task.checkCancellation()
+                await apply(decision, to: reading)
+            } catch is CancellationError {
+                // No guess is safe when the request was interrupted.
+                await apply(.review(PrintingReview(reason: .catalogue, candidates: [], warning: .unavailable)), to: reading)
+            } catch {
+                await apply(.review(PrintingReview(reason: .catalogue, candidates: [], warning: .unavailable)), to: reading)
+            }
+        }
+    }
+
+    private func apply(_ decision: PrintingDecision, to input: Reading) async {
+        var reading = input
+        switch decision {
+        case let .review(review):
+            reading.reviewed = true
+            if reading.candidates.isEmpty { reading.candidates = review.candidates.map(\.id) }
+            choice = Choice(reading: reading, decision: decision)
+        case let .chooseFinish(printing, _):
+            reading.reviewed = true
+            if reading.candidates.isEmpty { reading.candidates = [printing.id] }
+            choice = Choice(reading: reading, decision: decision)
+            await prices.load(printing.id)
+        case let .ready(printing, finish):
+            if reading.candidates.isEmpty { reading.candidates = [printing.id] }
+            await file(printing, finish: finish, reading: reading)
+        }
+    }
+
+    func viewAllPrintings(of id: UUID) async {
+        guard !busy, let choice, let seed = review?.candidates.first(where: { $0.id == id }) else { return }
+        busy = true
+        defer { busy = false }
+        message = nil
+        do {
+            let decision = try await recognizer.viewAllPrintings(of: seed.printing, for: choice.reading.evidence)
+            guard let expanded = decision.reviewDetails, !expanded.candidates.isEmpty else {
+                message = "Couldn’t find more printings. Check the set or search manually."
+                return
+            }
+            await apply(decision, to: choice.reading)
+        } catch {
+            message = "Couldn’t load other printings. You can still choose from these results."
+        }
+    }
+
+    func choosePrinting(_ id: UUID) async {
+        guard !busy, let choice, let candidate = review?.candidates.first(where: { $0.id == id }) else { return }
+        await select(candidate.printing, reading: choice.reading)
+    }
+
+    func selectManually(_ printing: CardPrinting) async {
+        guard !busy, canScan || review != nil else { return }
+        var reading = choice?.reading ?? Reading(id: UUID(), evidence: CardEvidence(face: .front))
+        reading.reviewed = true
+        await select(printing, reading: reading)
+    }
+
+    private func select(_ printing: CardPrinting, reading: Reading) async {
+        guard printing.isSelectable else {
+            message = "Choose an English paper printing with an available finish."
+            return
+        }
+        busy = true
+        message = nil
+        await apply(.confirmed(printing), to: reading)
+        busy = false
+        await drain()
+    }
+
+    func chooseFinish(_ finish: CardFinish) async {
+        guard !busy, let choice, let printing = finishPrinting, finishes.contains(finish) else { return }
+        busy = true
+        message = nil
+        await file(printing, finish: finish, reading: choice.reading)
+        busy = false
+        await drain()
+    }
+
+    private func file(_ printing: CardPrinting, finish: CardFinish, reading: Reading) async {
+        do {
+            let copy = try await repository.fileScan(
+                printing, finish: finish, record: reading.record(resolvingDeferred: showingSummary), in: context
+            )
+            recorded = true
+            choice = nil
+            deferred.removeAll { $0.reading.id == reading.id }
+            filed.append(FiledScan(printing: printing, copy: copy))
+            undoAvailable = !showingSummary
+            confirm()
+            await prices.load(printing.id)
+        } catch InventoryError.invalidLocation {
+            message = "That deck is unavailable. No copy was added. Check the destination before continuing."
+        } catch {
+            message = "Couldn’t save this copy. Check your storage and try again."
+        }
+    }
+
+    func deferChoice() async {
+        guard !busy, let choice else { return }
+        busy = true
+        message = nil
+        do {
+            if showingSummary {
+                deferred.removeAll { $0.reading.id == choice.reading.id }
+            } else {
+                try await repository.deferScan(choice.reading.record(resolvingDeferred: false), in: context)
+                recorded = true
+            }
+            deferred.append(choice)
+            self.choice = nil
+        } catch {
+            message = "Couldn’t keep this card for review. Check your storage and try again."
+        }
+        busy = false
+        await drain()
+    }
+
+    func undo() async {
+        guard canUndo, let latest = filed.last else { return }
+        busy = true
+        message = nil
+        do {
+            try await repository.undoScan(latest.copy, in: sessionID)
+            filed.removeLast()
+            undoAvailable = false
+        } catch InventoryError.missingCopy {
+            undoAvailable = false
+            message = "The copy changed after scanning. Check its location in Collection."
+        } catch {
+            message = "Couldn’t undo this addition. Try again."
+        }
+        busy = false
+        await drain()
+    }
+
+    func end() async {
+        guard canScan, !busy else { return }
+        busy = true
+        message = nil
+        let end = max(startedAt, Date.now)
+        do {
+            if recorded { try await repository.endScan(sessionID, at: end) }
+            endedAt = end
+            undoAvailable = false
+        } catch {
+            message = "Couldn’t close this session. Your filed copies are still saved."
+        }
+        busy = false
+    }
+
+    func reviewNext() {
+        guard showingSummary, !busy, choice == nil else { return }
+        message = nil
+        choice = deferred.first
+    }
+
+    func scanAgain() {
+        guard showingSummary, choice == nil, !busy else { return }
+        sessionID = UUID()
+        startedAt = .now
+        endedAt = nil
+        message = nil
+        recorded = false
+        undoAvailable = false
+        filed.removeAll()
+        deferred.removeAll()
+        seen.removeAll()
+        prices.reset()
+        if let id = destination.deckID, !decks.contains(where: { $0.id == id }) { destination = .collection }
+    }
+}

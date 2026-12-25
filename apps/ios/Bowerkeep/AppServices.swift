@@ -2,7 +2,7 @@ import Foundation
 
 /// The device composition root shares one SQLite writer and one Scryfall request queue.
 struct AppServices: Sendable {
-    let repository: any CollectionRepository
+    let repository: any ScanRepository
     let catalog: any PrintingCatalog
     let valuation: any ValuationService
 

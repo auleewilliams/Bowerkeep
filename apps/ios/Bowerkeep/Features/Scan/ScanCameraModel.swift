@@ -4,6 +4,7 @@ import Observation
 @MainActor @Observable
 final class ScanCameraModel {
     private let permission: any CameraAuthorizing
+    private let deliver: @MainActor (UUID, CardEvidence) -> Void
     let camera: any CameraSource
     private var generation = UUID()
     private var running = false
@@ -28,9 +29,13 @@ final class ScanCameraModel {
     private(set) var still: CameraText?
     private(set) var captureID: UUID?
 
-    init(permission: any CameraAuthorizing, camera: any CameraSource) {
+    init(
+        permission: any CameraAuthorizing, camera: any CameraSource,
+        deliver: @escaping @MainActor (UUID, CardEvidence) -> Void = { _, _ in }
+    ) {
         self.permission = permission
         self.camera = camera
+        self.deliver = deliver
     }
 
     var canShoot: Bool { running && ready && !isCapturing && access.canCapture }
@@ -143,9 +148,13 @@ final class ScanCameraModel {
             live = nil
             still = text
             stillFooter = footer(of: text)
-            captureID = UUID()
+            let id = UUID()
+            captureID = id
             // Keep the footer for review even if the title is missing or contested.
             retryTitle = CaptureGate.key(text.singleTitle?.text ?? "").isEmpty ? lastLiveTitle : nil
+            // A live frame can clear the lock before SwiftUI renders. Hand off this
+            // still's evidence here instead of observing changes to the displayed text.
+            deliver(id, text.evidence)
         case .unreadable:
             isCapturing = false
             live = nil

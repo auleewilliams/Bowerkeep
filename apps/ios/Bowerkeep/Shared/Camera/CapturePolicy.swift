@@ -68,6 +68,14 @@ struct CaptureGate {
         self = CaptureGate()
     }
 
+    /// Rebuilding the preview after a decision sheet must not photograph the same
+    /// card again. Require three new frames for the next title, or a manual tap.
+    mutating func suspend() {
+        let held = lastCaptureTitles
+        reset()
+        lastCaptureTitles = held
+    }
+
     static func key(_ text: String) -> String {
         text.split(whereSeparator: \.isWhitespace).joined(separator: " ").lowercased()
     }

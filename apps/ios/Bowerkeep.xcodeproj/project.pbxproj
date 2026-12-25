@@ -62,6 +62,10 @@
 		125A70BC6F76A094F27D5F23 /* PrintingResolver.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1548A533BA8183CD9CC089C /* PrintingResolver.swift */; };
 		3BF35E2FE7577E339501C953 /* ScanSessionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 033711C25F91EEDBC9FEF8E8 /* ScanSessionTests.swift */; };
 		F78577DE4930685C7D35FF70 /* ScanSessionFlowTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A83C5088FD668238E36AD825 /* ScanSessionFlowTests.swift */; };
+		B0588A0345CF9F9A28051A9C /* ScanRepository.swift in Sources */ = {isa = PBXBuildFile; fileRef = B14F420C9653F269F87E0070 /* ScanRepository.swift */; };
+		0826C61895F2EE9A1A5DE003 /* ScanHistory.swift in Sources */ = {isa = PBXBuildFile; fileRef = 04E42D4786C597E89C8EC1C5 /* ScanHistory.swift */; };
+		B5B7B537A226053258773E8E /* ScanSessionModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 177FF7D1586CFA49F1508403 /* ScanSessionModel.swift */; };
+		E2B25F117BA9870F620AFC03 /* ScanPrices.swift in Sources */ = {isa = PBXBuildFile; fileRef = E8CF5FF0C5DC4F269A828068 /* ScanPrices.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -139,6 +143,10 @@
 		F1548A533BA8183CD9CC089C /* PrintingResolver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PrintingResolver.swift; sourceTree = "<group>"; };
 		033711C25F91EEDBC9FEF8E8 /* ScanSessionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScanSessionTests.swift; sourceTree = "<group>"; };
 		A83C5088FD668238E36AD825 /* ScanSessionFlowTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScanSessionFlowTests.swift; sourceTree = "<group>"; };
+		B14F420C9653F269F87E0070 /* ScanRepository.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScanRepository.swift; sourceTree = "<group>"; };
+		04E42D4786C597E89C8EC1C5 /* ScanHistory.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScanHistory.swift; sourceTree = "<group>"; };
+		177FF7D1586CFA49F1508403 /* ScanSessionModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScanSessionModel.swift; sourceTree = "<group>"; };
+		E8CF5FF0C5DC4F269A828068 /* ScanPrices.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScanPrices.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -223,6 +231,8 @@
 				1AB2012355F8BC7AB072C008 /* ManualSearchModel.swift */,
 				20595102EF0678FD852C044A /* ManualSearchSheet.swift */,
 				A3E82469B8641C4B9E392191 /* CameraFlow.swift */,
+				177FF7D1586CFA49F1508403 /* ScanSessionModel.swift */,
+				E8CF5FF0C5DC4F269A828068 /* ScanPrices.swift */,
 			);
 			path = Scan;
 			sourceTree = "<group>";
@@ -253,6 +263,7 @@
 				4E7AEFBE6E52714DD2C0FB40 /* CardTextParser.swift */,
 				8F1184D4E3C347C1D016C434 /* PrintingDecision.swift */,
 				F1548A533BA8183CD9CC089C /* PrintingResolver.swift */,
+				B14F420C9653F269F87E0070 /* ScanRepository.swift */,
 			);
 			path = Domain;
 			sourceTree = "<group>";
@@ -266,6 +277,7 @@
 				BF101DD1C8C55A7776BF69DA /* Migrations.swift */,
 				AF6BFD62C9F627EF9AC43AF8 /* PrintingCache.swift */,
 				8F2D6989584D0C1C6197BA55 /* MarketStore.swift */,
+				04E42D4786C597E89C8EC1C5 /* ScanHistory.swift */,
 			);
 			path = Persistence;
 			sourceTree = "<group>";
@@ -505,6 +517,10 @@
 				1CB5DFABA8F47EDAF8DC74B5 /* CameraFlow.swift in Sources */,
 				96EE56B4498ECD90E089B4AC /* PrintingDecision.swift in Sources */,
 				125A70BC6F76A094F27D5F23 /* PrintingResolver.swift in Sources */,
+				B0588A0345CF9F9A28051A9C /* ScanRepository.swift in Sources */,
+				0826C61895F2EE9A1A5DE003 /* ScanHistory.swift in Sources */,
+				B5B7B537A226053258773E8E /* ScanSessionModel.swift in Sources */,
+				E2B25F117BA9870F620AFC03 /* ScanPrices.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
