@@ -14,6 +14,8 @@ final class ScanCameraModel {
     // changes. An immediate manual retry can arrive before the next frame.
     private var lastLiveTitle = ""
     @ObservationIgnored private var activeCaptureID: UUID?
+    @ObservationIgnored private var manualCaptureID: UUID?
+    @ObservationIgnored private var lastDelivered: StillKey?
     @ObservationIgnored private var capturedLiveTitle = ""
     @ObservationIgnored private var capturedLiveFooter: Footer = [:]
     @ObservationIgnored private var stillFooter: Footer = [:]
@@ -67,6 +69,7 @@ final class ScanCameraModel {
     func shutter() {
         guard canShoot else { return }
         receive(.capturing)
+        manualCaptureID = activeCaptureID
         camera.shutter()
     }
 
@@ -91,6 +94,25 @@ final class ScanCameraModel {
         capturedLiveFooter = [:]
         stillFooter = [:]
         changedFooter = [:]
+    }
+
+    // Fast OCR can find a new spelling while the same card is still in view.
+    // Keep only normalized fields across pauses, never the frame or raw lines.
+    private struct StillKey: Equatable {
+        let title: String
+        let code: String
+        let number: String
+        let face: OCRLine.Face
+
+        init?(_ evidence: CardEvidence) {
+            guard evidence.evidenceIssue == nil, let title = evidence.title.value,
+                  let code = evidence.setCode.value, let number = evidence.collectorNumber.value,
+                  evidence.language.value == nil || evidence.language.value == "en" else { return nil }
+            self.title = CaptureGate.key(title)
+            self.code = code.lowercased()
+            self.number = number.lowercased()
+            face = evidence.face
+        }
     }
 
     private enum Field { case set, collector, language }
@@ -163,7 +185,13 @@ final class ScanCameraModel {
             retryTitle = CaptureGate.key(text.singleTitle?.text ?? "").isEmpty ? lastLiveTitle : nil
             // A live frame can clear the lock before SwiftUI renders. Hand off this
             // still's evidence here instead of observing changes to the displayed text.
-            if let id { deliver(id, text.evidence) }
+            if let id {
+                let evidence = text.evidence
+                let key = StillKey(evidence)
+                if id != manualCaptureID, let key, key == lastDelivered { return }
+                lastDelivered = key
+                deliver(id, evidence)
+            }
         case .unreadable:
             activeCaptureID = nil
             isCapturing = false

@@ -13,7 +13,7 @@ struct ManualSearchSheet: View {
     private let close: (() -> Void)?
     private let choose: ((CardPrinting) -> Void)?
 
-    init(catalog: any CardCatalog, close: (() -> Void)? = nil, choose: ((CardPrinting) -> Void)? = nil) {
+    init(catalog: any PrintingCatalog, close: (() -> Void)? = nil, choose: ((CardPrinting) -> Void)? = nil) {
         _model = State(initialValue: ManualSearchModel(catalog: catalog))
         self.close = close
         self.choose = choose
@@ -158,11 +158,26 @@ struct ManualSearchSheet: View {
                             .font(.caption.monospaced().weight(.medium))
                             .foregroundStyle(Paper.forest)
                         if let choose {
-                            Button("Choose this printing") { choose(card) }
-                                .font(.subheadline.weight(.semibold))
-                                .frame(minHeight: 44)
-                                .accessibilityLabel("Choose \(card.name), \(card.printingLabel)")
-                                .accessibilityIdentifier("search.choose.\(card.setCode.uppercased()).\(card.collectorNumber)")
+                            Button("Choose this printing") {
+                                guard !model.searching, model.matches.contains(card) else { return }
+                                choose(card)
+                            }
+                            .font(.subheadline.weight(.semibold))
+                            .frame(minHeight: 44)
+                            .disabled(model.searching || !card.isSelectable)
+                            .accessibilityLabel("Choose \(card.name), \(card.setName), \(card.printingLabel)")
+                            .accessibilityIdentifier("search.choose.\(card.setCode.uppercased()).\(card.collectorNumber)")
+                        }
+                        if model.canExpand(card) {
+                            Button("View all printings") {
+                                task?.cancel()
+                                task = Task { await model.viewAllPrintings(of: card) }
+                            }
+                            .font(.subheadline.weight(.medium))
+                            .frame(minHeight: 44)
+                            .disabled(model.searching)
+                            .accessibilityLabel("View all printings of \(card.name)")
+                            .accessibilityIdentifier("search.viewAll.\(card.setCode.uppercased()).\(card.collectorNumber)")
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -181,6 +196,8 @@ struct ManualSearchSheet: View {
             "Use letters and digits for the set code. Enter the collector number before the slash, including any suffix."
         case .noResults:
             "No matching printing found. Check the name or try the set and collector number."
+        case .incomplete:
+            "Couldn’t load every printing. You can still choose a listed printing or try again."
         case .unavailable:
             "The catalogue is unavailable. Check your connection and try again."
         }

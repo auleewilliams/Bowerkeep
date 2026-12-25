@@ -81,9 +81,9 @@ struct PrintingResolver: PrintingRecognizing {
     }
 }
 
-private extension CardEvidence {
-    /// A nil result is possible only for one exact, supported, fresh printing.
-    func reviewReason(for exact: CatalogResult) -> PrintingReview.Reason? {
+extension CardEvidence {
+    /// Evidence can rule out automatic filing even before a catalogue lookup.
+    var evidenceIssue: PrintingReview.Reason? {
         let checks = [
             issue(title, in: .title), issue(setCode, in: .footer), issue(collectorNumber, in: .footer),
             issue(language, in: .footer, optional: true), issue(copyrightYear, in: .footer, optional: true)
@@ -91,6 +91,12 @@ private extension CardEvidence {
         if checks.contains(.conflictingEvidence) { return .conflictingEvidence }
         if checks.contains(.missingEvidence) { return .missingEvidence }
         if checks.contains(.lowConfidence) { return .lowConfidence }
+        return nil
+    }
+
+    /// A nil result is possible only for one exact, supported, fresh printing.
+    fileprivate func reviewReason(for exact: CatalogResult) -> PrintingReview.Reason? {
+        if let evidenceIssue { return evidenceIssue }
         guard exact.printings.count <= 1 else { return .ambiguous }
         guard !exact.isStale, exact.warning == nil else {
             return exact.warning == .notFound ? .noExactMatch : .catalogue

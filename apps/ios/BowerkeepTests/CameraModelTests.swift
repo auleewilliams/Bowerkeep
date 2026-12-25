@@ -443,3 +443,23 @@ extension CameraModelTests {
         #expect(Set(received.map { $0.0 }).count == 3)
     }
 }
+
+extension CameraModelTests {
+    @Test func aLessCertainRepeatStillNeedsReview() async throws {
+        let source = CameraDouble()
+        var received: [CardEvidence] = []
+        let model = ScanCameraModel(permission: AccessResult(access: .authorized), camera: source) { _, evidence in
+            received.append(evidence)
+        }
+        await model.start()
+        let send = try #require(source.callbacks.last)
+        let footer = reading.footer + [.init(text: "R 0042", confidence: 0.99)]
+        let first = CameraText(title: reading.title, footer: footer)
+        let low = CameraText(title: [.init(text: "River Gate", confidence: 0.50)], footer: footer)
+        for text in [first, low, reading] {
+            send(.capturing)
+            send(.recognized(text))
+        }
+        #expect(received == [first.evidence, low.evidence, reading.evidence])
+    }
+}

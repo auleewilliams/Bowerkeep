@@ -62,6 +62,32 @@ final class ScanSessionModel {
         DecisionActions(session: self, promptID: choice?.promptID)
     }
 
+    /// A search can start from an empty viewfinder or a particular review. Consume
+    /// its selection before suspending so a late tap can never file the next card.
+    @MainActor
+    final class ManualSelection {
+        private weak var session: ScanSessionModel?
+        private let sessionID: UUID
+        private let promptID: UUID?
+
+        fileprivate init(_ session: ScanSessionModel) {
+            self.session = session
+            sessionID = session.sessionID
+            promptID = session.choice?.promptID
+        }
+
+        func cancel() { session = nil }
+
+        func choose(_ printing: CardPrinting) async {
+            guard let session else { return }
+            cancel()
+            guard session.sessionID == sessionID, session.choice?.promptID == promptID else { return }
+            await session.selectManually(printing)
+        }
+    }
+
+    func manualSelection() -> ManualSelection { ManualSelection(self) }
+
     private let repository: any ScanRepository
     private let recognizer: any PrintingRecognizing
     private let confirm: @MainActor () -> Void
@@ -138,11 +164,13 @@ final class ScanSessionModel {
     }
 
     func prepare() async {
+        let readError = "Couldn’t read your destinations. Try again."
         do {
             decks = try await repository.decks(includeDeleted: false)
             prepared = true
+            if message == readError { message = nil }
         } catch {
-            message = "Couldn’t read your destinations. Try again."
+            if message == nil { message = readError }
         }
     }
 

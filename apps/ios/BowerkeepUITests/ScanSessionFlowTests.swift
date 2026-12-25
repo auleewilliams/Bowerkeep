@@ -133,6 +133,7 @@ final class ScanSessionFlowTests: XCTestCase {
         tap(app.buttons["search.viewAll.MST.12"])
         check(older, label: "Ash and Snow")
         if !older.isHittable { app.swipeUp() }
+        capture(app, "Manual printing choices")
         tap(older)
         check(app.buttons["scan.configure"], value: "1 card filed")
         tap(app.buttons["scan.done"])
@@ -142,9 +143,12 @@ final class ScanSessionFlowTests: XCTestCase {
 
     @MainActor
     private func tap(_ element: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
-        XCTAssertTrue(element.waitForExistence(timeout: 15), "Missing \(element)", file: file, line: line)
-        let ready = expectation(for: NSPredicate(format: "hittable == true AND enabled == true"), evaluatedWith: element)
-        wait(for: [ready], timeout: 8)
+        // A single accessibility snapshot can take several seconds on the hosted
+        // simulator. Require all three conditions together before sending a tap.
+        let predicate = NSPredicate(format: "exists == true AND hittable == true AND enabled == true")
+        let ready = expectation(for: predicate, evaluatedWith: element)
+        wait(for: [ready], timeout: 23)
+        XCTAssertTrue(element.exists, "Missing \(element)", file: file, line: line)
         element.tap()
     }
 

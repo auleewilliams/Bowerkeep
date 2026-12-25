@@ -5,19 +5,20 @@ import SwiftUI
 struct CameraFlow: View {
     let model: ScanCameraModel
     let session: ScanSessionModel
-    let catalog: any CardCatalog
+    let catalog: any PrintingCatalog
     let artwork: any ArtworkProviding
     @State private var configuring = false
-    @State private var searching = false
+    @State private var search: ScanSessionModel.ManualSelection?
     @State private var choosing = false
 
-    private var presented: Bool { session.needsChoice || configuring || searching }
+    private var presented: Bool { session.needsChoice || configuring || search != nil }
 
     private var sheet: Binding<Bool> {
         Binding(get: { presented }, set: { visible in
             if !visible {
                 configuring = false
-                searching = false
+                search?.cancel()
+                search = nil
             }
         })
     }
@@ -29,7 +30,7 @@ struct CameraFlow: View {
             } else if session.prepared {
                 CameraScreen(model: model, session: session, paused: presented) {
                     model.stop()
-                    searching = true
+                    search = session.manualSelection()
                 } configure: {
                     model.stop()
                     configuring = true
@@ -51,21 +52,26 @@ struct CameraFlow: View {
             Group {
                 if configuring {
                     ScanConfiguration(session: session) { configuring = false }
-                } else if searching {
-                    ManualSearchSheet(catalog: catalog, close: { searching = false }) { card in
-                        guard !choosing else { return }
+                } else if let search {
+                    ManualSearchSheet(catalog: catalog, close: {
+                        guard self.search === search else { return }
+                        search.cancel()
+                        self.search = nil
+                    }) { card in
+                        guard self.search === search, !choosing else { return }
                         choosing = true
                         Task {
-                            await session.selectManually(card)
-                            searching = false
+                            await search.choose(card)
+                            if self.search === search { self.search = nil }
                             choosing = false
                         }
                     }
+                    .id(ObjectIdentifier(search))
                     .disabled(choosing)
                 } else if session.needsChoice {
                     let actions = session.decisionActions
                     ScanDecisionSheet(session: session, actions: actions, artwork: artwork) {
-                        if actions.isCurrent { searching = true }
+                        if actions.isCurrent, search == nil { search = session.manualSelection() }
                     }
                     .id(actions.promptID)
                 }

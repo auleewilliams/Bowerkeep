@@ -870,7 +870,7 @@ extension ScanSessionTests {
             try #require(model.review?.candidates.isEmpty == true)
         }
         if scenario == "queued" { await model.accept(CardEvidence(face: .front), captureID: second) }
-        let choose = model.selectManually
+        let choose = model.manualSelection().choose
         await choose(catalog.river)
         await choose(catalog.older)
         #expect(model.count == 1)
@@ -885,5 +885,31 @@ extension ScanSessionTests {
         let saved = try await store.copies(of: nil, includeDeleted: false)
         #expect(saved.count == (scenario == "queued" ? 2 : 1))
         #expect(!saved.contains { $0.printingID == catalog.older.id })
+    }
+}
+
+extension ScanSessionTests {
+    @Test func aDismissedSearchAndASearchFromAnEarlierSessionCannotFileACopy() async throws {
+        let store = try AppDatabase()
+        let model = scanner(store)
+        await model.prepare()
+        let closed = model.manualSelection()
+        closed.cancel()
+        await closed.choose(catalog.river)
+        let old = model.manualSelection()
+        await model.end()
+        model.scanAgain()
+        await old.choose(catalog.older)
+        let idle = model.manualSelection()
+        let event = UUID()
+        await model.accept(CardEvidence(face: .front), captureID: event)
+        await idle.choose(catalog.river)
+        #expect(model.review != nil)
+        #expect(model.count == 0)
+        let copies = try await store.copies(of: nil, includeDeleted: true)
+        #expect(copies.isEmpty)
+        await model.manualSelection().choose(catalog.other)
+        #expect(model.recent.first?.id == event)
+        #expect(model.recent.first?.printing == catalog.other)
     }
 }
