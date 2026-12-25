@@ -64,6 +64,13 @@ private struct HeldCard {
     }
 }
 
+/// Only the visible inventory needs notifications for late results.
+@MainActor
+protocol ScanInventoryObserver: AnyObject {
+    func refreshAfterWrite(to printingID: UUID) async
+    func reloadValues() async
+}
+
 @MainActor @Observable
 final class ScanSessionModel {
     private struct Choice {
@@ -144,7 +151,8 @@ final class ScanSessionModel {
     private let preferences: (any SettingsRepository)?
     private let recognizer: any PrintingRecognizing
     private let confirm: @MainActor () -> Void
-    private let prices: ScanPrices
+    let prices: ScanPrices
+    @ObservationIgnored weak var inventoryObserver: (any ScanInventoryObserver)?
     @ObservationIgnored private var preparationID = UUID()
     private var savedCondition: CardCondition?
     private var configured = false

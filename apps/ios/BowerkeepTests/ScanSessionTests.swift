@@ -1436,6 +1436,50 @@ extension ScanSessionTests {
         #expect(session.condition == .damaged)
     }
 
+    @Test func openingCollectionDuringRecognitionKeepsTheListAndOpenDetailInSyncThroughUndo() async throws {
+        let store = try AppDatabase()
+        let original = try await store.add(
+            catalog.river, finish: .nonfoil, condition: .nearMint, to: .collection, quantity: 1
+        )
+        let service = AppServices(database: store, cards: CatalogStub(), rates: CatalogStub(), isExpensive: { true })
+        let resolver = HeldRecognition(catalog)
+        let scan = ScanSessionModel(repository: store, recognizer: resolver, valuation: service.valuation)
+        await scan.prepare()
+        let captureID = UUID()
+        let capture = Task { await scan.accept(reading(catalog.river), captureID: captureID) }
+        await resolver.waitForStart()
+
+        let library = CollectionModel(repository: store, valuation: service.valuation)
+        scan.inventoryObserver = library
+        try await library.reload()
+        library.filters.search = "River"
+        let group = try #require(library.rows.first)
+        let detail = CopyDetailModel(collection: library, group: group)
+        await detail.load()
+        #expect(detail.copies == original)
+        #expect(library.copyCount == 1)
+        await resolver.release()
+        await capture.value
+        #expect(scan.recent.map(\.id) == [captureID])
+        #expect(library.copyCount == 2)
+        #expect(library.visibleCount == 2)
+        #expect(library.rows.map(\.quantity) == [2])
+        #expect(Set(detail.copies.map(\.id)) == Set(original.map(\.id) + [captureID]))
+        #expect(detail.actionTarget == original.first)
+        // The inverse change must also reach a detail that selected the scanned copy.
+        detail.select(captureID)
+        #expect(detail.actionTarget?.id == captureID)
+        await scan.undo()
+        #expect(scan.count == 0)
+        #expect(library.filters.search == "River")
+        #expect(library.copyCount == 1)
+        #expect(library.visibleCount == 1)
+        #expect(detail.copies == original)
+        #expect(detail.actionTarget == original.first)
+        let live = try await store.copies(of: nil, includeDeleted: false)
+        #expect(live == original)
+    }
+
     @Test func scanUndoAfterACollectionMoveCannotRemoveOrDuplicateTheMovedCopy() async throws {
         let store = try AppDatabase()
         let deck = try await store.createDeck(named: "Morning mist")

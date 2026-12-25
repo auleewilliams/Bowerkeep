@@ -54,6 +54,31 @@ final class CollectionFlowTests: XCTestCase {
     }
 
     @MainActor
+    func testLargestTextKeepsCollectionActionsAndRowLabelsAvailable() throws {
+        let app = try launch(populated: true, arguments: [
+            "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"
+        ])
+        expect(app.staticTexts["collection.total"], contains: "15 physical copies")
+        for identifier in ["collection.settings", "collection.add", "collection.filters"] {
+            let button = app.buttons[identifier]
+            XCTAssertTrue(button.isHittable, identifier)
+            XCTAssertGreaterThanOrEqual(button.frame.height, 44, identifier)
+        }
+        let field = app.textFields["collection.search"]
+        tap(field)
+        field.typeText("river\n")
+        let row = app.buttons["collection.row.TST.42"].firstMatch
+        expect(row, contains: "River Gate")
+        XCTAssertTrue(row.label.contains("2 copies"))
+        XCTAssertTrue(row.label.contains("Near Mint"))
+        XCTAssertTrue(row.label.contains("Non-foil"))
+        XCTAssertTrue(row.label.contains("Collection"))
+        capture(app, "Collection large text")
+        tap(app.buttons["collection.settings"])
+        XCTAssertTrue(app.buttons["tab.collection"].waitForNonExistence(timeout: 5))
+    }
+
+    @MainActor
     func testManualEntryMoveAndUndoKeepTheSameTwoCopies() throws {
         let app = try launch()
         tap(app.buttons["collection.add"])

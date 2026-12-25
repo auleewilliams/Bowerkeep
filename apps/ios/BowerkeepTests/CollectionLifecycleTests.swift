@@ -91,6 +91,54 @@ struct CollectionLifecycleTests {
         #expect(Set(saved) == Set(added))
     }
 
+    @Test func firstScansLateRateRefreshesAnAlreadyOpenFilteredCollection() async throws {
+        let store = try AppDatabase()
+        let now = Date(timeIntervalSince1970: 1_704_196_800)
+        let catalog = SessionCatalog()
+        let card = catalog.river
+        let price = PriceRecord(printingID: card.id, finish: .nonfoil, usdMinorUnits: 1_400,
+                                retrievedAt: now, source: "Sample market")
+        try await store.cachePrintings([card], alias: nil, at: now, prices: [price])
+        let rates = HeldRate()
+        let watchdog = rates.failIfStalled()
+        defer { watchdog.cancel() }
+        let cards = CatalogStub()
+        let services = AppServices(database: store, cards: cards, rates: rates,
+                                   isExpensive: { false }, now: { now })
+        let model = CollectionModel(repository: store, valuation: services.valuation)
+        await services.refreshOnLaunch(updating: model)
+        let initialRequests = await rates.requests
+        #expect(initialRequests.isEmpty)
+        let scan = ScanSessionModel(
+            repository: store, recognizer: PrintingResolver(catalog: catalog), valuation: services.valuation
+        )
+        await scan.prepare()
+        await scan.selectManually(card)
+        #expect(scan.count == 1)
+        await rates.waitForRequest()
+        let refresh = try #require(scan.prices.pending[card.id])
+        // Switch tabs only after filing. A save notification cannot satisfy this test.
+        scan.inventoryObserver = model
+        try await model.reload()
+        let row = try #require(model.rows.first)
+        #expect(model.value(for: row)?.price == price)
+        #expect(model.value(for: row)?.audMinorUnits == nil)
+        model.filters = CollectionFilters(quick: .highValue, search: "river", location: .collection)
+        let active = model.filters
+        #expect(model.visibleCount == 0)
+        await rates.finish()
+        await refresh.value
+        #expect(scan.value(for: card, finish: .nonfoil)?.audMinorUnits == 2_100)
+        #expect(model.value(for: row)?.audMinorUnits == 2_100)
+        #expect(model.filters == active)
+        #expect(model.visibleCount == 1)
+        #expect(model.rows.map(\.printing.id) == [card.id])
+        let requests = await rates.requests
+        let lookups = await cards.requests
+        #expect(requests.count == 1)
+        #expect(lookups.isEmpty)
+    }
+
     @Test func anOpenCollectionPicksUpALateLaunchRefreshWithoutChangingTheFilter() async throws {
         let store = try AppDatabase()
         let now = Date(timeIntervalSince1970: 1_704_196_800)

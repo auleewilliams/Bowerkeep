@@ -8,7 +8,7 @@ final class ScanPrices {
     private let valuation: any ValuationService
     private var quotes: [UUID: MarketSnapshot] = [:]
     @ObservationIgnored private var generation = UUID()
-    @ObservationIgnored private var pending: [UUID: Task<Void, Never>] = [:]
+    @ObservationIgnored private(set) var pending: [UUID: Task<Void, Never>] = [:]
 
     init(valuation: any ValuationService) {
         self.valuation = valuation

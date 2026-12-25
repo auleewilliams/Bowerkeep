@@ -28,6 +28,9 @@ struct CollectionModelTests {
         #expect(model.decks.map(\.id) == [deck.id])
         model.filters.search = "  heRoN  "
         #expect(model.visibleCount == 15)
+        model.filters.search = "Heron's Crossing"
+        #expect(model.visibleCount == 15)
+        model.filters.search = "  heRoN  "
         model.filters.setCode = "mst"
         #expect(model.visibleCount == 10)
         model.filters.finish = .foil

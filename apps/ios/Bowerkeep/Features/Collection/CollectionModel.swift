@@ -3,7 +3,7 @@ import Observation
 
 /// Grouped rows drive browsing. A detail action always carries one physical copy and its revision.
 @MainActor @Observable
-final class CollectionModel {
+final class CollectionModel: ScanInventoryObserver {
     private struct LastMove: Equatable {
         let original: OwnedCardCopy
         let revision: Int64
@@ -261,7 +261,7 @@ final class CollectionModel {
         await refreshAfterWrite(to: printingID)
     }
 
-    private func refreshAfterWrite(to printingID: UUID) async {
+    func refreshAfterWrite(to printingID: UUID) async {
         // A detail snapshot also refreshes the list. In-flight actions and loads
         // already read the latest revision before enabling their controls again.
         if let detail = visibleDetail, detail.printing.id == printingID, !detail.busy {
