@@ -17,8 +17,8 @@ enum CardTextParser {
                 let collectors = readNumbers(text, from: line, into: &card)
                 // Vision may put a final digit or suffix in a separate observation.
                 // Never guess its position by joining separate lines.
-                if collectors.isEmpty,
-                   text.wholeMatch(of: #/\s*(?:[0-9OoIl]{1,5}[a-zA-Z★†]?|[a-zA-Z★†])\s*/#) != nil {
+                if collectors.isEmpty, unmarkedEdition(text) == nil,
+                   isCollectorContinuation(text.drop(while: \.isWhitespace)) {
                     fragments.append(line)
                 }
                 readEdition(text, excluding: collectors, from: line, into: &card)
@@ -52,6 +52,14 @@ enum CardTextParser {
         "EN", "FR", "DE", "ES", "IT", "PT", "JA", "KO", "RU", "ZHS", "ZHT", "CS", "CT", "PH"
     ]
 
+    // Without a printed separator, accept only a complete uppercase pair.
+    // A pair of words inside an artist credit is not evidence of an edition.
+    private static func unmarkedEdition(_ text: String) -> (code: String, language: String)? {
+        guard let pair = text.wholeMatch(of: #/\s*([A-Z0-9]{3,5})\s+([A-Z]{2,3})\s*/#),
+              pair.1.contains(where: \.isLetter), languages.contains(String(pair.2)) else { return nil }
+        return (String(pair.1), pair.2.lowercased())
+    }
+
     private static func readEdition(
         _ text: String, excluding collectors: [Range<String.Index>], from line: OCRLine, into card: inout CardEvidence
     ) {
@@ -62,12 +70,9 @@ enum CardTextParser {
             card.language.record(token.1.lowercased(), from: line)
             return
         }
-        // Without a printed separator, accept only a complete uppercase pair.
-        // A pair of words inside an artist credit is not evidence of an edition.
-        if let pair = text.wholeMatch(of: #/\s*([A-Z0-9]{3,5})\s+([A-Z]{2,3})\s*/#),
-           pair.1.contains(where: \.isLetter), languages.contains(String(pair.2)) {
-            card.setCode.record(String(pair.1), from: line)
-            card.language.record(pair.2.lowercased(), from: line)
+        if let pair = unmarkedEdition(text) {
+            card.setCode.record(pair.code, from: line)
+            card.language.record(pair.language, from: line)
             return
         }
         // A separator can be the first visible character or follow a fraction.
@@ -94,9 +99,13 @@ enum CardTextParser {
 
     private static func hasDetachedContinuation(_ tail: Substring) -> Bool {
         guard tail.first?.isWhitespace == true else { return false }
-        let next = tail.drop(while: \.isWhitespace)
+        return isCollectorContinuation(tail.drop(while: \.isWhitespace))
+    }
+
+    private static func isCollectorContinuation(_ next: Substring) -> Bool {
         // A marked code like 40K is a separate field, even though it starts with digits.
         if startsWithEdition(next) { return false }
+        if next.wholeMatch(of: #/[0-9OoIl]{1,5}[a-zA-Z★†]?\s*/#) != nil { return true }
         return next.prefixMatch(of: #/(?:[-‐‑–—]\s*)?[0-9]|[a-zA-Z★†](?=\s|[/•·★⋆*]|$)/#) != nil
     }
 

@@ -65,6 +65,7 @@ actor ScryfallClient {
             let request = try Self.request(path: "/cards/search", query: [
                 URLQueryItem(name: "q", value: identity + " game:paper lang:en"),
                 URLQueryItem(name: "unique", value: "prints"),
+                URLQueryItem(name: "include_variations", value: "true"),
                 URLQueryItem(name: "order", value: "released"),
                 URLQueryItem(name: "page", value: String(number))
             ])
