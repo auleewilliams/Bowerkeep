@@ -8,17 +8,14 @@ struct CameraFlow: View {
     let catalog: any PrintingCatalog
     let artwork: any ArtworkProviding
     @State private var configuring = false
-    @State private var search: ScanSessionModel.ManualSelection?
-    @State private var choosing = false
 
-    private var presented: Bool { session.needsChoice || configuring || search != nil }
+    private var presented: Bool { session.needsChoice || configuring || session.manualSearch != nil }
 
     private var sheet: Binding<Bool> {
         Binding(get: { presented }, set: { visible in
             if !visible {
                 configuring = false
-                search?.cancel()
-                search = nil
+                session.manualSearch?.cancel()
             }
         })
     }
@@ -30,7 +27,7 @@ struct CameraFlow: View {
             } else if session.prepared {
                 CameraScreen(model: model, session: session, paused: presented) {
                     model.stop()
-                    search = session.manualSelection()
+                    session.manualSelection()
                 } configure: {
                     model.stop()
                     configuring = true
@@ -52,31 +49,20 @@ struct CameraFlow: View {
             Group {
                 if configuring {
                     ScanConfiguration(session: session) { configuring = false }
-                } else if let search {
-                    ManualSearchSheet(catalog: catalog, close: {
-                        guard self.search === search else { return }
-                        search.cancel()
-                        self.search = nil
-                    }) { card in
-                        guard self.search === search, !choosing else { return }
-                        choosing = true
-                        Task {
-                            await search.choose(card)
-                            if self.search === search { self.search = nil }
-                            choosing = false
-                        }
+                } else if let search = session.manualSearch {
+                    ManualSearchSheet(catalog: catalog, close: search.cancel) { card in
+                        Task { await search.choose(card) }
                     }
                     .id(ObjectIdentifier(search))
-                    .disabled(choosing)
                 } else if session.needsChoice {
                     let actions = session.decisionActions
                     ScanDecisionSheet(session: session, actions: actions, artwork: artwork) {
-                        if actions.isCurrent, search == nil { search = session.manualSelection() }
+                        if actions.isCurrent, session.manualSearch == nil { session.manualSelection() }
                     }
                     .id(actions.promptID)
                 }
             }
-            .interactiveDismissDisabled(session.needsChoice || choosing)
+            .interactiveDismissDisabled(session.needsChoice)
             .presentationCornerRadius(22)
             .presentationDragIndicator(.visible)
             .preferredColorScheme(.light)
@@ -111,7 +97,8 @@ private struct ScanConfiguration: View {
                         }
                         ForEach(session.decks) { deck in
                             Divider()
-                            row(deck.name, selected: destination == .deck(deck.id), id: "scan.destination.\(deck.name)") {
+                            let label = session.deckNames[deck.id] ?? deck.name
+                            row(label, selected: destination == .deck(deck.id), id: "scan.destination.\(label)") {
                                 destination = .deck(deck.id)
                             }
                         }

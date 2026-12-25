@@ -4,7 +4,7 @@ import Observation
 @MainActor @Observable
 final class ScanCameraModel {
     private let permission: any CameraAuthorizing
-    private let deliver: @MainActor (UUID, CardEvidence) -> Void
+    private let deliver: @MainActor (UUID, CardEvidence, ScanTrigger) -> Void
     let camera: any CameraSource
     private var generation = UUID()
     private var running = false
@@ -34,7 +34,7 @@ final class ScanCameraModel {
 
     init(
         permission: any CameraAuthorizing, camera: any CameraSource,
-        deliver: @escaping @MainActor (UUID, CardEvidence) -> Void = { _, _ in }
+        deliver: @escaping @MainActor (UUID, CardEvidence, ScanTrigger) -> Void = { _, _, _ in }
     ) {
         self.permission = permission
         self.camera = camera
@@ -102,6 +102,7 @@ final class ScanCameraModel {
         let title: String
         let code: String
         let number: String
+        let year: Int?
         let face: OCRLine.Face
 
         init?(_ evidence: CardEvidence) {
@@ -111,6 +112,7 @@ final class ScanCameraModel {
             self.title = CaptureGate.key(title)
             self.code = code.lowercased()
             self.number = number.lowercased()
+            year = evidence.copyrightYear.value
             face = evidence.face
         }
     }
@@ -190,7 +192,7 @@ final class ScanCameraModel {
                 let key = StillKey(evidence)
                 if id != manualCaptureID, let key, key == lastDelivered { return }
                 lastDelivered = key
-                deliver(id, evidence)
+                deliver(id, evidence, id == manualCaptureID ? .shutter : .automatic)
             }
         case .unreadable:
             activeCaptureID = nil

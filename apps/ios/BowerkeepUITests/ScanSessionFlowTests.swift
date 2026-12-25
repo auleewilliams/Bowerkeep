@@ -155,7 +155,9 @@ final class ScanSessionFlowTests: XCTestCase {
         let etched = a.label.contains("Etched") ? a : b
         XCTAssertTrue(etched.label.contains("Etched"))
         XCTAssertTrue((a.label.contains("Etched") ? b : a).label.contains("Non-foil"))
-        tap(app.buttons["scan.search"])
+        let search = app.buttons["scan.search"]
+        if !search.isHittable { app.swipeUp() }
+        tap(search)
         let field = app.textFields["search.query"]
         tap(field)
         field.typeText("River Gate")
@@ -175,6 +177,36 @@ final class ScanSessionFlowTests: XCTestCase {
         tap(app.buttons["scan.done"])
         check(app.staticTexts["summary.count"], label: "1 card filed")
         check(app.staticTexts["summary.unresolved"], label: "0 unresolved")
+    }
+
+    @MainActor
+    func testDuplicateDeckNamesAreDistinctInThePickerTallyAndSummary() {
+        let app = launch(["-BowerkeepCompetingDecks"])
+        let tally = app.buttons["scan.configure"]
+        tap(tally)
+        let decks = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'scan.destination.Morning mist'"))
+        let first = decks.element(boundBy: 0)
+        let second = decks.element(boundBy: 1)
+        XCTAssertTrue(second.waitForExistence(timeout: 15))
+        XCTAssertEqual(decks.count, 2)
+        capture(app, "Deck destinations")
+        XCTAssertNotEqual(first.identifier, second.identifier)
+        XCTAssertNotEqual(first.label, second.label)
+        check(app.buttons["scan.destination.collection"], label: "Collection")
+        check(app.buttons["scan.destination.Collection (deck 1)"], label: "Collection (deck 1)")
+        let name = second.label
+        XCTAssertTrue(name.contains("Morning mist"))
+        tap(second)
+        let selected = expectation(for: NSPredicate(format: "selected == true"), evaluatedWith: second)
+        wait(for: [selected], timeout: 10)
+        XCTAssertTrue(second.isSelected)
+        tap(app.buttons["scan.apply"])
+        check(tally, value: name)
+        tap(app.buttons["camera.shutter"])
+        check(tally, value: "1 card filed")
+        tap(app.buttons["scan.done"])
+        check(app.staticTexts["summary.destination"], label: name)
+        check(app.staticTexts["summary.count"], label: "1 card filed")
     }
 
     @MainActor

@@ -1,6 +1,8 @@
 import Foundation
 import Observation
 
+enum ScanTrigger: Sendable { case automatic, shutter }
+
 struct FiledScan: Identifiable {
     let printing: CardPrinting
     let copy: OwnedCardCopy
@@ -12,6 +14,7 @@ struct FiledScan: Identifiable {
 private struct Reading {
     let id: UUID
     let evidence: CardEvidence
+    var trigger: ScanTrigger = .shutter
     let started = ContinuousClock.now
     var candidates: [UUID] = []
     var reviewed = false
@@ -76,7 +79,10 @@ final class ScanSessionModel {
             promptID = session.choice?.promptID
         }
 
-        func cancel() { session = nil }
+        func cancel() {
+            if let session, session.manualSearch === self { session.manualSearch = nil }
+            session = nil
+        }
 
         func choose(_ printing: CardPrinting) async {
             guard let session else { return }
@@ -86,7 +92,15 @@ final class ScanSessionModel {
         }
     }
 
-    func manualSelection() -> ManualSelection { ManualSelection(self) }
+    private(set) var manualSearch: ManualSelection?
+
+    @discardableResult
+    func manualSelection() -> ManualSelection {
+        manualSearch?.cancel()
+        let search = ManualSelection(self)
+        manualSearch = search
+        return search
+    }
 
     private let repository: any ScanRepository
     private let recognizer: any PrintingRecognizing
@@ -98,6 +112,7 @@ final class ScanSessionModel {
     private(set) var destination = InventoryLocation.collection
     private(set) var condition = CardCondition.nearMint
     private(set) var decks: [Deck] = []
+    private(set) var deckNames: [UUID: String] = [:]
     private(set) var message: String?
     private(set) var failedUndos: [FiledScan] = []
     private(set) var busy = false
@@ -112,6 +127,7 @@ final class ScanSessionModel {
     private var choice: Choice?
     private var queue: [Reading] = []
     @ObservationIgnored private var seen = Set<UUID>()
+    @ObservationIgnored private var lastConfirmedPrintingID: UUID?
     var threshold: Int64 = 2_000
 
     init(
@@ -167,6 +183,7 @@ final class ScanSessionModel {
         let readError = "Couldn’t read your destinations. Try again."
         do {
             decks = try await repository.decks(includeDeleted: false)
+            deckNames = Deck.labels(for: decks)
             prepared = true
             if message == readError { message = nil }
         } catch {
@@ -183,9 +200,9 @@ final class ScanSessionModel {
 
     /// Still callbacks can overlap a slow catalogue lookup. Process the queued evidence
     /// in capture order, stopping at each decision until the user has dealt with it.
-    func accept(_ evidence: CardEvidence, captureID: UUID) async {
+    func accept(_ evidence: CardEvidence, captureID: UUID, trigger: ScanTrigger = .shutter) async {
         guard prepared, !ending, !showingSummary, !Task.isCancelled, seen.insert(captureID).inserted else { return }
-        queue.append(Reading(id: captureID, evidence: evidence))
+        queue.append(Reading(id: captureID, evidence: evidence, trigger: trigger))
         await drain()
     }
 
@@ -209,6 +226,18 @@ final class ScanSessionModel {
             lookingUp = false
             // Undo can overlap recognition. Only one write may update the tally at a time.
             await undoTask?.value
+            // A manual search or an incomplete still can leave the same physical
+            // card in the guide. Only suppress another automatic exact match.
+            // Conflicting evidence always goes to review. The shutter can file
+            // a second copy deliberately, even after an undo.
+            if reading.trigger == .automatic {
+                switch decision {
+                case let .ready(printing, _), let .chooseFinish(printing, _):
+                    if printing.id == lastConfirmedPrintingID { continue }
+                case .review:
+                    break
+                }
+            }
             // An earlier undo error belongs to that copy, never to this card's
             // save, retry or discard controls. Keep it in the session summary.
             message = nil
@@ -290,6 +319,7 @@ final class ScanSessionModel {
                 printing, finish: finish, record: reading.record(resolvingDeferred: showingSummary), in: context
             )
             recorded = true
+            lastConfirmedPrintingID = printing.id
             choice = nil
             deferred.removeAll { $0.reading.id == reading.id }
             filed.append(FiledScan(printing: printing, copy: copy))
@@ -404,6 +434,8 @@ final class ScanSessionModel {
 
     func scanAgain() {
         guard showingSummary, choice == nil, !busy else { return }
+        manualSearch?.cancel()
+        lastConfirmedPrintingID = nil
         sessionID = UUID()
         startedAt = .now
         endedAt = nil

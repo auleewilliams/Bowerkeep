@@ -149,45 +149,56 @@ struct ManualSearchSheet: View {
                         .font(.footnote)
                         .foregroundStyle(Paper.ochre)
                 }
+                let variants = Dictionary(grouping: model.matches, by: \.printingLabel)
                 ForEach(model.matches) { card in
-                    VStack(alignment: .leading, spacing: 5) {
-                        Text(card.name)
-                            .font(.system(.body, design: .serif, weight: .semibold))
-                        Text(card.setName).font(.subheadline).foregroundStyle(Paper.muted)
-                        Text(verbatim: "\(card.setCode.uppercased()) · \(card.collectorNumber) · \(card.language.uppercased())")
-                            .font(.caption.monospaced().weight(.medium))
-                            .foregroundStyle(Paper.forest)
-                        if let choose {
-                            Button("Choose this printing") {
-                                guard !model.searching, model.matches.contains(card) else { return }
-                                choose(card)
-                            }
-                            .font(.subheadline.weight(.semibold))
-                            .frame(minHeight: 44)
-                            .disabled(model.searching || !card.isSelectable)
-                            .accessibilityLabel("Choose \(card.name), \(card.setName), \(card.printingLabel)")
-                            .accessibilityIdentifier("search.choose.\(card.setCode.uppercased()).\(card.collectorNumber)")
-                        }
-                        if model.canExpand(card) {
-                            Button("View all printings") {
-                                task?.cancel()
-                                task = Task { await model.viewAllPrintings(of: card) }
-                            }
-                            .font(.subheadline.weight(.medium))
-                            .frame(minHeight: 44)
-                            .disabled(model.searching)
-                            .accessibilityLabel("View all printings of \(card.name)")
-                            .accessibilityIdentifier("search.viewAll.\(card.setCode.uppercased()).\(card.collectorNumber)")
-                        }
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(14)
-                    .background(Paper.raised, in: RoundedRectangle(cornerRadius: 12))
-                    .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(Paper.rule).allowsHitTesting(false) }
-                    .accessibilityElement(children: .contain)
+                    resultRow(card, variants: variants[card.printingLabel] ?? [])
                 }
             }
         }
+    }
+
+    private func resultRow(_ card: CardPrinting, variants: [CardPrinting]) -> some View {
+        let detail = card.variantDescription(in: variants)
+        let identifier = card.choiceIdentifier(disambiguate: detail != nil)
+        let label = "\(card.name), \(card.setName), \(card.printingLabel)" + (detail.map { ", \($0)" } ?? "")
+        return VStack(alignment: .leading, spacing: 5) {
+            Text(card.name)
+                .font(.system(.body, design: .serif, weight: .semibold))
+            Text(card.setName).font(.subheadline).foregroundStyle(Paper.muted)
+            Text(verbatim: card.printingLabel)
+                .font(.caption.monospaced().weight(.medium))
+                .foregroundStyle(Paper.forest)
+            if let detail {
+                Text(detail).font(.footnote).foregroundStyle(Paper.muted)
+            }
+            if let choose {
+                Button("Choose this printing") {
+                    guard !model.searching, model.matches.contains(card) else { return }
+                    choose(card)
+                }
+                .font(.subheadline.weight(.semibold))
+                .frame(minHeight: 44)
+                .disabled(model.searching || !card.isSelectable)
+                .accessibilityLabel("Choose \(label)")
+                .accessibilityIdentifier("search.choose.\(identifier)")
+            }
+            if model.canExpand(card) {
+                Button("View all printings") {
+                    task?.cancel()
+                    task = Task { await model.viewAllPrintings(of: card) }
+                }
+                .font(.subheadline.weight(.medium))
+                .frame(minHeight: 44)
+                .disabled(model.searching)
+                .accessibilityLabel("View all printings of \(label)")
+                .accessibilityIdentifier("search.viewAll.\(identifier)")
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(14)
+        .background(Paper.raised, in: RoundedRectangle(cornerRadius: 12))
+        .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(Paper.rule).allowsHitTesting(false) }
+        .accessibilityElement(children: .contain)
     }
 
     private func explanation(for message: ManualSearchModel.Message) -> String {

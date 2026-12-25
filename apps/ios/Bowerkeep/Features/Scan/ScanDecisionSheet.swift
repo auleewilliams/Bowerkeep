@@ -124,9 +124,12 @@ struct ScanDecisionSheet: View {
                 .font(.footnote)
                 .foregroundStyle(Paper.ochre)
         }
+        let variants = Dictionary(grouping: review.candidates.map(\.printing), by: \.printingLabel)
         LazyVStack(spacing: 8) {
             ForEach(review.candidates) { candidate in
                 let card = candidate.printing
+                let detail = card.variantDescription(in: variants[card.printingLabel] ?? [])
+                let identifier = card.choiceIdentifier(disambiguate: detail != nil)
                 Button {
                     Task { await actions.choosePrinting(card.id) }
                 } label: {
@@ -137,7 +140,9 @@ struct ScanDecisionSheet: View {
                                 .font(.system(.body, design: .serif, weight: .semibold))
                             Text("\(card.setName) · \(card.setCode.uppercased()) \(card.collectorNumber)")
                                 .font(.subheadline.weight(.medium))
-                            Text(metadata(card)).font(.caption.monospaced()).foregroundStyle(Paper.muted)
+                            Text(metadata(card, detail: detail))
+                                .font(.caption.monospaced())
+                                .foregroundStyle(Paper.muted)
                             if !candidate.matches.isEmpty {
                                 Text("Matches " + candidate.matches.map(clue).joined(separator: ", "))
                                     .font(.caption).foregroundStyle(Paper.forest)
@@ -150,7 +155,7 @@ struct ScanDecisionSheet: View {
                     .multilineTextAlignment(.leading)
                 }
                 .buttonStyle(DecisionStyle())
-                .accessibilityIdentifier("scan.candidate.\(card.setCode.uppercased()).\(card.collectorNumber)")
+                .accessibilityIdentifier("scan.candidate.\(identifier)")
                 .accessibilityHint(card.finishes.count == 1 ? "File one physical copy" : "Choose a finish")
             }
         }
@@ -172,7 +177,8 @@ struct ScanDecisionSheet: View {
         .accessibilityIdentifier("scan.search")
     }
 
-    private func metadata(_ printing: CardPrinting) -> String {
+    private func metadata(_ printing: CardPrinting, detail: String?) -> String {
+        if let detail { return "\(printing.language.uppercased()) · \(detail)" }
         let year = printing.releaseYear.map { String($0) } ?? "Year unknown"
         let frame = printing.frame.map { "Frame \($0)" } ?? "Frame unknown"
         return "\(year) · \(frame) · \(printing.language.uppercased())"

@@ -7,8 +7,8 @@ extension ScanCameraModel {
         let access: CameraAccess = arguments.contains("-BowerkeepCameraDenied") ? .denied : .authorized
         let scanner = SimulatedScanner(longReadout: arguments.contains("-BowerkeepLongReadout"))
         return ScanCameraModel(permission: SimulatedAuthorization(access: access), camera: scanner) {
-            [weak session] id, evidence in
-            Task { await session?.accept(evidence, captureID: id) }
+            [weak session] id, evidence, trigger in
+            Task { await session?.accept(evidence, captureID: id, trigger: trigger) }
         }
     }
 }
@@ -154,6 +154,11 @@ enum ExampleCollection {
         ))
         if arguments.contains("-BowerkeepExampleDeck") {
             _ = try await store.createDeck(named: "Morning mist")
+        }
+        if arguments.contains("-BowerkeepCompetingDecks") {
+            for name in ["Collection", "Morning mist", "Morning mist"] {
+                _ = try await store.createDeck(named: name)
+            }
         }
         return AppServices(database: store, cards: Offline(), rates: Offline(), isExpensive: { true }, catalog: catalog)
     }

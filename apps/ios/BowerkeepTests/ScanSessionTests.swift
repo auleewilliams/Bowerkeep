@@ -5,10 +5,16 @@ import Testing
 
 /// Scripted printings, with the production parser, resolver and in-memory inventory.
 struct SessionCatalog: PrintingCatalog {
-    let river = CardPrinting.fixture(name: "River Gate", number: "42", finishes: [.nonfoil])
+    let river: CardPrinting
     let glade = CardPrinting.fixture(name: "Green Glade", number: "91", finishes: [.nonfoil, .foil, .etched])
     let other = CardPrinting.fixture(name: "River Gate", setCode: "RIV", number: "9", finishes: [.foil])
     let older = CardPrinting.fixture(name: "River Gate", setCode: "MST", number: "12", finishes: [.nonfoil])
+
+    init(riverYear: Int? = nil) {
+        var card = CardPrinting.fixture(name: "River Gate", number: "42", finishes: [.nonfoil])
+        card.releaseYear = riverYear
+        river = card
+    }
 
     func exact(setCode: String, collectorNumber: String) async throws -> CatalogResult {
         let cards = [river, glade, other, older]
@@ -956,9 +962,11 @@ extension ScanSessionTests {
         await model.prepare()
         await model.accept(CardEvidence(face: .front), captureID: UUID())
         let search = model.manualSelection()
+        #expect(model.manualSearch === search)
         await model.accept(reading(catalog.glade), captureID: UUID())
         let selection = Task { await search.choose(catalog.river) }
         await resolver.waitForStart()
+        #expect(model.manualSearch == nil)
         #expect(model.count == 1)
         #expect(!model.needsChoice)
         #expect(model.canUndo)
@@ -969,5 +977,51 @@ extension ScanSessionTests {
         #expect(model.finishPrinting == catalog.glade)
         let stored = try await store.copies(of: nil, includeDeleted: false)
         #expect(stored.isEmpty)
+    }
+}
+
+extension ScanSessionTests {
+    @Test func aNewSearchInvalidatesThePreviousChoiceEvenForTheSameReview() async throws {
+        let store = try AppDatabase()
+        let model = scanner(store)
+        await model.prepare()
+        let event = UUID()
+        await model.accept(CardEvidence(face: .front), captureID: event)
+        let earlier = model.manualSelection()
+        let replacement = model.manualSelection()
+        await earlier.choose(catalog.other)
+        earlier.cancel()
+        #expect(model.manualSearch === replacement)
+        #expect(model.count == 0)
+        #expect(model.needsChoice)
+        await replacement.choose(catalog.river)
+        #expect(model.manualSearch == nil)
+        #expect(model.recent.map(\.id) == [event])
+        #expect(model.recent.first?.printing == catalog.river)
+    }
+
+    @Test func automaticRepeatCannotReopenAFinishOrReverseAnUndo() async throws {
+        let store = try AppDatabase()
+        let model = scanner(store)
+        await model.prepare()
+        let evidence = reading(catalog.glade)
+        await model.accept(evidence, captureID: UUID(), trigger: .automatic)
+        try #require(model.finishPrinting == catalog.glade)
+        await model.accept(evidence, captureID: UUID(), trigger: .automatic)
+        await model.chooseFinish(.foil)
+        #expect(model.canScan)
+        #expect(model.count == 1)
+        #expect(model.canUndo)
+        await model.undo()
+        await model.accept(evidence, captureID: UUID(), trigger: .automatic)
+        #expect(model.canScan)
+        #expect(model.count == 0)
+        await model.end()
+        model.scanAgain()
+        await model.accept(evidence, captureID: UUID(), trigger: .automatic)
+        #expect(model.finishPrinting == catalog.glade)
+        await model.chooseFinish(.etched)
+        let copies = try await store.copies(of: nil, includeDeleted: false)
+        #expect(copies.map(\.finish) == [.etched])
     }
 }

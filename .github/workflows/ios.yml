@@ -17,7 +17,7 @@ jobs:
   verify:
     name: Bowerkeep tests and Release
     runs-on: xcode-27
-    timeout-minutes: 80
+    timeout-minutes: 120
     defaults:
       run:
         shell: bash
@@ -30,6 +30,7 @@ jobs:
           persist-credentials: false
 
       - name: Select installed Xcode and iPhone simulator
+        timeout-minutes: 6
         run: |
           export DEVELOPER_DIR="$(xcode-select -p)"
           echo "DEVELOPER_DIR=$DEVELOPER_DIR" >> "$GITHUB_ENV"
@@ -66,7 +67,8 @@ jobs:
       # Compile before booting so that a cold package build doesn't compete
       # with the simulator or consume the test execution allowance.
       - name: Build the app and test bundles
-        timeout-minutes: 25
+        id: build
+        timeout-minutes: 15
         run: |
           set -o pipefail
           xcodebuild -project "$PROJECT" -scheme "$SCHEME" -configuration Debug \
@@ -113,7 +115,7 @@ jobs:
 
       - name: Run all UI tests
         if: ${{ !cancelled() && steps.boot.outcome == 'success' }}
-        timeout-minutes: 45
+        timeout-minutes: 40
         run: |
           set -o pipefail
           xcodebuild -xctestrun "$TEST_RUN" -destination "$DESTINATION" \
@@ -121,7 +123,7 @@ jobs:
             -test-timeouts-enabled YES -only-testing:BowerkeepUITests \
             -resultBundlePath Bowerkeep.xcresult test-without-building 2>&1 | tee -a simulator-test.log
 
-      # A simulator that is slow to shut down must not delay publication of its log.
+      # Save evidence before shutdown. A stalled simulator can delay even simctl.
       - name: Upload simulator test log
         if: always()
         timeout-minutes: 3
@@ -131,20 +133,9 @@ jobs:
           path: simulator-test.log
           if-no-files-found: error
 
-      - name: Free simulator resources before Release and artifact processing
-        if: always() && steps.boot.outcome == 'success'
-        timeout-minutes: 2
-        run: xcrun simctl shutdown "${DESTINATION##*id=}"
-
-      - name: Compile unsigned Release for iPhone
-        timeout-minutes: 16
-        run: |
-          xcodebuild -project "$PROJECT" -scheme "$SCHEME" -configuration Release \
-            -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/Bowerkeep" -jobs 2 \
-            CODE_SIGNING_ALLOWED=NO build
-
       # An incomplete result bundle can stall xcresulttool. Upload the raw evidence first.
       - name: Preserve compile diagnostics when tests could not start
+        timeout-minutes: 1
         if: always()
         run: |
           if [[ ! -d Bowerkeep.xcresult && -d TestBuild.xcresult ]]; then
@@ -199,9 +190,24 @@ jobs:
           test -s "Screenshots/$launch"
 
       - name: Upload UI screenshots
+        timeout-minutes: 4
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: UI-screenshots
           path: Screenshots
           if-no-files-found: error
+
+      - name: Free simulator resources before Release
+        if: always() && steps.boot.outcome == 'success'
+        timeout-minutes: 2
+        run: xcrun simctl shutdown "${DESTINATION##*id=}"
+
+      # Preserve the test evidence first. A failing assertion still needs a Release check.
+      - name: Compile unsigned Release for iPhone
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        timeout-minutes: 15
+        run: |
+          xcodebuild -project "$PROJECT" -scheme "$SCHEME" -configuration Release \
+            -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/Bowerkeep" -jobs 2 \
+            CODE_SIGNING_ALLOWED=NO build

@@ -4,8 +4,9 @@ import SwiftUI
 struct ContentView: View {
     let openServices: @Sendable () async throws -> AppServices
     var makeCamera: @MainActor (ScanSessionModel) -> ScanCameraModel = { session in
-        ScanCameraModel(permission: DeviceAuthorization(), camera: DeviceCamera()) { [weak session] id, evidence in
-            Task { await session?.accept(evidence, captureID: id) }
+        ScanCameraModel(permission: DeviceAuthorization(), camera: DeviceCamera()) {
+            [weak session] id, evidence, trigger in
+            Task { await session?.accept(evidence, captureID: id, trigger: trigger) }
         }
     }
     @State private var startup = Startup.opening

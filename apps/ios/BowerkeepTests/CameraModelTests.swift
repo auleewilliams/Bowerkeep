@@ -56,7 +56,7 @@ struct CameraModelTests {
     @Test func onlyAccurateReadingsReachTheSessionEvenIfAFastFrameImmediatelyClearsTheLock() async throws {
         let source = CameraDouble()
         var received: [UUID: CardEvidence] = [:]
-        let model = ScanCameraModel(permission: AccessResult(access: .authorized), camera: source) { id, evidence in
+        let model = ScanCameraModel(permission: AccessResult(access: .authorized), camera: source) { id, evidence, _ in
             received[id] = evidence
         }
         await model.start()
@@ -362,7 +362,7 @@ extension CameraModelTests {
     @Test func oneCaptureCanOnlyDeliverOnceEvenIfTheSameCallbackArrivesAfterLockLoss() async throws {
         let source = CameraDouble()
         var delivered: [UUID] = []
-        let model = ScanCameraModel(permission: AccessResult(access: .authorized), camera: source) { id, _ in
+        let model = ScanCameraModel(permission: AccessResult(access: .authorized), camera: source) { id, _, _ in
             delivered.append(id)
         }
         await model.start()
@@ -393,7 +393,7 @@ extension CameraModelTests {
     func aNewLiveTypoCannotFileTheSameAccurateReadingTwice(firstWasManual: Bool) async throws {
         let source = CameraDouble()
         var received: [(UUID, CardEvidence)] = []
-        let model = ScanCameraModel(permission: AccessResult(access: .authorized), camera: source) { id, evidence in
+        let model = ScanCameraModel(permission: AccessResult(access: .authorized), camera: source) { id, evidence, _ in
             received.append((id, evidence))
         }
         let original = CameraText(
@@ -448,7 +448,7 @@ extension CameraModelTests {
     @Test func aLessCertainRepeatStillNeedsReview() async throws {
         let source = CameraDouble()
         var received: [CardEvidence] = []
-        let model = ScanCameraModel(permission: AccessResult(access: .authorized), camera: source) { _, evidence in
+        let model = ScanCameraModel(permission: AccessResult(access: .authorized), camera: source) { _, evidence, _ in
             received.append(evidence)
         }
         await model.start()
@@ -477,8 +477,8 @@ extension CameraModelTests {
         ) { confirmations += 1 }
         await session.prepare()
         var receipt: Task<Void, Never>?
-        let camera = ScanCameraModel(permission: AccessResult(access: .authorized), camera: source) { id, evidence in
-            receipt = Task { await session.accept(evidence, captureID: id) }
+        let camera = ScanCameraModel(permission: AccessResult(access: .authorized), camera: source) { id, evidence, trigger in
+            receipt = Task { await session.accept(evidence, captureID: id, trigger: trigger) }
         }
         let footer = reading.footer + [.init(text: "R 0042", confidence: 0.98)]
         let exact = CameraText(title: reading.title, footer: footer)
@@ -531,7 +531,7 @@ extension CameraModelTests {
     @Test func aChangedCopyrightYearMustReachTheResolverEvenForTheSameSetAndNumber() async throws {
         let source = CameraDouble()
         var evidence: [CardEvidence] = []
-        let camera = ScanCameraModel(permission: AccessResult(access: .authorized), camera: source) { _, input in
+        let camera = ScanCameraModel(permission: AccessResult(access: .authorized), camera: source) { _, input, _ in
             evidence.append(input)
         }
         await camera.start()
@@ -544,8 +544,63 @@ extension CameraModelTests {
             send(.recognized(CameraText(title: reading.title, footer: footer)))
         }
         #expect(evidence.compactMap(\.copyrightYear.value) == [2026, 1999])
+        let catalog = SessionCatalog(riverYear: 2026)
+        let resolver = PrintingResolver(catalog: catalog)
+        let first = try #require(evidence.first)
+        let initial = try await resolver.recognize(first)
+        #expect(initial == .ready(catalog.river, .nonfoil))
         let last = try #require(evidence.last)
-        let decision = try await PrintingResolver(catalog: SessionCatalog()).recognize(last)
+        let decision = try await resolver.recognize(last)
         #expect(decision.reviewDetails?.reason == .conflictingEvidence)
+    }
+}
+
+extension CameraModelTests {
+    @Test(arguments: [false, true])
+    func anExplicitSearchAndMatchingYearCannotAutoFileTheHeldCardTwice(yearFirst: Bool) async throws {
+        let source = CameraDouble()
+        let store = try AppDatabase()
+        let catalog = SessionCatalog(riverYear: 2026)
+        let services = AppServices(database: store, cards: CatalogStub(), rates: CatalogStub(), isExpensive: { true })
+        let session = ScanSessionModel(
+            repository: store, recognizer: PrintingResolver(catalog: catalog), valuation: services.valuation
+        )
+        await session.prepare()
+        var receipt: Task<Void, Never>?
+        let camera = ScanCameraModel(permission: AccessResult(access: .authorized), camera: source) { id, evidence, trigger in
+            receipt = Task { await session.accept(evidence, captureID: id, trigger: trigger) }
+        }
+        await camera.start()
+        camera.stop()
+        await session.manualSelection().choose(catalog.river)
+        let original = try #require(session.recent.first?.id)
+        await camera.start()
+        let send = try #require(source.callbacks.last)
+        let footer = reading.footer + [.init(text: "R 0042", confidence: 0.97)]
+        let dated = CameraText(title: reading.title, footer: footer + [.init(text: "© 2026", confidence: 0.96)])
+        let plain = CameraText(title: reading.title, footer: footer)
+        for text in (yearFirst ? [dated, plain] : [plain, dated]) {
+            for _ in 0..<3 { send(.live(text, stable: true)) }
+            send(.capturing)
+            send(.recognized(text))
+            await receipt?.value
+            #expect(session.recent.map(\.id) == [original])
+            #expect(session.canScan)
+        }
+
+        let conflict = CameraText(title: reading.title, footer: footer + [.init(text: "© 1999", confidence: 0.97)])
+        send(.capturing)
+        send(.recognized(conflict))
+        await receipt?.value
+        #expect(session.review?.reason == .conflictingEvidence)
+        #expect(session.count == 1)
+        await session.deferChoice()
+        camera.shutter()
+        send(.recognized(dated))
+        await receipt?.value
+        #expect(session.count == 2)
+        let copies = try await store.copies(of: nil, includeDeleted: false)
+        #expect(Set(copies.map(\.id)).count == 2)
+        #expect(copies.allSatisfy { $0.printingID == catalog.river.id })
     }
 }
