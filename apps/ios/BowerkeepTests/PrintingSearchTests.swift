@@ -142,6 +142,26 @@ struct PrintingSearchTests {
         #expect(paths == ["/cards/named", "/cards/search"])
     }
 
+    @Test func twoIndividuallyCachedEditionsDoNotHideTheMatchingOldPrinting() async throws {
+        let store = try AppDatabase()
+        let a = UUID()
+        let b = UUID()
+        let old = UUID()
+        let known = [card(a, number: "14"), card(b, number: "59")]
+        let stub = CatalogStub([CatalogStub.list(known), list(known + [card(old)], total: 3)])
+        let service = catalog(store, stub)
+        _ = try await service.batch(ids: [a, b])
+        let input = CardTextParser.parse([
+            OCRLine(.title, "Dawn & Dusk", confidence: 0.96),
+            OCRLine(.footer, "042a/210 © 2002", confidence: 0.94)
+        ])
+        let decision = try await PrintingResolver(catalog: service).recognize(input)
+        let review = try #require(decision.reviewDetails)
+        #expect(review.candidates.map(\.id) == [old, a, b])
+        let paths = await stub.requests.compactMap { $0.url?.path }
+        #expect(paths == ["/cards/collection", "/cards/search"])
+    }
+
     @Test func missingOracleIdentityUsesAnExactQuotedNameAndValidatesTheResponse() async throws {
         let a = UUID()
         let b = UUID()
@@ -193,5 +213,94 @@ struct PrintingSearchTests {
             let attempts = await clean.requests.count
             #expect(attempts == 1)
         }
+    }
+
+    @Test func contradictoryCatalogueFacesNeverBypassReviewEvenWithAnExactPrintedTitle() async throws {
+        let names = ["Dawn", "Dusk"]
+        for faces in [["Another Dawn", "Dusk"], ["Dusk", "Dawn"], ["Dawn"], ["Dawn", "Dusk", "A third"]] {
+            let payload = faces.map { #"{"name":"\#($0)"}"# }.joined(separator: ",")
+            let json = card(UUID())
+                .replacingOccurrences(of: "Dawn & Dusk", with: "Dawn // Dusk")
+                .replacingOccurrences(of: "\"object\":\"card\"", with: """
+                    "object":"card","card_faces":[\(payload)]
+                    """)
+            let stub = CatalogStub([CatalogStub.reply(json)])
+            let resolver = PrintingResolver(catalog: catalog(try AppDatabase(), stub))
+            for (title, face) in [
+                ("Dawn // Dusk", OCRLine.Face.front), (names[0], .front), ("Another Dawn", .front),
+                (names[1], .back), (names[0], .back)
+            ] {
+                let input = CardTextParser.parse([
+                    OCRLine(.title, title, confidence: 1, face: face),
+                    OCRLine(.footer, "R 0042a", confidence: 1, face: face),
+                    OCRLine(.footer, "TST • EN", confidence: 1, face: face)
+                ], face: face)
+                let decision = try await resolver.recognize(input)
+                #expect(decision.reviewDetails != nil, "\(title) must not confirm inconsistent face data")
+            }
+        }
+    }
+
+    @Test func viewAllRetainsIndividualCacheHitsOfflineAndStillFetchesTheFullSearchOnReconnect() async throws {
+        let store = try AppDatabase()
+        let a = UUID()
+        let b = UUID()
+        let c = UUID()
+        let different = UUID()
+        let sibling = card(b, number: "59")
+        let unrelated = card(different, number: "61").replacingOccurrences(
+            of: oracle.uuidString, with: UUID().uuidString
+        )
+        let initial = CatalogStub([CatalogStub.list([card(a), sibling, unrelated])])
+        let known = try await catalog(store, initial).batch(ids: [a, b, different])
+        let seed = try #require(known.printings.first(where: { $0.id == a }))
+        let offline = CatalogStub()
+        let resolver = PrintingResolver(catalog: catalog(store, offline))
+        let decision = try await resolver.viewAllPrintings(of: seed, for: evidence())
+        let review = try #require(decision.reviewDetails)
+        #expect(review.warning == .unavailable)
+        #expect(review.isStale)
+        #expect(review.candidates.map(\.id) == [a, b])
+        let incomplete = try await store.cachedPrintings(for: .editions(seed))
+        #expect(incomplete.isEmpty)
+
+        let online = CatalogStub([list([card(a), sibling, card(c, number: "75")], total: 3)])
+        let complete = try await catalog(store, online).allPrintings(of: seed)
+        #expect(complete.warning == nil)
+        #expect(!complete.isStale)
+        #expect(Set(complete.printings.map(\.id)) == [a, b, c])
+        let lookups = await online.requests.count
+        #expect(lookups == 1)
+    }
+
+    /// Install the second result at the HTTP suspension point without timers or a live request.
+    private struct InterleavedLookup: HTTPTransport {
+        let store: AppDatabase
+        let simultaneous: CardPrinting
+        let reply: HTTPResponse
+
+        func send(_ request: URLRequest) async throws -> HTTPResponse {
+            guard request.url?.path == "/cards/tst/42a/en" else { throw CatalogError.invalidQuery }
+            try await store.cachePrintings([simultaneous], alias: nil, at: Date(timeIntervalSinceReferenceDate: 0))
+            return reply
+        }
+    }
+
+    @Test func anInterleavedCacheWriteCannotMakeTwoExactMatchesLookUnique() async throws {
+        let store = try AppDatabase()
+        let a = UUID()
+        let competing = CardPrinting.fixture(name: "Dawn & Dusk", finishes: [.nonfoil])
+        let body = card(a).replacingOccurrences(of: #"["foil","etched"]"#, with: #"["foil"]"#)
+        let transport = InterleavedLookup(store: store, simultaneous: competing, reply: CatalogStub.reply(body))
+        let service = ScryfallCatalog(
+            client: ScryfallClient(transport: transport, clock: CatalogStub()),
+            cache: store, now: { Date(timeIntervalSinceReferenceDate: 0) }
+        )
+        let result = try await PrintingResolver(catalog: service).recognize(evidence())
+        let review = try #require(result.reviewDetails)
+        #expect(review.reason == .ambiguous)
+        #expect(Set(review.candidates.map(\.id)) == [a, competing.id])
+        let copies = try await store.copies(of: nil, includeDeleted: true)
+        #expect(copies.isEmpty)
     }
 }

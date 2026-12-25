@@ -49,12 +49,13 @@ private actor ResolutionCatalog: PrintingCatalog {
 
 struct PrintingResolverTests {
     private func card(
-        id: UUID = UUID(), name: String = "Mist's Gate", code: String = "TST", number: String = "42a",
+        id: UUID = UUID(), oracleID: UUID? = nil,
+        name: String = "Mist's Gate", code: String = "TST", number: String = "42a",
         language: String = "en", year: Int? = 2002, frame: String? = "1997",
         finishes: Set<CardFinish> = [.nonfoil], faces: [String] = []
     ) -> CardPrinting {
         CardPrinting(
-            id: id, oracleID: nil, name: name, setCode: code, setName: "Test Edition",
+            id: id, oracleID: oracleID, name: name, setCode: code, setName: "Test Edition",
             collectorNumber: number, language: language, typeLine: "Land", finishes: finishes, imageURL: nil,
             releaseYear: year, frame: frame, faceNames: faces
         )
@@ -287,5 +288,83 @@ struct PrintingResolverTests {
         let one = PrintingResolver(catalog: ResolutionCatalog(editions: [card()]))
         let result = try await one.viewAllPrintings(of: seed, for: CardTextParser.parse(lines()))
         #expect(result.reviewDetails != nil)
+    }
+
+    @Test(arguments: ["a", "★", "†", "2", "04", "2/269"])
+    func aSplitCollectorAcrossObservationsCannotSilentlySelectTheBase(_ fragment: String) async throws {
+        let base = card(number: "42")
+        let observations = [
+            OCRLine(.title, base.name, confidence: 0.96),
+            OCRLine(.footer, "R 0042", confidence: 0.95),
+            OCRLine(.footer, fragment, confidence: 0.95),
+            OCRLine(.footer, "TST • EN", confidence: 0.98)
+        ]
+        let resolver = PrintingResolver(catalog: ResolutionCatalog(exact: [base], fuzzy: [base]))
+        let result = try await resolver.recognize(CardTextParser.parse(observations))
+        #expect(result.reviewDetails?.reason == .conflictingEvidence)
+        #expect(result.reviewDetails?.candidates.map(\.id) == [base.id])
+    }
+
+    @Test func theOtherFaceAndAnArtistCreditCannotInvalidateACompleteCollector() async throws {
+        let base = card(number: "42")
+        let observations = [
+            OCRLine(.title, base.name, confidence: 0.96),
+            OCRLine(.footer, "R 0042", confidence: 0.95),
+            OCRLine(.footer, "a", confidence: 0.95, face: .back),
+            OCRLine(.footer, "TST • EN", confidence: 0.98),
+            OCRLine(.footer, "Illus. Example Artist", confidence: 0.78)
+        ]
+        let resolver = PrintingResolver(catalog: ResolutionCatalog(exact: [base]))
+        let result = try await resolver.recognize(CardTextParser.parse(observations))
+        #expect(result == .ready(base, .nonfoil))
+    }
+
+    @Test func aContradictoryFaceListCannotOverrideTheCanonicalPrintingName() async throws {
+        let inconsistent = [
+            card(name: "Other Gate", faces: ["Mist's Gate"]),
+            card(name: "Other Gate // Frost Road", faces: ["Mist's Gate", "Frost Road"]),
+            card(name: "Mist's Gate // Frost Road", faces: ["Frost Road", "Mist's Gate"])
+        ]
+        for printing in inconsistent {
+            let resolver = PrintingResolver(catalog: ResolutionCatalog(exact: [printing]))
+            let decision = try await resolver.recognize(CardTextParser.parse(lines()))
+            #expect(decision.reviewDetails?.reason == .conflictingEvidence)
+        }
+    }
+
+    @Test func conflictingMetadataForTheSameIdentifierCannotChangeWithResponseOrder() async throws {
+        let original = card()
+        let id = original.id
+        let reliable = card(code: "OTH")
+        let alternatives = [
+            card(id: id, finishes: [.nonfoil, .foil]),
+            card(id: id, year: 2001),
+            card(id: id, frame: "2015"),
+            card(id: id, faces: ["Unrelated", "Another"]),
+            card(id: id, name: "Unrelated")
+        ]
+        for updated in alternatives {
+            for order in [[original, updated], [updated, original]] {
+                let catalog = ResolutionCatalog(exact: order, fuzzy: [reliable])
+                let resolver = PrintingResolver(catalog: catalog)
+                let decision = try await resolver.recognize(CardTextParser.parse(lines()))
+                let review = try #require(decision.reviewDetails)
+                #expect(review.reason == .ambiguous)
+                #expect(!review.candidates.contains(where: { $0.id == id }))
+            }
+        }
+    }
+
+    @Test func aSingleIdentifierWithTwoOracleIdentitiesCannotBeManuallyConfirmed() async throws {
+        let id = UUID()
+        let a = card(id: id, oracleID: UUID())
+        let b = card(id: id, oracleID: UUID())
+        for order in [[a, b], [b, a]] {
+            let resolver = PrintingResolver(catalog: ResolutionCatalog(exact: order))
+            let decision = try await resolver.recognize(CardTextParser.parse(lines()))
+            let review = try #require(decision.reviewDetails)
+            #expect(review.reason == .ambiguous)
+            #expect(review.candidates.isEmpty)
+        }
     }
 }
