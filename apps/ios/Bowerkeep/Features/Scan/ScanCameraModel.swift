@@ -10,11 +10,14 @@ final class ScanCameraModel {
     private var ready = false
     private var layout: Viewfinder?
     @ObservationIgnored private var capturedLiveTitle = ""
-    @ObservationIgnored private var changedFooter: String?
+    @ObservationIgnored private var capturedLiveFooter: Footer = [:]
+    @ObservationIgnored private var stillFooter: Footer = [:]
+    @ObservationIgnored private var changedFooter: Footer = [:]
+    private var retryTitle: String?
     private(set) var access: CameraAccess = .undetermined
     private(set) var isCapturing = false
     private(set) var stable = false
-    private(set) var unreadable = false
+    var unreadable: Bool { retryTitle != nil }
     private(set) var live: CameraText?
     private(set) var still: CameraText?
     private(set) var captureID: UUID?
@@ -62,7 +65,7 @@ final class ScanCameraModel {
         ready = false
         stable = false
         isCapturing = false
-        unreadable = false
+        retryTitle = nil
         live = nil
         clearLock()
     }
@@ -71,7 +74,25 @@ final class ScanCameraModel {
         still = nil
         captureID = nil
         capturedLiveTitle = ""
-        changedFooter = nil
+        capturedLiveFooter = [:]
+        stillFooter = [:]
+        changedFooter = [:]
+    }
+
+    private enum Field { case set, collector, language }
+    private typealias Footer = [Field: String]
+
+    /// Only compare fields from a single frame. Missing lines and uncertain
+    /// repairs cannot establish that the card inside the guide has changed.
+    private func footer(of text: CameraText) -> Footer {
+        let evidence = text.evidence
+        var fields: Footer = [:]
+        if !evidence.setCode.needsReview { fields[.set] = evidence.setCode.value }
+        if !evidence.collectorNumber.needsReview {
+            fields[.collector] = evidence.collectorNumber.value?.lowercased()
+        }
+        if !evidence.language.needsReview { fields[.language] = evidence.language.value }
+        return fields
     }
 
     /// Keep the accurate reading while fast OCR repeats its original spelling.
@@ -80,15 +101,12 @@ final class ScanCameraModel {
     private func matchesLock(_ still: CameraText, title: String, live: CameraText) -> Bool {
         guard !title.isEmpty, title == capturedLiveTitle ||
                 title == CaptureGate.key(still.singleTitle?.text ?? "") else { return false }
-        let footer = CaptureGate.key(live.footer.map(\.text).joined(separator: " "))
-        let original = CaptureGate.key(still.footer.map(\.text).joined(separator: " "))
-        guard !footer.isEmpty, footer != original else {
-            changedFooter = nil
-            return true
+        let changes = footer(of: live).filter { field, value in
+            guard let original = stillFooter[field] ?? capturedLiveFooter[field] else { return false }
+            return value != original && value != capturedLiveFooter[field]
         }
-        if footer == changedFooter { return false }
-        changedFooter = footer
-        return true
+        defer { changedFooter = changes }
+        return !changes.contains { changedFooter[$0.key] == $0.value }
     }
 
     private func receive(_ event: CameraEvent) {
@@ -103,26 +121,32 @@ final class ScanCameraModel {
             if let still, !steady || !matchesLock(still, title: title, live: text) {
                 clearLock()
             }
-            if steady && !title.isEmpty { unreadable = false }
+            if let retryTitle, steady, !title.isEmpty, title != retryTitle { self.retryTitle = nil }
         case .capturing:
             guard !isCapturing else { return }
             clearLock()
-            if stable { capturedLiveTitle = CaptureGate.key(live?.singleTitle?.text ?? "") }
+            if stable, let live {
+                capturedLiveTitle = CaptureGate.key(live.singleTitle?.text ?? "")
+                capturedLiveFooter = footer(of: live)
+            }
             isCapturing = true
-            unreadable = false
+            retryTitle = nil
         case let .recognized(text):
             if !isCapturing { clearLock() }
             isCapturing = false
             live = nil
             still = text
+            stillFooter = footer(of: text)
             captureID = UUID()
-            unreadable = false
+            retryTitle = nil
         case .unreadable:
             isCapturing = false
             live = nil
             stable = false
+            // The gate suppresses another automatic capture of the same title.
+            // Keep the manual retry cue visible for as long as that card remains.
+            retryTitle = capturedLiveTitle
             clearLock()
-            unreadable = true
         case .unavailable:
             stop()
             access = .unavailable

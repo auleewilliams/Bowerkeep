@@ -114,6 +114,8 @@ struct CameraScreen: View {
                         .accessibilityValue(confidence.map { $0.formatted(.percent) } ?? "No reading")
                     Text(model.stable || locked ? "STEADY · FOCUS OK" : "SEEKING EDGES")
                         .font(.caption2.monospaced())
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.6)
                         .foregroundStyle(Paper.cream.opacity(0.76))
                 }
                 .frame(maxWidth: typeSize.isAccessibilitySize ? .infinity : 150, alignment: .leading)
@@ -132,28 +134,7 @@ struct CameraScreen: View {
                 .frame(maxWidth: .infinity)
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { guideSpace = $0 }
             VStack(spacing: 14) {
-                if model.unreadable {
-                    Text("Couldn’t read the card. Try again or search manually.")
-                        .font(.callout)
-                        .accessibilityIdentifier("camera.unreadable")
-                } else {
-                    ViewThatFits(in: .horizontal) {
-                        HStack(alignment: .firstTextBaseline, spacing: 10) {
-                            titleLabel.fixedSize()
-                            footerLabel.fixedSize()
-                            Spacer(minLength: 0)
-                            lockLabel.fixedSize()
-                        }
-                        VStack(alignment: .leading, spacing: 4) {
-                            titleLabel
-                            footerLabel
-                            lockLabel
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                    .accessibilityElement(children: .combine)
-                    .accessibilityIdentifier("camera.readout")
-                }
+                readout
                 Button(action: model.shutter) {
                     Circle()
                         .fill(Paper.cream)
@@ -178,11 +159,52 @@ struct CameraScreen: View {
         }
     }
 
+    private var titleFont: Font { .system(.title2, design: .serif, weight: .semibold) }
+
+    private var readout: some View {
+        // Reserve the stacked readout's height once per text size. Live OCR
+        // must never change the guide or restart the three-frame capture gate.
+        VStack(spacing: 4) {
+            Text(" ").font(titleFont).lineLimit(2, reservesSpace: true)
+            Text(" ").font(.caption.monospaced())
+            Text(" ").font(.caption2.monospaced().weight(.semibold))
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(maxWidth: .infinity)
+        .hidden()
+        .overlay(alignment: .bottomLeading) {
+            if model.unreadable {
+                Text("Tap the shutter to retry or search manually.")
+                    .font(.callout)
+                    .minimumScaleFactor(0.7)
+                    .accessibilityIdentifier("camera.unreadable")
+            } else {
+                ViewThatFits(in: .horizontal) {
+                    HStack(alignment: .firstTextBaseline, spacing: 10) {
+                        titleLabel.fixedSize()
+                        footerLabel.fixedSize()
+                        Spacer(minLength: 0)
+                        lockLabel.fixedSize()
+                    }
+                    VStack(alignment: .leading, spacing: 4) {
+                        titleLabel
+                        footerLabel
+                        lockLabel
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("camera.readout")
+            }
+        }
+    }
+
     private var titleLabel: some View {
         Text(title)
-            .font(.system(.title2, design: .serif, weight: .semibold))
+            .font(titleFont)
             .foregroundStyle(Paper.cream.opacity(locked ? 1 : 0.76))
             .lineLimit(2)
+            .minimumScaleFactor(0.75)
     }
 
     private var footerLabel: some View {
@@ -194,7 +216,8 @@ struct CameraScreen: View {
             evidence?.language.value?.uppercased()
         ]
         return Text(fields.map { $0 ?? "—" }.joined(separator: " · "))
-            .lineLimit(2)
+            .lineLimit(1)
+            .minimumScaleFactor(0.65)
             .font(.caption.monospaced())
             .foregroundStyle(Paper.cream.opacity(0.75))
     }
@@ -202,6 +225,8 @@ struct CameraScreen: View {
     private var lockLabel: some View {
         Text(locked ? "LOCKED \((confidence ?? 0).formatted(.number.precision(.fractionLength(2))))" : "HOLD STEADY")
             .font(.caption2.monospaced().weight(.semibold))
+            .lineLimit(1)
+            .minimumScaleFactor(0.75)
             .foregroundStyle(locked ? Paper.brass : Paper.cream.opacity(0.76))
     }
 
