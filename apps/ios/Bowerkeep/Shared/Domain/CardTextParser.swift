@@ -90,6 +90,14 @@ enum CardTextParser {
         return next.prefixMatch(of: #/(?:[-‐‑–—]\s*)?[0-9]|[a-zA-Z★†](?=\s|[/•·★⋆*]|$)/#) != nil
     }
 
+    private static func hasDetachedNumeratorPrefix(_ prefix: Substring) -> Bool {
+        // OCR may split "0042/269" into "004 2/269". The last fragment is
+        // only a hint unless the preceding digits belong to a copyright notice.
+        guard prefix.firstMatch(of: #/(?:^|\s)[0-9OoIl]{1,5}\s+$/#) != nil else { return false }
+        let copyright = #/(?:©|\([cC]\))\s*[0-9]{4}(?:\s*[-‐‑–—]\s*[0-9]{4})?\s*$/#
+        return prefix.firstMatch(of: copyright) == nil
+    }
+
     private static func readNumbers(
         _ text: String, from line: OCRLine, into card: inout CardEvidence
     ) -> [Range<String.Index>] {
@@ -117,7 +125,7 @@ enum CardTextParser {
             // A star before a language can either end the collector or mark the
             // language. Preserve the original reading and use only the base as a hint.
             let ambiguousStar = text[match.2.endIndex...].prefixMatch(
-                of: #/★\s*[a-zA-Z]{2,3}(?=\s|[•·★⋆*]|$)/#
+                of: #/\s*★\s*[a-zA-Z]{2,3}(?=\s|[•·★⋆*]|$)/#
             ) != nil
             if ambiguousStar { suffix = "" }
             // A trailing O or l could be a real suffix. Show it unchanged and
@@ -134,9 +142,11 @@ enum CardTextParser {
             ranges.append(match.2.startIndex..<match.3.endIndex)
             fractionEnd = match.4?.endIndex
             let detached = match.4 == nil && hasDetachedContinuation(text[match.range.upperBound...])
+            let splitNumerator = match.1 == nil && match.4 != nil
+                && hasDetachedNumeratorPrefix(text[..<match.2.startIndex])
             card.collectorNumber.record(
                 String(value) + suffix, from: line,
-                repaired: uncertainSuffix || digits != corrected || detached || ambiguousStar
+                repaired: uncertainSuffix || digits != corrected || detached || splitNumerator || ambiguousStar
             )
         }
         return ranges
