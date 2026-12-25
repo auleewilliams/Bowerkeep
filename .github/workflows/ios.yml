@@ -57,11 +57,7 @@ jobs:
                       choices.append((version, device["name"], device["udid"]))
           if not choices:
               raise SystemExit("No compatible iPhone 15 or newer with iOS 18+ installed")
-          # Prefer the regular display on the newest installed runtime to reduce
-          # simulator rendering and screenshot overhead on the standard runner.
-          latest = max(version for version, _, _ in choices)
-          devices = [item for item in choices if item[0] == latest]
-          version, name, udid = min(devices, key=lambda item: (len(item[1]), item[1]))
+          version, name, udid = max(choices)
           print(f"{name}, iOS {version[0]}.{version[1]}, {udid}")
           with open(os.environ["GITHUB_ENV"], "a") as env:
               print(f"DESTINATION=platform=iOS Simulator,id={udid}", file=env)
@@ -74,23 +70,66 @@ jobs:
         run: |
           set -o pipefail
           xcodebuild -project "$PROJECT" -scheme "$SCHEME" -configuration Debug \
-            -destination "$DESTINATION" -jobs 2 \
+            -destination "$DESTINATION" -derivedDataPath "$RUNNER_TEMP/Bowerkeep" -jobs 2 \
             -resultBundlePath TestBuild.xcresult build-for-testing 2>&1 | tee simulator-test.log
+          # Both suites use the same compiled products. Avoid re-opening the project
+          # and resolving packages while the simulator is running.
+          runs=("$RUNNER_TEMP/Bowerkeep/Build/Products/"*.xctestrun)
+          [[ ${#runs[@]} -eq 1 && -f "${runs[0]}" ]] || {
+            echo "::error::Expected one simulator test configuration from build-for-testing"
+            exit 1
+          }
+          echo "TEST_RUN=${runs[0]}" | tee -a "$GITHUB_ENV"
 
       - name: Boot the selected simulator
         id: boot
         timeout-minutes: 5
         run: xcrun simctl bootstatus "${DESTINATION##*id=}" -b
 
-      - name: Run all unit and UI tests
-        # Leave time for diagnostics and both artifact uploads if the simulator stalls.
+      # Keep unit evidence even if the simulator or UI automation stops responding.
+      # These are the complete test targets of the shared Bowerkeep scheme.
+      - name: Run all unit tests
+        timeout-minutes: 12
+        run: |
+          set -o pipefail
+          xcodebuild -xctestrun "$TEST_RUN" -destination "$DESTINATION" \
+            -parallel-testing-enabled NO \
+            -test-timeouts-enabled YES -only-testing:BowerkeepTests \
+            -resultBundlePath UnitTests.xcresult test-without-building 2>&1 | tee unit-tests.log
+          xcrun xcresulttool get test-results summary --path UnitTests.xcresult | tee unit-summary.json
+          jq -e '.passedTests > 0 and .failedTests == 0 and .skippedTests == 0' unit-summary.json
+
+      - name: Preserve unit test results before UI automation
+        if: always() && steps.boot.outcome == 'success'
+        timeout-minutes: 4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: UnitTests.xcresult
+          path: |
+            UnitTests.xcresult
+            unit-tests.log
+          compression-level: 0
+          if-no-files-found: error
+
+      - name: Run all UI tests
+        if: ${{ !cancelled() && steps.boot.outcome == 'success' }}
         timeout-minutes: 45
         run: |
           set -o pipefail
-          xcodebuild -project "$PROJECT" -scheme "$SCHEME" -configuration Debug \
-            -destination "$DESTINATION" -parallel-testing-enabled NO \
-            -test-timeouts-enabled YES \
+          xcodebuild -xctestrun "$TEST_RUN" -destination "$DESTINATION" \
+            -parallel-testing-enabled NO \
+            -test-timeouts-enabled YES -only-testing:BowerkeepUITests \
             -resultBundlePath Bowerkeep.xcresult test-without-building 2>&1 | tee -a simulator-test.log
+
+      # A simulator that is slow to shut down must not delay publication of its log.
+      - name: Upload simulator test log
+        if: always()
+        timeout-minutes: 3
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: simulator-test-log
+          path: simulator-test.log
+          if-no-files-found: error
 
       - name: Free simulator resources before Release and artifact processing
         if: always() && steps.boot.outcome == 'success'
@@ -101,17 +140,10 @@ jobs:
         timeout-minutes: 16
         run: |
           xcodebuild -project "$PROJECT" -scheme "$SCHEME" -configuration Release \
-            -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO build
+            -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/Bowerkeep" -jobs 2 \
+            CODE_SIGNING_ALLOWED=NO build
 
       # An incomplete result bundle can stall xcresulttool. Upload the raw evidence first.
-      - name: Upload simulator test log
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name: simulator-test-log
-          path: simulator-test.log
-          if-no-files-found: error
-
       - name: Preserve compile diagnostics when tests could not start
         if: always()
         run: |
@@ -129,12 +161,13 @@ jobs:
           compression-level: 0
           if-no-files-found: error
 
-      - name: Summarize tests
+      - name: Summarize UI tests
         timeout-minutes: 2
         if: always()
         run: |
           test -s Bowerkeep.xcresult/Info.plist || { echo "::error::Incomplete Xcode result bundle"; exit 1; }
-          xcrun xcresulttool get test-results summary --path Bowerkeep.xcresult
+          xcrun xcresulttool get test-results summary --path Bowerkeep.xcresult | tee ui-summary.json
+          jq -e '.passedTests > 0 and .failedTests == 0 and .skippedTests == 0' ui-summary.json
 
       - name: Export UI test attachments
         timeout-minutes: 2
