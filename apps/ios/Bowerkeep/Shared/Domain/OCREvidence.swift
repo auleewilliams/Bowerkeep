@@ -23,18 +23,23 @@ struct OCRField<Value: Equatable & Sendable>: Equatable, Sendable {
     private(set) var state: State = .missing
     private(set) var value: Value?
     private(set) var sources: [OCRLine] = []
-    private var repaired = false
+    private var uncertain = false
 
     var confidence: Double? {
         guard state == .observed else { return nil }
         return sources.map(\.confidence).min()
     }
 
-    var needsReview: Bool { repaired || state != .observed }
+    var needsReview: Bool { uncertain || state != .observed }
+
+    mutating func flagUncertainty(from observations: [OCRLine]) {
+        sources.append(contentsOf: observations)
+        uncertain = true
+    }
 
     mutating func record(_ reading: Value, from source: OCRLine, repaired: Bool = false) {
         sources.append(source)
-        self.repaired = self.repaired || repaired
+        uncertain = uncertain || repaired
         switch state {
         case .missing:
             value = reading
