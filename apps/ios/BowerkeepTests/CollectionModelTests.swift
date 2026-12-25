@@ -421,6 +421,43 @@ struct CollectionModelTests {
         #expect(detail.actionTarget == remaining)
     }
 
+    @Test func finishingAnEditOnThePreviousScreenCannotInvalidateANewerDetail() async throws {
+        let store = try AppDatabase()
+        let card = CardPrinting.fixture()
+        let next = CardPrinting.fixture(name: "Paper Brook", number: "28")
+        _ = try await store.add(card, finish: .nonfoil, condition: .played, to: .collection, quantity: 1)
+        let copies = try await store.add(next, finish: .foil, condition: .nearMint, to: .collection, quantity: 1)
+        let repository = SplitReadRepository(store: store, deckID: UUID())
+        let model = CollectionModel(repository: repository)
+        try await model.reload()
+        let row = try #require(model.rows.first { $0.printing == card })
+        let other = try #require(model.rows.first { $0.printing == next })
+        let earlier = CopyDetailModel(collection: model, group: row)
+        let visible = CopyDetailModel(collection: model, group: other)
+        await earlier.load()
+
+        // The edit has committed, but the list refresh has not yet returned.
+        let list = await repository.holdNextRead(of: nil)
+        let detail = await repository.holdNextRead(of: next.id)
+        let edit = Task { await earlier.edit(finish: .foil, condition: .damaged) }
+        await list.waitUntilStarted()
+        let open = Task { await visible.load() }
+        await detail.waitUntilStarted()
+        list.resume()
+        await edit.value
+        detail.resume()
+        await open.value
+
+        #expect(visible.notice == nil)
+        #expect(visible.copies == copies)
+        #expect(visible.actionTarget == copies.first)
+        #expect(!model.needsRefresh)
+        #expect(model.copyCount == 2)
+        let edited = try #require(model.rows.first { $0.printing.id == card.id })
+        #expect(edited.finish == .foil)
+        #expect(edited.condition == .damaged)
+    }
+
     @Test func delayedInitialSettingsLoadCannotOverwriteANewerPreference() async throws {
         let preferences = DelayedPreferences()
         let model = SettingsModel(preferences: preferences)
@@ -461,8 +498,29 @@ private actor DelayedPreferences: SettingsRepository {
     }
 }
 
+/// Suspend a chosen repository read without relying on timing.
+private struct HeldSnapshot: Sendable {
+    private let started = AsyncStream<Void>.makeStream()
+    private let released = AsyncStream<Void>.makeStream()
+
+    func waitUntilStarted() async { for await _ in started.stream {} }
+    func hold() async {
+        started.continuation.finish()
+        for await _ in released.stream {}
+    }
+    func resume() { released.continuation.finish() }
+}
+
 /// A deletion between separate repository calls must never produce an orphaned location on screen.
 private actor SplitReadRepository: CollectionRepository {
+    private var pendingReads: [UUID?: HeldSnapshot] = [:]
+
+    func holdNextRead(of printingID: UUID?) -> HeldSnapshot {
+        let pause = HeldSnapshot()
+        pendingReads[printingID] = pause
+        return pause
+    }
+
     private let store: AppDatabase
     private let deckID: UUID
     private(set) var splitReads = 0
@@ -478,6 +536,7 @@ private actor SplitReadRepository: CollectionRepository {
     func inventorySnapshot(
         includingCopiesOf printingID: UUID?
     ) async throws -> (groups: [InventoryGroup], decks: [Deck], copies: [OwnedCardCopy]) {
+        if let pause = pendingReads.removeValue(forKey: printingID) { await pause.hold() }
         if printingID != nil, failDetail {
             failDetail = false
             throw InventoryError.invalidRecord

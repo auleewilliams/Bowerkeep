@@ -18,15 +18,21 @@ enum ExampleCollection {
         try await populate(store, river: river, arguments: arguments)
         if arguments.contains("-BowerkeepSimilarPrintings") {
             let oracle = UUID()
+            let sameFinish = arguments.contains("-BowerkeepMatchingFinishes")
             let variants = [1999, 2026].map { year in
                 CardPrinting(
                     id: UUID(), oracleID: oracle, name: "Quiet Arch", setCode: "WLD", setName: "Wild lands",
                     collectorNumber: "74", language: "en", typeLine: "Land",
-                    finishes: year == 1999 ? [.nonfoil] : [.foil], imageURL: nil,
+                    finishes: sameFinish || year == 1999 ? [.nonfoil] : [.foil], imageURL: nil,
                     releaseYear: year, frame: year == 1999 ? "1997" : "2015"
                 )
             }
             try await store.cachePrintings(variants, alias: nil, at: .now)
+            if sameFinish {
+                for variant in variants {
+                    _ = try await store.add(variant, finish: .nonfoil, condition: .nearMint, to: .collection, quantity: 1)
+                }
+            }
         }
         // Only this disposable in-memory writer can be used for the failure fixtures.
         if arguments.contains("-BowerkeepUnreadableExample") {

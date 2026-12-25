@@ -127,11 +127,40 @@ final class CollectionFlowTests: XCTestCase {
         XCTAssertTrue(new.label.contains("Foil"))
         tap(new)
         expect(app.buttons["entry.finish"], contains: "Foil")
+        expect(app.staticTexts["entry.edition"], contains: "2026")
+        expect(app.staticTexts["entry.edition"], contains: "Frame 2015")
         tap(app.buttons["entry.save"])
         let row = app.buttons["collection.row.WLD.74"]
         expect(row, contains: "1 copy")
         XCTAssertTrue(row.label.contains("Foil"))
         XCTAssertFalse(row.label.contains("Non-foil"))
+    }
+
+    @MainActor
+    func testSameFinishVariantsRemainDistinctInTheOfflineListAndDetails() throws {
+        let app = try launch(arguments: ["-BowerkeepSimilarPrintings", "-BowerkeepMatchingFinishes"])
+        let rows = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'collection.row.WLD.74'"))
+        XCTAssertTrue(rows.element(boundBy: 1).waitForExistence(timeout: 5))
+        XCTAssertEqual(rows.count, 2)
+        let a = rows.element(boundBy: 0)
+        let b = rows.element(boundBy: 1)
+        capture(app, "Similar copies")
+        XCTAssertNotEqual(a.label, b.label)
+        XCTAssertNotEqual(a.identifier, b.identifier)
+        let old = a.label.contains("1999") ? a : b
+        let new = a.label.contains("1999") ? b : a
+        for (row, year, frame) in [(old, "1999", "Frame 1997"), (new, "2026", "Frame 2015")] {
+            expect(row, contains: year)
+            XCTAssertTrue(row.label.contains(frame))
+            XCTAssertTrue(row.label.contains("Non-foil"))
+            XCTAssertTrue(row.label.contains("1 copy"))
+            tap(row)
+            expect(app.staticTexts["detail.edition"], contains: year)
+            expect(app.staticTexts["detail.edition"], contains: frame)
+            XCTAssertTrue(app.buttons["detail.move"].isHittable)
+            tap(app.buttons["detail.back"])
+        }
+        expect(app.staticTexts["collection.total"], contains: "2 physical copies")
     }
 
     @MainActor
