@@ -27,15 +27,25 @@ struct AppServices: Sendable {
         )
     }
 
+    enum LaunchError: Error { case testHost }
+
     static func open() async throws -> Self {
-        let folder = try FileManager.default.url(
-            for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true
-        )
+        try openDevice(environment: ProcessInfo.processInfo.environment) {
+            try FileManager.default.url(
+                for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true
+            )
+        }
+    }
+
+    static func openDevice(environment: [String: String], applicationSupport: () throws -> URL) throws -> Self {
+        guard !DeviceAuthorization.isTestLaunch(environment) else { throw LaunchError.testHost }
+        let folder = try applicationSupport()
         return try Self(database: AppDatabase(url: folder.appending(path: "Bowerkeep.sqlite")))
     }
 
     /// Launch is best effort. Collection access never depends on a successful refresh.
-    func refreshOnLaunch() async {
+    func refreshOnLaunch(updating collection: CollectionModel? = nil) async {
         _ = try? await valuation.refresh(.automatic)
+        await collection?.reloadValues()
     }
 }

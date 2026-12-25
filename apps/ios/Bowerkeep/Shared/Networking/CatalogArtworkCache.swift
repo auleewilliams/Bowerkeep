@@ -6,7 +6,13 @@ import ImageIO
 actor CatalogArtworkCache: ArtworkProviding {
     private let directory: URL
     private let client: ScryfallClient
-    private var pending: [URL: Task<Data?, Never>] = [:]
+    private struct Download {
+        let id: UUID
+        let task: Task<Void, Never>
+        var readers: [UUID: CheckedContinuation<Data?, Never>]
+    }
+
+    private var pending: [URL: Download] = [:]
 
     init(directory: URL, client: ScryfallClient) {
         self.directory = directory
@@ -22,22 +28,54 @@ actor CatalogArtworkCache: ArtworkProviding {
         let key = Data((printing.id.uuidString + "\n" + url.absoluteString).utf8)
         let name = SHA256.hash(data: key).map { String(format: "%02x", $0) }.joined()
         let file = directory.appending(path: name)
-        if let task = pending[file] { return await task.value }
-        if let bytes = try? Data(contentsOf: file, options: .mappedIfSafe), Self.valid(bytes) {
-            return bytes
-        }
         guard !Task.isCancelled else { return nil }
+        if pending[file] == nil, let bytes = try? Data(contentsOf: file, options: .mappedIfSafe),
+           Self.valid(bytes) {
+            return Task.isCancelled ? nil : bytes
+        }
 
-        let task = Task<Data?, Never> {
-            guard let bytes = try? await client.artwork(at: url), Self.valid(bytes) else { return nil }
-            // Disk pressure may prevent caching. Still show the verified response in this view.
+        let reader = UUID()
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                guard !Task.isCancelled else {
+                    continuation.resume(returning: nil)
+                    return
+                }
+                if pending[file] != nil {
+                    pending[file]?.readers[reader] = continuation
+                    return
+                }
+                let id = UUID()
+                let task = Task {
+                    let bytes = try? await client.artwork(at: url)
+                    finish(file, download: id, bytes: bytes)
+                }
+                pending[file] = Download(id: id, task: task, readers: [reader: continuation])
+            }
+        } onCancel: {
+            Task { await self.cancel(reader, for: file) }
+        }
+    }
+
+    /// Keep a shared download only while at least one visible view still needs it.
+    private func cancel(_ reader: UUID, for file: URL) {
+        guard let waiter = pending[file]?.readers.removeValue(forKey: reader) else { return }
+        if pending[file]?.readers.isEmpty == true {
+            pending.removeValue(forKey: file)?.task.cancel()
+        }
+        waiter.resume(returning: nil)
+    }
+
+    private func finish(_ file: URL, download id: UUID, bytes: Data?) {
+        // A cancelled request can return after a new reader has begun a replacement.
+        guard pending[file]?.id == id, let request = pending.removeValue(forKey: file) else { return }
+        var result: Data?
+        if !Task.isCancelled, let bytes, Self.valid(bytes) {
             try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
             try? bytes.write(to: file, options: .atomic)
-            return bytes
+            result = bytes
         }
-        pending[file] = task
-        defer { pending[file] = nil }
-        return await task.value
+        for reader in request.readers.values { reader.resume(returning: result) }
     }
 
     private static func valid(_ bytes: Data) -> Bool {

@@ -17,6 +17,8 @@ final class CollectionModel {
     private var deckNames: [UUID: String] = [:]
     private var lastMove: LastMove?
     @ObservationIgnored private var refreshID = UUID()
+    @ObservationIgnored private var priceRequest = UUID()
+    @ObservationIgnored private(set) var latestPriceUpdate: Task<Void, Never>?
     private(set) var decks: [Deck] = []
     private(set) var copyCount = 0
     private(set) var printingCount = 0
@@ -89,33 +91,47 @@ final class CollectionModel {
     }
 
     func reload() async throws {
+        _ = try await refresh(including: nil)
+    }
+
+    func copies(of printingID: UUID) async throws -> [OwnedCardCopy] {
+        try await refresh(including: printingID)
+    }
+
+    private func refresh(including printingID: UUID?) async throws -> [OwnedCardCopy] {
         let token = UUID()
         refreshID = token
         do {
-            let (latest, locations) = try await repository.inventorySnapshot()
-            let ids = Set(latest.map(\.printing.id))
-            // Missing market data must never prevent access to the inventory.
-            let snapshot = try? await valuation?.cached(for: ids)
-            guard refreshID == token else { return }
+            let snapshot = try await repository.inventorySnapshot(includingCopiesOf: printingID)
+            guard refreshID == token else { throw CancellationError() }
+            let latest = snapshot.groups
             groups = latest
-            decks = locations
-            deckNames = Self.labels(for: locations)
+            decks = snapshot.decks
+            deckNames = Self.labels(for: snapshot.decks)
             counts = latest.reduce(into: [:]) { $0[$1.location, default: 0] += $1.quantity }
-            market = snapshot
             copyCount = latest.reduce(0) { $0 + $1.quantity }
-            printingCount = ids.count
+            printingCount = Set(latest.map(\.printing.id)).count
             setCodes = Set(latest.map { $0.printing.setCode.uppercased() }).sorted()
             hasSnapshot = true
             needsRefresh = false
+            await reloadValues()
+            guard refreshID == token else { throw CancellationError() }
+            return snapshot.copies
         } catch {
-            guard refreshID == token else { return }
-            needsRefresh = true
+            if refreshID == token { needsRefresh = true }
             throw error
         }
     }
 
-    func copies(of printingID: UUID) async throws -> [OwnedCardCopy] {
-        try await repository.copies(of: printingID, includeDeleted: false)
+    /// Read the current set after a price or rate update. Many rapid additions
+    /// can share one rate, and a stale response cannot overwrite a newer read.
+    func reloadValues() async {
+        guard let valuation else { return }
+        let token = UUID()
+        priceRequest = token
+        let snapshot = try? await valuation.cached(for: Set(groups.map(\.printing.id)))
+        guard priceRequest == token else { return }
+        market = snapshot
     }
 
     func add(
@@ -128,6 +144,12 @@ final class CollectionModel {
             )
         }
         await refreshAfterWrite()
+        if let valuation {
+            latestPriceUpdate = Task { [weak self] in
+                _ = try? await valuation.refresh(.automatic, for: [printing.id])
+                await self?.reloadValues()
+            }
+        }
         return added
     }
 

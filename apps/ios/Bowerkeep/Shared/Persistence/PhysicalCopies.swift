@@ -93,30 +93,37 @@ extension AppDatabase {
     }
 
     func copies(of printingID: UUID?, includeDeleted: Bool) throws -> [OwnedCardCopy] {
-        try store.read { db in
-            var sql = "SELECT * FROM copies WHERE 1"
-            var arguments = StatementArguments()
-            if !includeDeleted { sql += " AND deletedAt IS NULL" }
-            if let printingID {
-                sql += " AND printingID = ?"
-                arguments += [printingID]
-            }
-            sql += " ORDER BY createdAt, id"
-            return try Row.fetchAll(db, sql: sql, arguments: arguments).map(InventoryRows.copy)
+        try store.read { try Self.copies(in: $0, of: printingID, includeDeleted: includeDeleted) }
+    }
+
+    private static func copies(
+        in db: Database, of printingID: UUID?, includeDeleted: Bool
+    ) throws -> [OwnedCardCopy] {
+        var sql = "SELECT * FROM copies WHERE 1"
+        var arguments = StatementArguments()
+        if !includeDeleted { sql += " AND deletedAt IS NULL" }
+        if let printingID {
+            sql += " AND printingID = ?"
+            arguments += [printingID]
         }
+        sql += " ORDER BY createdAt, id"
+        return try Row.fetchAll(db, sql: sql, arguments: arguments).map(InventoryRows.copy)
     }
 
     func groups(matching query: InventoryQuery) throws -> [InventoryGroup] {
         try store.read { try Self.groups(in: $0, matching: query) }
     }
 
-    /// Deleting a deck returns all its copies to Collection. Both queries
-    /// must see the same side of that transaction.
-    func inventorySnapshot() throws -> (groups: [InventoryGroup], decks: [Deck]) {
+    /// A move or deck deletion can affect the detail, its group and location totals.
+    /// Read all three from one snapshot. The list alone never materializes every copy.
+    func inventorySnapshot(
+        includingCopiesOf printingID: UUID?
+    ) throws -> (groups: [InventoryGroup], decks: [Deck], copies: [OwnedCardCopy]) {
         try store.read { db in
             let groups = try Self.groups(in: db, matching: .init())
             let decks = try Self.decks(in: db, includeDeleted: false)
-            return (groups, decks)
+            let copies = try printingID.map { try Self.copies(in: db, of: $0, includeDeleted: false) } ?? []
+            return (groups, decks, copies)
         }
     }
 

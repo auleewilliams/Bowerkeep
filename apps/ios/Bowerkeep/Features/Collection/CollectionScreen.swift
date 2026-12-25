@@ -1,7 +1,7 @@
 import SwiftUI
 
 struct CollectionScreen: View {
-    @State private var model: CollectionModel
+    let model: CollectionModel
     @State private var settings: SettingsModel
     private let catalog: any CardCatalog
     private let artwork: any ArtworkProviding
@@ -14,10 +14,10 @@ struct CollectionScreen: View {
     @State private var selected: InventoryGroup?
 
     init(
-        repository: any CollectionRepository, valuation: any ValuationService, catalog: any CardCatalog,
+        model: CollectionModel, catalog: any CardCatalog,
         artwork: any ArtworkProviding, preferences: any SettingsRepository
     ) {
-        _model = State(initialValue: CollectionModel(repository: repository, valuation: valuation))
+        self.model = model
         _settings = State(initialValue: SettingsModel(preferences: preferences))
         self.catalog = catalog
         self.artwork = artwork

@@ -7,7 +7,7 @@ struct ContentView: View {
 
     private enum Startup {
         case opening
-        case ready(ScanCameraModel, AppServices)
+        case ready(ScanCameraModel, CollectionModel, AppServices)
         case failed
     }
 
@@ -19,25 +19,26 @@ struct ContentView: View {
                     do {
                         let services = try await openServices()
                         guard !Task.isCancelled else { return }
-                        startup = .ready(makeCamera(), services)
+                        let collection = CollectionModel(repository: services.repository, valuation: services.valuation)
+                        startup = .ready(makeCamera(), collection, services)
                     } catch {
                         if !Task.isCancelled { startup = .failed }
                     }
                 }
-        case let .ready(model, services):
+        case let .ready(model, collection, services):
             // Tabs share the same SQLite writer, catalogue and request queue.
             LibraryTabs {
                 CameraFlow(model: model, catalog: services.catalog)
             } collection: {
                 CollectionScreen(
-                    repository: services.repository, valuation: services.valuation,
-                    catalog: services.catalog, artwork: services.artwork, preferences: services.preferences
+                    model: collection, catalog: services.catalog,
+                    artwork: services.artwork, preferences: services.preferences
                 )
             }
             .task {
                 #if !targetEnvironment(simulator)
                 guard !DeviceAuthorization.isTestLaunch(ProcessInfo.processInfo.environment) else { return }
-                await services.refreshOnLaunch()
+                await services.refreshOnLaunch(updating: collection)
                 #endif
             }
         case .failed:

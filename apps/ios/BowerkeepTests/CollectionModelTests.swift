@@ -419,10 +419,10 @@ private actor SplitReadRepository: CollectionRepository {
         self.deckID = deckID
     }
 
-    func inventorySnapshot() async throws -> (groups: [InventoryGroup], decks: [Deck]) {
-        let groups = try await store.groups(matching: .init())
-        let locations = try await store.decks(includeDeleted: false)
-        return (groups, locations)
+    func inventorySnapshot(
+        includingCopiesOf printingID: UUID?
+    ) async throws -> (groups: [InventoryGroup], decks: [Deck], copies: [OwnedCardCopy]) {
+        try await store.inventorySnapshot(includingCopiesOf: printingID)
     }
 
     func groups(matching query: InventoryQuery) async throws -> [InventoryGroup] {

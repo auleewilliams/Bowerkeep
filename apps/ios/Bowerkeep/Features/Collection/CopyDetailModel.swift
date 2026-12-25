@@ -18,7 +18,7 @@ final class CopyDetailModel {
 
     let collection: CollectionModel
     let printing: CardPrinting
-    private let initialGroup: InventoryGroup.ID
+    private var selectionGroup: InventoryGroup.ID
     private var selectionID: UUID?
     private(set) var copies: [OwnedCardCopy] = []
     private(set) var selected: OwnedCardCopy?
@@ -28,7 +28,7 @@ final class CopyDetailModel {
     init(collection: CollectionModel, group: InventoryGroup) {
         self.collection = collection
         printing = group.printing
-        initialGroup = group.id
+        selectionGroup = group.id
     }
 
     var canUndoMove: Bool {
@@ -49,6 +49,10 @@ final class CopyDetailModel {
         collection.dismissUndo()
         selected = copy
         selectionID = id
+        selectionGroup = InventoryGroup.ID(
+            printingID: copy.printingID, finish: copy.finish, condition: copy.condition,
+            location: copy.location, isCommander: copy.isCommander
+        )
         notice = nil
     }
 
@@ -92,16 +96,14 @@ final class CopyDetailModel {
 
     private func refresh() async {
         do {
-            if collection.needsRefresh { try await collection.reload() }
             let current = try await collection.copies(of: printing.id)
             let choice = current.first { $0.id == selectionID } ?? current.first {
-                $0.location == initialGroup.location && $0.condition == initialGroup.condition
-                    && $0.finish == initialGroup.finish && $0.isCommander == initialGroup.isCommander
+                $0.location == selectionGroup.location && $0.condition == selectionGroup.condition
+                    && $0.finish == selectionGroup.finish && $0.isCommander == selectionGroup.isCommander
             }
             // A filtered group may disappear between the list read and a tap.
             // Never arm actions for a different finish, condition or location.
             if choice == nil, selectionID == nil {
-                try await collection.reload()
                 notice = .changed
             }
             copies = current
