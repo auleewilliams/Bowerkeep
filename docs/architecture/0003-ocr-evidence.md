@@ -16,7 +16,9 @@ Repeated agreement uses the lowest confidence among supporting lines. A disagree
 
 Normalize typographic variants and whitespace in titles. Preserve meaningful punctuation, names, accents and digits. Treat a complete collector fraction or rarity-prefixed token as evidence. Strip numeric padding for lookup and keep the original text. Confusable characters in a numeric position can supply a review hint only. Use the closing year of an explicit copyright range. Never derive a set, language or year from the title or an isolated date.
 
-A rarity after a completed fraction belongs to that fraction when a marked set and language follow it. A second fraction still counts as independent evidence. A collector touching a separator cannot double as the set code. Keep a recognized language after the separator even if the set is missing. Isolated language observations can contradict that language regardless of case. Detached suffixes and number continuations require review, and malformed date ranges cannot supply a trusted year.
+A rarity after a completed fraction belongs to that fraction when a marked set and language follow it. A second fraction still counts as independent evidence. A collector touching a separator cannot double as the set code. Read each marked language independently, including beside a fraction or at the start of a cropped artist line. Isolated language observations can contradict that language regardless of case.
+
+Detached suffixes and split digits require review. A complete marked edition such as `40K • EN` can follow a number without extending it. Retain a standalone collector suffix such as `0099★`. When a star between a number and a language could serve either role, retain the original observation and show the base number as a review hint regardless of spacing. Malformed date ranges cannot supply a trusted year.
 
 ## Consequences
 

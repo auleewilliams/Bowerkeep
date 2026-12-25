@@ -47,7 +47,7 @@ enum CardTextParser {
     ) {
         // Vision can split the language into its own observation. Keep its confidence
         // and provenance separate so it can also contradict an earlier observation.
-        if let token = text.wholeMatch(of: #/\s*[•·★⋆*]?\s*([A-Za-z]{2,3})\s*/#),
+        if let token = text.wholeMatch(of: #/\s*([A-Za-z]{2,3})\s*/#),
            languages.contains(token.1.uppercased()) {
             card.language.record(token.1.lowercased(), from: line)
             return
@@ -60,19 +60,34 @@ enum CardTextParser {
             card.language.record(pair.2.lowercased(), from: line)
             return
         }
-        // A known language remains evidence even if the token before its
-        // separator belongs to the collector number and cannot be a set.
-        let edition = #/(?:^|\s)([A-Za-z0-9]{1,6})\s*[•·★⋆*]\s*(?:([A-Za-z]{2,3})(?=\s|$)|$)/#
+        // A separator can be the first visible character or follow a fraction.
+        // Read each marked language independently, including conflicting ones.
+        let markedLanguage = #/[•·★⋆*]\s*([A-Za-z]{2,3})(?=\s|[•·★⋆*]|$)/#
+        for match in text.matches(of: markedLanguage) where languages.contains(match.1.uppercased()) {
+            card.language.record(match.1.lowercased(), from: line)
+        }
+        let edition = #/(?:^|\s)([A-Za-z0-9]{3,5})\s*[•·★⋆*]\s*(?:([A-Za-z]{2,3})(?=\s|[•·★⋆*]|$)|$)/#
         for match in text.matches(of: edition) {
-            if let language = match.2 {
-                guard languages.contains(language.uppercased()) else { continue }
-                card.language.record(language.lowercased(), from: line)
-            }
+            if let language = match.2, !languages.contains(language.uppercased()) { continue }
             let range = match.1.startIndex..<match.1.endIndex
-            guard (3...5).contains(match.1.count), match.1.contains(where: \.isLetter),
+            guard match.1.contains(where: \.isLetter),
                   !collectors.contains(where: { $0.overlaps(range) }) else { continue }
             card.setCode.record(match.1.uppercased(), from: line)
         }
+    }
+
+    private static func startsWithEdition(_ text: Substring) -> Bool {
+        let edition = #/([A-Za-z0-9]{3,5})\s*[•·★⋆*]\s*([A-Za-z]{2,3})(?=\s|[•·★⋆*]|$)/#
+        guard let pair = text.prefixMatch(of: edition) else { return false }
+        return pair.1.contains(where: \.isLetter) && languages.contains(pair.2.uppercased())
+    }
+
+    private static func hasDetachedContinuation(_ tail: Substring) -> Bool {
+        guard tail.first?.isWhitespace == true else { return false }
+        let next = tail.drop(while: \.isWhitespace)
+        // A marked code like 40K is a separate field, even though it starts with digits.
+        if startsWithEdition(next) { return false }
+        return next.prefixMatch(of: #/(?:[-‐‑–—]\s*)?[0-9]|[a-zA-Z★†](?=\s|[/•·★⋆*]|$)/#) != nil
     }
 
     private static func readNumbers(
@@ -84,7 +99,6 @@ enum CardTextParser {
         // fraction starting at the denominator and dates in a copyright notice.
         let number = #/(?:^|\s)(?:([CURMLSPT])\s+)?([0-9OoIl]{1,5})([a-zA-Z★†]?)(?:\s*/\s*([0-9]{1,5}))?(?=\s|[•·★⋆*]|$)(?!\s*/)/#
         let invalidPrefix = #/(?:/|(?:©|\([cC]\))(?:\s*[0-9]{4}\s*[-‐‑–—])?)\s*$/#
-        let markedEdition = #/([A-Za-z0-9]{3,5})\s*[•·★⋆*]\s*([A-Za-z]{2,3})(?=\s|$)/#
         for match in text.matches(of: number) {
             guard match.1 != nil || match.4 != nil,
                   match.2.contains(where: \.isNumber),
@@ -95,12 +109,17 @@ enum CardTextParser {
             // still contribute evidence, including any disagreement.
             if let fractionEnd, match.4 == nil, match.1 != nil,
                text[fractionEnd..<match.range.lowerBound].allSatisfy(\.isWhitespace),
-               let pair = text[match.2.startIndex...].prefixMatch(of: markedEdition),
-               pair.1.contains(where: \.isLetter), languages.contains(pair.2.uppercased()) {
+               startsWithEdition(text[match.2.startIndex...]) {
                 continue
             }
             var digits = String(match.2)
             var suffix = String(match.3)
+            // A star before a language can either end the collector or mark the
+            // language. Preserve the original reading and use only the base as a hint.
+            let ambiguousStar = text[match.2.endIndex...].prefixMatch(
+                of: #/★\s*[a-zA-Z]{2,3}(?=\s|[•·★⋆*]|$)/#
+            ) != nil
+            if ambiguousStar { suffix = "" }
             // A trailing O or l could be a real suffix. Show it unchanged and
             // require review, even if a later read seems to resolve it to a digit.
             let uncertainSuffix = suffix.isEmpty && digits.last?.isLetter == true
@@ -114,12 +133,10 @@ enum CardTextParser {
             guard let value = Int(corrected) else { continue }
             ranges.append(match.2.startIndex..<match.3.endIndex)
             fractionEnd = match.4?.endIndex
-            // A detached suffix or continuation makes the base number a hint only.
-            let tail = text[match.range.upperBound...]
-            let detached = match.4 == nil
-                && tail.prefixMatch(of: #/\s+(?:[-‐‑–—]\s*[0-9]|[a-zA-Z★†](?=\s|$))/#) != nil
+            let detached = match.4 == nil && hasDetachedContinuation(text[match.range.upperBound...])
             card.collectorNumber.record(
-                String(value) + suffix, from: line, repaired: uncertainSuffix || digits != corrected || detached
+                String(value) + suffix, from: line,
+                repaired: uncertainSuffix || digits != corrected || detached || ambiguousStar
             )
         }
         return ranges
