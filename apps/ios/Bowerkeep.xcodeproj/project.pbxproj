@@ -46,6 +46,7 @@
 		B7B00546A232AD2638B85A9F /* CollectionModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4CEC992A6F5BAAA26B76C752 /* CollectionModel.swift */; };
 		4CDADDDEDB86B82466261D88 /* ArtworkTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9AB8DB1F83E92AB3A34A73D0 /* ArtworkTests.swift */; };
 		8950B4D2A889AC24788A4294 /* CatalogArtworkCache.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9278679D81F4178F1FAAB366 /* CatalogArtworkCache.swift */; };
+		7932FDCA2018B9F806133B04 /* CollectionFlowTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0B8E02BA4CC90799A055B416 /* CollectionFlowTests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -107,6 +108,7 @@
 		4CEC992A6F5BAAA26B76C752 /* CollectionModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CollectionModel.swift; sourceTree = "<group>"; };
 		9AB8DB1F83E92AB3A34A73D0 /* ArtworkTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArtworkTests.swift; sourceTree = "<group>"; };
 		9278679D81F4178F1FAAB366 /* CatalogArtworkCache.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CatalogArtworkCache.swift; sourceTree = "<group>"; };
+		0B8E02BA4CC90799A055B416 /* CollectionFlowTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CollectionFlowTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -274,6 +276,7 @@
 			isa = PBXGroup;
 			children = (
 				B10000000000000000000005 /* BowerkeepUITests.swift */,
+				0B8E02BA4CC90799A055B416 /* CollectionFlowTests.swift */,
 			);
 			path = BowerkeepUITests;
 			sourceTree = "<group>";
@@ -470,6 +473,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				A10000000000000000000006 /* BowerkeepUITests.swift in Sources */,
+				7932FDCA2018B9F806133B04 /* CollectionFlowTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

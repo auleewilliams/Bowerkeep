@@ -1,0 +1,188 @@
+import XCTest
+
+final class CollectionFlowTests: XCTestCase {
+    @MainActor
+    private func launch(populated: Bool = false) throws -> XCUIApplication {
+        let app = XCUIApplication()
+        app.launchEnvironment["BOWERKEEP_UI_TEST"] = "1"
+        app.launchArguments += [
+            "-BowerkeepSimulatedScanner", "-BowerkeepTestCatalogue",
+            "-AppleLanguages", "(en)", "-AppleLocale", "en_AU",
+            populated ? "-BowerkeepExampleCollection" : "-BowerkeepExampleDeck"
+        ]
+        app.launch()
+        let tab = app.buttons["tab.collection"]
+        let collection = try XCTUnwrap(tab.waitForExistence(timeout: 10) ? tab : nil, "Missing Collection tab")
+        XCTAssertEqual(collection.label, "Collection")
+        collection.tap()
+        return app
+    }
+
+    @MainActor
+    func testManualEntryMoveAndUndoKeepTheSameTwoCopies() throws {
+        let app = try launch()
+        tap(app.buttons["collection.add"])
+        let field = app.textFields["search.query"]
+        tap(field)
+        field.typeText("River Gate")
+        tap(app.buttons["search.submit"])
+        tap(app.buttons["search.choose.TST.42"])
+        tap(app.buttons["entry.increase"])
+        let add = app.buttons["entry.save"]
+        XCTAssertTrue(add.waitForExistence(timeout: 5))
+        XCTAssertEqual(add.label, "Add 2 copies")
+        capture(app, "Manual add")
+        tap(add)
+        let row = app.buttons["collection.row.TST.42"].firstMatch
+        expect(row, contains: "2 copies")
+        XCTAssertTrue(row.label.contains("River Gate"))
+        XCTAssertTrue(row.label.contains("Near Mint"))
+        XCTAssertTrue(row.label.contains("Collection"))
+        tap(row)
+        let copies = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'detail.copy.'"))
+        XCTAssertTrue(copies.element(boundBy: 1).waitForExistence(timeout: 5))
+        XCTAssertEqual(copies.count, 2)
+        let second = copies.element(boundBy: 1)
+        let identity = second.identifier
+        XCTAssertNotEqual(copies.firstMatch.identifier, identity)
+        tap(second)
+        XCTAssertTrue(second.isSelected)
+        capture(app, "Exact printing")
+        tap(app.buttons["detail.move"])
+        let deck = app.buttons["move.Morning mist"]
+        XCTAssertTrue(deck.waitForExistence(timeout: 5))
+        capture(app, "Move one copy")
+        tap(deck)
+        let moved = app.buttons[identity]
+        expect(moved, contains: "Morning mist")
+        XCTAssertEqual(copies.count, 2)
+        tap(app.buttons["move.undo"])
+        expect(moved, contains: "Collection")
+        XCTAssertTrue(moved.isSelected)
+        XCTAssertEqual(copies.count, 2)
+
+        tap(app.buttons["detail.move"])
+        tap(deck)
+        expect(moved, contains: "Morning mist")
+        tap(app.buttons["detail.back"])
+        tap(app.buttons["collection.inDecks"])
+        expect(row, contains: "Morning mist")
+        XCTAssertTrue(row.label.contains("1 copy"))
+        XCTAssertEqual(app.buttons.matching(identifier: "collection.row.TST.42").count, 1)
+        expect(app.staticTexts["collection.total"], contains: "2 physical copies")
+    }
+
+    @MainActor
+    func testEditAndDeleteAffectOnlyTheSelectedPhysicalCopy() throws {
+        let app = try launch(populated: true)
+        let row = app.buttons["collection.row.TST.42"].firstMatch
+        expect(row, contains: "2 copies")
+        tap(row)
+        let copies = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'detail.copy.'"))
+        let second = copies.element(boundBy: 1)
+        XCTAssertTrue(second.waitForExistence(timeout: 5))
+        let retained = app.buttons[copies.firstMatch.identifier]
+        let selected = app.buttons[second.identifier]
+        tap(selected)
+        tap(app.buttons["detail.edit"])
+        tap(app.buttons["edit.condition"])
+        tap(app.buttons["Played"])
+        tap(app.buttons["edit.save"])
+        expect(selected, contains: "Played")
+        expect(retained, contains: "Near Mint")
+        XCTAssertEqual(copies.count, 2)
+        XCTAssertTrue(selected.isSelected)
+        tap(app.buttons["detail.delete"])
+        tap(app.buttons["Cancel"])
+        XCTAssertTrue(selected.exists)
+        XCTAssertEqual(copies.count, 2)
+        tap(app.buttons["detail.delete"])
+        tap(app.buttons["Delete copy"])
+        XCTAssertTrue(selected.waitForNonExistence(timeout: 5))
+        expect(retained, contains: "Near Mint")
+        XCTAssertEqual(copies.count, 1)
+        tap(app.buttons["detail.back"])
+        expect(row, contains: "1 copy")
+        XCTAssertTrue(row.label.contains("Near Mint"))
+    }
+
+    @MainActor
+    func testSearchQuickChipsAndAdvancedFiltersWorkTogether() throws {
+        let app = try launch(populated: true)
+        let row = app.buttons["collection.row.TST.42"].firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        capture(app, "Collection")
+        tap(app.buttons["collection.foil"])
+        XCTAssertTrue(row.waitForNonExistence(timeout: 5))
+        tap(app.buttons["collection.all"])
+        let search = app.textFields["collection.search"]
+        tap(search)
+        search.typeText("river\n")
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+        tap(app.buttons["collection.filters"])
+        tap(app.buttons["filter.set"])
+        tap(app.buttons["TST"])
+        tap(app.buttons["filter.condition"])
+        tap(app.buttons["Near Mint"])
+        tap(app.buttons["filter.finish"])
+        tap(app.buttons["Non-foil"])
+        tap(app.buttons["filter.location"])
+        tap(app.buttons["Collection"])
+        capture(app, "Collection filters")
+        tap(app.buttons["filter.apply"])
+        expect(row, contains: "Collection")
+        XCTAssertTrue(row.label.contains("Near Mint"))
+        XCTAssertTrue(row.label.contains("Non-foil"))
+        XCTAssertEqual(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'collection.row.'")).count, 1)
+        tap(app.buttons["collection.inDecks"])
+        XCTAssertTrue(row.waitForNonExistence(timeout: 5))
+        tap(app.buttons["collection.reset"])
+        XCTAssertTrue(row.waitForExistence(timeout: 5))
+    }
+
+    @MainActor
+    func testSettingsDisplayTheFixedGateAndRememberTheDefault() throws {
+        let app = try launch()
+        tap(app.buttons["collection.settings"])
+        let gate = app.staticTexts["settings.confidence"]
+        expect(gate, contains: "0.85")
+        XCTAssertFalse(app.sliders["settings.confidence"].exists)
+        XCTAssertFalse(app.buttons["settings.confidence"].exists)
+        capture(app, "Scanning preferences")
+        tap(app.buttons["settings.condition"])
+        tap(app.buttons["Played"])
+        expect(app.buttons["settings.condition"], contains: "Played")
+        tap(app.buttons["settings.done"])
+        tap(app.buttons["collection.settings"])
+        expect(app.buttons["settings.condition"], contains: "Played")
+        expect(gate, contains: "0.85")
+    }
+
+    @MainActor
+    private func tap(_ element: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
+        guard element.waitForExistence(timeout: 10) else {
+            XCTFail("Expected control did not appear", file: file, line: line)
+            return
+        }
+        element.tap()
+    }
+
+    @MainActor
+    private func expect(
+        _ element: XCUIElement, contains text: String, file: StaticString = #filePath, line: UInt = #line
+    ) {
+        let change = expectation(for: NSPredicate(format: "label CONTAINS[c] %@", text), evaluatedWith: element)
+        wait(for: [change], timeout: 6)
+        XCTAssertTrue(element.label.localizedCaseInsensitiveContains(text), file: file, line: line)
+    }
+
+    @MainActor
+    private func capture(_ app: XCUIApplication, _ name: String) {
+        #if targetEnvironment(simulator)
+        let screenshot = XCTAttachment(data: app.screenshot().pngRepresentation, uniformTypeIdentifier: "public.png")
+        screenshot.name = name
+        screenshot.lifetime = .keepAlways
+        add(screenshot)
+        #endif
+    }
+}
