@@ -144,6 +144,7 @@ final class CopyDetailModel {
     private func refresh() async {
         do {
             let snapshot = try await collection.detail(of: printing.id)
+            if notice == .reload { notice = nil }
             if let latest = snapshot.printing { printing = latest }
             let current = snapshot.copies
             let matched = current.first { $0.id == selectionID }

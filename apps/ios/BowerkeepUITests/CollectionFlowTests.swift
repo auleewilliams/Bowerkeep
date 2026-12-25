@@ -48,6 +48,9 @@ final class CollectionFlowTests: XCTestCase {
         XCTAssertTrue(row.label.contains("River Gate"))
         XCTAssertTrue(row.label.contains("Near Mint"))
         XCTAssertTrue(row.label.contains("Collection"))
+        let tabs = app.buttons["tab.collection"]
+        XCTAssertTrue(tabs.isSelected)
+        let bottom = tabs.frame.maxY
         tap(row)
         let copies = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'detail.copy.'"))
         XCTAssertTrue(copies.element(boundBy: 1).waitForExistence(timeout: 5))
@@ -58,12 +61,15 @@ final class CollectionFlowTests: XCTestCase {
         tap(second)
         XCTAssertTrue(second.isSelected)
         capture(app, "Exact printing")
-        let tabs = app.buttons["tab.collection"]
-        XCTAssertTrue(tabs.isSelected)
+        // Detail owns the full safe area. Neither action can overlap a tab
+        // or extend below the safe edge measured when the tab bar was visible.
+        XCTAssertTrue(tabs.waitForNonExistence(timeout: 5))
+        XCTAssertEqual(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'tab.'")).count, 0)
         for identifier in ["detail.move", "detail.delete"] {
             let action = app.buttons[identifier]
             XCTAssertTrue(action.isHittable)
-            XCTAssertLessThanOrEqual(action.frame.maxY, tabs.frame.minY)
+            XCTAssertGreaterThanOrEqual(action.frame.height, 44)
+            XCTAssertLessThanOrEqual(action.frame.maxY, bottom)
         }
         tap(app.buttons["detail.move"])
         let deck = app.buttons["move.Morning mist"]
@@ -82,6 +88,8 @@ final class CollectionFlowTests: XCTestCase {
         tap(deck)
         expect(moved, contains: "Morning mist")
         tap(app.buttons["detail.back"])
+        XCTAssertTrue(tabs.waitForExistence(timeout: 10))
+        XCTAssertTrue(tabs.isSelected)
         tap(app.buttons["collection.inDecks"])
         expect(row, contains: "Morning mist")
         XCTAssertTrue(row.label.contains("1 copy"))

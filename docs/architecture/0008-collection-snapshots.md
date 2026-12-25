@@ -16,6 +16,8 @@ Read grouped quantities and the list of live decks in a single repository snapsh
 
 Only the most recent refresh can replace the shared list. When a newer refresh overlaps a detail read, fetch the current printing and copies together again without replacing the list or repeating the write. When a save from an earlier screen finishes, refresh the open detail if it shows the affected printing. Order successful changes by when the user initiated them so a slow response cannot replace a later move’s Undo. Only the copy and revision associated with a move can dismiss its Undo when a detail closes or reports a conflict.
 
+Card detail and Settings use the full screen. Returning to the list restores the selected Collection tab and the current filters. After a failed detail read, the first successful read clears the reload prompt without clearing a separate save or conflict warning.
+
 A sheet keeps the copy and revision shown when it opened. If another screen refreshes the detail while the user confirms, wait for that read to finish. Show a conflict if the target changed, or ask for a reload if the read failed. A rejected destination leaves Undo available for the previous successful move.
 
 Edit, move, undo and delete check the individual copy’s ID and expected revision inside the write transaction. A move out of a deck clears its commander flag. Undo can restore the previous location and flag together if the copy still has the revision created by that move and the original destination still exists. A later change invalidates that undo.

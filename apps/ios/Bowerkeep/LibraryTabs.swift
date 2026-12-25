@@ -1,11 +1,22 @@
 import SwiftUI
 
+/// A pushed detail or full-screen task temporarily owns the bottom safe area.
+struct LibraryTabsHidden: PreferenceKey {
+    static let defaultValue = false
+
+    static func reduce(value: inout Bool, nextValue: () -> Bool) {
+        let hidden = nextValue()
+        value = value || hidden
+    }
+}
+
 /// Removing Scan from the view hierarchy stops the preview and cancels capture.
 /// The app owns the scan model, so changing tabs does not start another session.
 struct LibraryTabs<Scan: View, Collection: View>: View {
     @ViewBuilder let scan: () -> Scan
     @ViewBuilder let collection: () -> Collection
     @State private var tab: Section = .scan
+    @State private var hideTabs = false
 
     private enum Section: String, CaseIterable {
         case scan, collection, decks, value
@@ -38,17 +49,22 @@ struct LibraryTabs<Scan: View, Collection: View>: View {
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            HStack(alignment: .top, spacing: 0) {
-                ForEach(Section.allCases, id: \.self) { section in
-                    item(section)
+            .onPreferenceChange(LibraryTabsHidden.self) { [visibility = $hideTabs] hidden in
+                visibility.wrappedValue = hidden
+            }
+            if !hideTabs {
+                HStack(alignment: .top, spacing: 0) {
+                    ForEach(Section.allCases, id: \.self) { section in
+                        item(section)
+                    }
                 }
+                .padding(.horizontal, 6)
+                .padding(.vertical, 5)
+                .overlay(alignment: .top) {
+                    (scanning ? Paper.cream.opacity(0.12) : Paper.rule).frame(height: 1)
+                }
+                .background(scanning ? Paper.night : Paper.raised)
             }
-            .padding(.horizontal, 6)
-            .padding(.vertical, 5)
-            .overlay(alignment: .top) {
-                (scanning ? Paper.cream.opacity(0.12) : Paper.rule).frame(height: 1)
-            }
-            .background(scanning ? Paper.night : Paper.raised)
         }
         .preferredColorScheme(scanning ? .dark : .light)
     }

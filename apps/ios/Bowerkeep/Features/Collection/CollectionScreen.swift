@@ -64,6 +64,7 @@ struct CollectionScreen: View {
                 CollectionEntry(model: model, catalog: catalog, settings: settings)
             }
         }
+        .preference(key: LibraryTabsHidden.self, value: selected != nil || showingSettings)
         .task { await reload() }
         .tint(Paper.forest)
         .foregroundStyle(Paper.ink)
