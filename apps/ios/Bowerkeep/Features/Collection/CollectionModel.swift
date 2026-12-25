@@ -13,6 +13,8 @@ final class CollectionModel {
     private let valuation: (any ValuationService)?
     private var market: MarketSnapshot?
     private var groups: [InventoryGroup] = []
+    private var counts: [InventoryLocation: Int] = [:]
+    private var deckNames: [UUID: String] = [:]
     private var lastMove: LastMove?
     @ObservationIgnored private var refreshID = UUID()
     private(set) var decks: [Deck] = []
@@ -32,6 +34,44 @@ final class CollectionModel {
         market?.value(for: group.printing.id, finish: group.finish)
     }
 
+    func value(for copy: OwnedCardCopy) -> IndicativeValue? {
+        market?.value(for: copy.printingID, finish: copy.finish)
+    }
+
+    var destinations: [InventoryLocation] {
+        [.collection] + decks.map { .deck($0.id) }
+    }
+
+    func count(at location: InventoryLocation) -> Int { counts[location, default: 0] }
+
+    func name(of location: InventoryLocation) -> String {
+        guard let id = location.deckID else { return "Collection" }
+        return deckNames[id] ?? "Unavailable deck"
+    }
+
+    /// Keep unique user names intact even when a name resembles a generated suffix.
+    private static func labels(for decks: [Deck]) -> [UUID: String] {
+        let names = Dictionary(grouping: decks, by: { $0.name.lowercased() })
+        var reserved = Set(names.keys)
+        reserved.insert("collection")
+        var next: [String: Int] = [:]
+        var result: [UUID: String] = [:]
+        for deck in decks {
+            let key = deck.name.lowercased()
+            if key != "collection", names[key]?.count == 1 {
+                result[deck.id] = deck.name
+                continue
+            }
+            var label: String
+            repeat {
+                next[key, default: 0] += 1
+                label = "\(deck.name) (deck \(next[key, default: 1]))"
+            } while !reserved.insert(label.lowercased()).inserted
+            result[deck.id] = label
+        }
+        return result
+    }
+
     var rows: [InventoryGroup] {
         guard filters != CollectionFilters() else { return groups }
         return groups.filter { group in
@@ -42,6 +82,10 @@ final class CollectionModel {
 
     var visibleCount: Int { rows.reduce(0) { $0 + $1.quantity } }
     var canUndoMove: Bool { lastMove != nil }
+
+    func canUndoMove(for copy: OwnedCardCopy) -> Bool {
+        lastMove?.original.id == copy.id && lastMove?.revision == copy.sync.revision
+    }
 
     func reload() async throws {
         let token = UUID()
@@ -54,6 +98,8 @@ final class CollectionModel {
             guard refreshID == token else { return }
             groups = latest
             decks = locations
+            deckNames = Self.labels(for: locations)
+            counts = latest.reduce(into: [:]) { $0[$1.location, default: 0] += $1.quantity }
             market = snapshot
             copyCount = latest.reduce(0) { $0 + $1.quantity }
             printingCount = ids.count

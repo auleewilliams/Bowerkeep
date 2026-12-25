@@ -89,7 +89,7 @@ struct InventoryQuery: Equatable, Sendable {
     var location: InventoryLocation?
 }
 
-struct InventoryGroup: Identifiable, Equatable, Sendable {
+struct InventoryGroup: Identifiable, Hashable, Sendable {
     struct ID: Hashable, Sendable {
         let printingID: UUID
         let finish: CardFinish
