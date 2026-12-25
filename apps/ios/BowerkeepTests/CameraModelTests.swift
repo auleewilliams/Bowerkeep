@@ -357,3 +357,33 @@ struct CameraModelTests {
         #expect(source.shutters == 0)
     }
 }
+
+extension CameraModelTests {
+    @Test func oneCaptureCanOnlyDeliverOnceEvenIfTheSameCallbackArrivesAfterLockLoss() async throws {
+        let source = CameraDouble()
+        var delivered: [UUID] = []
+        let model = ScanCameraModel(permission: AccessResult(access: .authorized), camera: source) { id, _ in
+            delivered.append(id)
+        }
+        await model.start()
+        let callback = try #require(source.callbacks.first)
+        callback(.capturing)
+        callback(.recognized(reading))
+        let first = try #require(model.captureID)
+        callback(.recognized(reading))
+        #expect(model.captureID == first)
+        callback(.live(CameraText(title: [], footer: []), stable: false))
+        callback(.recognized(reading))
+        #expect(delivered == [first])
+        model.shutter()
+        callback(.capturing)
+        callback(.recognized(reading))
+        let second = try #require(model.captureID)
+        #expect(second != first)
+        #expect(delivered == [first, second])
+        model.shutter()
+        callback(.unreadable)
+        callback(.recognized(reading))
+        #expect(delivered == [first, second])
+    }
+}

@@ -541,3 +541,94 @@ extension ScanSessionTests {
         #expect(copies.count == 2)
     }
 }
+
+extension ScanSessionTests {
+    @Test func interruptingTheNextStillRetainsOnlyTheLastCompletedTitles() {
+        var gate = CaptureGate()
+        for _ in 0..<2 { #expect(!gate.observe("Quiet PooI", focusStable: true, exposureStable: true)) }
+        #expect(gate.observe("Quiet PooI", focusStable: true, exposureStable: true))
+        gate.finish(title: "Quiet Pool")
+        for _ in 0..<2 { #expect(!gate.observe("Blue River", focusStable: true, exposureStable: true)) }
+        #expect(gate.observe("Blue River", focusStable: true, exposureStable: true))
+        gate.suspend()
+        #expect(!gate.isCapturing)
+        for name in ["Quiet PooI", "Quiet Pool"] {
+            for _ in 0..<4 { #expect(!gate.observe(name, focusStable: true, exposureStable: true)) }
+        }
+        for _ in 0..<2 { #expect(!gate.observe("Blue River", focusStable: true, exposureStable: true)) }
+        #expect(gate.observe("Blue River", focusStable: true, exposureStable: true))
+        gate.suspend()
+        #expect(gate.manual())
+        gate.suspend()
+        for _ in 0..<4 { #expect(!gate.observe("Quiet Pool", focusStable: true, exposureStable: true)) }
+    }
+
+    @Test
+    func aQueuedSuccessCannotHideAnEarlierSaveFailure() async throws {
+        let queue = try DatabaseQueue()
+        let store = try AppDatabase(store: queue)
+        let resolver = HeldRecognition(catalog)
+        let service = AppServices(database: store, cards: CatalogStub(), rates: CatalogStub(), isExpensive: { true })
+        var confirmations = 0
+        let model = ScanSessionModel(repository: store, recognizer: resolver, valuation: service.valuation) {
+            confirmations += 1
+        }
+        await model.prepare()
+        let first = UUID()
+        let second = UUID()
+        let key = first.uuidString.replacingOccurrences(of: "-", with: "")
+        try await queue.write { db in
+            try db.execute(sql: """
+                CREATE TRIGGER blockFirst BEFORE INSERT ON recognitionEvents WHEN NEW.id = X'\(key)'
+                BEGIN SELECT RAISE(ABORT, 'simulated interruption'); END
+                """)
+        }
+        let task = Task { await model.accept(reading(catalog.river), captureID: first) }
+        await resolver.waitForStart()
+        await model.accept(reading(catalog.river), captureID: second)
+        await resolver.release()
+        await task.value
+        #expect(model.count == 0)
+        #expect(confirmations == 0)
+        #expect(model.needsChoice)
+        #expect(model.pendingCount == 1)
+        #expect(model.message != nil)
+        await model.discardChoice()
+        #expect(model.canScan)
+        #expect(model.pendingCount == 0)
+        #expect(model.message == nil)
+        #expect(model.recent.map(\.id) == [second])
+        #expect(confirmations == 1)
+        let copies = try await store.copies(of: nil, includeDeleted: true)
+        #expect(Set(copies.map(\.id)) == Set(model.recent.map(\.id)))
+    }
+
+    @Test func undoRemainsAvailableDuringTheNextLookup() async throws {
+        let store = try AppDatabase()
+        let resolver = HeldRecognition(catalog)
+        let service = AppServices(database: store, cards: CatalogStub(), rates: CatalogStub(), isExpensive: { true })
+        let model = ScanSessionModel(repository: store, recognizer: resolver, valuation: service.valuation)
+        await model.prepare()
+        await model.selectManually(catalog.river)
+        let first = try #require(model.recent.first)
+        let second = UUID()
+        let next = Task { await model.accept(reading(catalog.river), captureID: second) }
+        await resolver.waitForStart()
+        #expect(model.busy)
+        #expect(model.canUndo)
+        #expect(model.recent.first?.id == first.id)
+        await model.undo()
+        #expect(model.count == 0)
+        #expect(!model.canUndo)
+        await model.end()
+        #expect(!model.showingSummary)
+        await resolver.release()
+        await next.value
+        #expect(model.recent.map(\.id) == [second])
+        #expect(model.canUndo)
+        let remaining = try await store.copies(of: nil, includeDeleted: false)
+        #expect(remaining.map(\.id) == [second])
+        await model.undo()
+        #expect(model.count == 0)
+    }
+}
