@@ -84,7 +84,13 @@ struct ExchangeRate: Equatable, Sendable {
 }
 
 protocol ExchangeRateProvider: Sendable {
-    func usdToAUD() async throws -> ExchangeRate
+    func usdToAUD(allowExpensive: Bool) async throws -> ExchangeRate
+}
+
+extension ExchangeRateProvider {
+    func usdToAUD() async throws -> ExchangeRate {
+        try await usdToAUD(allowExpensive: true)
+    }
 }
 
 struct BackupInspection: Identifiable, Equatable, Sendable {

@@ -260,6 +260,116 @@ struct ValuationTests {
         #expect(value.audMinorUnits == nil)
     }
 
+    @Test func automaticRefreshOnlyRequestsStaleIDsAndReusesAFreshRate() async throws {
+        let store = try AppDatabase()
+        let stale = UUID()
+        let fresh = UUID()
+        try await own(store, stale, quantity: 8)
+        let early = engine(store, cards: CatalogStub([CatalogStub.list([card(stale)])]),
+                           rates: CatalogStub([CatalogStub.reply(rateJSON)]))
+        _ = try await early.refresh(.manual)
+
+        try await own(store, fresh)
+        let add = engine(store, cards: CatalogStub([CatalogStub.list([card(fresh)])]),
+                         rates: CatalogStub(), after: 43_200)
+        _ = try await add.refresh(.manual)
+        let rates = CatalogStub([CatalogStub.reply(rateJSON)])
+        _ = try await provider(store, rates, after: 86_400).usdToAUD()
+        let cards = CatalogStub([CatalogStub.list([card(stale)])])
+        let result = try await engine(store, cards: cards, rates: rates, after: 86_401).refresh(.automatic)
+        let requests = await cards.requests
+        #expect(try requestedIDs(requests) == [stale])
+        let count = await rates.requests.count
+        #expect(count == 1)
+        #expect(result.value(for: fresh, finish: .foil).price?.retrievedAt == noon.addingTimeInterval(43_200))
+        #expect(result.value(for: stale, finish: .foil).price?.retrievedAt == noon.addingTimeInterval(86_401))
+    }
+
+    @Test func aMissingRateDoesNotDiscardUSDOrBecomeAnAUDZero() async throws {
+        let store = try AppDatabase()
+        let id = UUID()
+        try await own(store, id)
+        let cards = CatalogStub([CatalogStub.list([card(id)])])
+        let rates = CatalogStub([CatalogStub.reply("{}"), CatalogStub.reply(rateJSON)])
+        let service = engine(store, cards: cards, rates: rates)
+        let first = try await service.refresh(.manual)
+        let value = first.value(for: id, finish: .foil)
+        #expect(value.rateProblem == .malformed)
+        #expect(value.rateState == .missing)
+        #expect(value.priceState == .current)
+        #expect(value.price?.usdMinorUnits == 130)
+        #expect(value.audMinorUnits == nil)
+        let next = try await service.refresh(.manual)
+        #expect(next.value(for: id, finish: .foil).audMinorUnits == 195)
+        let requests = await cards.requests.count
+        #expect(requests == 1)
+    }
+
+    @Test func scopedRefreshSupportsFinishChoicesWithoutOwningAnyCopies() async throws {
+        let store = try AppDatabase()
+        let id = UUID()
+        let cards = CatalogStub([CatalogStub.reply(card(id))])
+        let rates = CatalogStub([CatalogStub.reply(rateJSON)])
+        let date = noon
+        let catalog = ScryfallCatalog(client: ScryfallClient(transport: cards, clock: cards), cache: store, now: { date })
+        _ = try await catalog.fuzzy(name: "Dawn & Dusk")
+        let service: any ValuationService = engine(store, cards: cards, rates: rates)
+        let choices = try await service.refresh(.automatic, for: [id])
+        #expect(choices.value(for: id, finish: .foil).audMinorUnits == 195)
+        #expect(choices.value(for: id, finish: .etched).audMinorUnits == 302)
+        let none = try await service.cached(for: [])
+        #expect(none.prices.isEmpty)
+        let copies = try await store.copies(of: nil, includeDeleted: true)
+        #expect(copies.isEmpty)
+        let count = await cards.requests.count
+        #expect(count == 1)
+    }
+
+    @Test func overlappingLaunchAndManualRefreshShareTheCommittedPrices() async throws {
+        let store = try AppDatabase()
+        let id = UUID()
+        try await own(store, id)
+        let cards = CatalogStub([CatalogStub.list([card(id)])])
+        let rates = CatalogStub([CatalogStub.reply(rateJSON)])
+        let service = engine(store, cards: cards, rates: rates)
+        async let launch = service.refresh(.automatic)
+        async let manual = service.refresh(.manual)
+        let results = try await [launch, manual]
+        for result in results {
+            let value = result.value(for: id, finish: .foil)
+            #expect(value.audMinorUnits == 195)
+            #expect(value.priceProblem == nil)
+            #expect(value.rateProblem == nil)
+        }
+        let prices = await cards.requests.count
+        let fx = await rates.requests.count
+        #expect(prices == 1)
+        #expect(fx == 1)
+    }
+
+    @Test func appLaunchRefreshUsesOneLocalCollectionAndTheInjectedNetworkPolicy() async throws {
+        let file = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let id = UUID()
+        try await own(AppDatabase(url: file), id)
+        let cards = CatalogStub([CatalogStub.list([card(id)])])
+        let rates = CatalogStub([CatalogStub.reply(rateJSON)])
+        let date = noon
+        let app = try AppServices(
+            database: AppDatabase(url: file), cards: cards, rates: rates, isExpensive: { false }, now: { date }
+        )
+        await app.refreshOnLaunch()
+        let saved = try await app.valuation.cached()
+        #expect(saved.value(for: id, finish: .foil).audMinorUnits == 195)
+        let printings = try await app.catalog.batch(ids: [id])
+        #expect(printings.printings.map(\.id) == [id])
+        let attempts = await cards.requests.count
+        #expect(attempts == 1)
+        let reopened = try AppDatabase(url: file)
+        let restored = try await reopened.marketSnapshot(for: [id], at: date)
+        #expect(restored.value(for: id, finish: .foil).audMinorUnits == 195)
+    }
+
     private func requestedIDs(_ requests: [URLRequest]) throws -> [UUID] {
         struct Batch: Decodable {
             struct Identifier: Decodable { let id: UUID }
