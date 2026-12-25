@@ -73,12 +73,14 @@ struct ScryfallCard: Decodable, Sendable {
         try validate()
         let faces = cardFaces ?? []
         let type = typeLine ?? faces.compactMap(\.typeLine).joined(separator: " // ")
-        return CardPrinting(
+        let printing = CardPrinting(
             id: id, oracleID: oracleId, name: name, setCode: set.uppercased(), setName: setName,
             collectorNumber: collectorNumber, language: lang, typeLine: type,
             finishes: Set(finishes.compactMap(CardFinish.init(rawValue:))),
             imageURL: imageUris?.preferred ?? faces.first?.imageUris?.preferred,
             releaseYear: releasedAt?.year, frame: frame, faceNames: faces.map(\.name)
         )
+        guard printing.isSelectable else { throw CatalogError.malformed }
+        return printing
     }
 }

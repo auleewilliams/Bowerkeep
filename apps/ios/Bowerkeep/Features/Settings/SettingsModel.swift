@@ -6,7 +6,7 @@ final class SettingsModel {
     private let preferences: any SettingsRepository
     @ObservationIgnored private var conditionRequest = UUID()
     private(set) var defaultCondition: CardCondition = .nearMint
-    let confidenceGate = 0.85
+    let confidenceGate = PrintingResolver.confidenceGate
 
     init(preferences: any SettingsRepository) {
         self.preferences = preferences

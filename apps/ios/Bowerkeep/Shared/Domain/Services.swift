@@ -45,6 +45,10 @@ protocol ArtworkProviding: Sendable {
     func artwork(for printing: CardPrinting) async -> Data?
 }
 
+protocol PrintingCatalog: CardCatalog {
+    func allPrintings(of printing: CardPrinting) async throws -> CatalogResult
+}
+
 protocol CardRecognizer<Input, Resolution>: Sendable {
     associatedtype Input: Sendable
     associatedtype Resolution: Sendable

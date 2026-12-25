@@ -46,6 +46,67 @@ actor ScryfallClient {
         return try await send(request)
     }
 
+    /// Search by the selected card's identity. Build pages on our fixed API
+    /// origin and send each through exactly the same rate limiter as named requests.
+    func editions(of seed: CardPrinting) async throws -> [ScryfallCard] {
+        struct Page: Decodable {
+            let object: String
+            let hasMore: Bool
+            let totalCards: Int
+            let data: [ScryfallCard]
+        }
+
+        guard seed.isSelectable else { throw CatalogError.invalidQuery }
+        let identity: String
+        if let id = seed.oracleID {
+            identity = "oracleid:" + id.uuidString.lowercased()
+        } else {
+            let name = seed.name.replacingOccurrences(of: "\\", with: "\\\\")
+                .replacingOccurrences(of: "\"", with: "\\\"")
+            identity = "!\"\(name)\""
+        }
+        var output: [ScryfallCard] = []
+        var ids: Set<UUID> = []
+        var total: Int?
+        var number = 1
+        while true {
+            let request = try Self.request(path: "/cards/search", query: [
+                URLQueryItem(name: "q", value: identity + " game:paper lang:en"),
+                URLQueryItem(name: "unique", value: "prints"),
+                URLQueryItem(name: "include_variations", value: "true"),
+                URLQueryItem(name: "order", value: "released"),
+                URLQueryItem(name: "page", value: String(number))
+            ])
+            guard let data = try await send(request) else {
+                throw number == 1 ? CatalogError.notFound : CatalogError.malformed
+            }
+            let page = try Self.decode(Page.self, from: data)
+            guard page.object == "list", !page.data.isEmpty,
+                  total == nil || total == page.totalCards else { throw CatalogError.malformed }
+            total = page.totalCards
+            for card in page.data {
+                try card.validate()
+                guard ids.insert(card.id).inserted else { throw CatalogError.malformed }
+                if let oracle = seed.oracleID {
+                    guard card.oracleId == oracle else { throw CatalogError.malformed }
+                } else {
+                    guard card.name.lowercased() == seed.name.lowercased() else { throw CatalogError.malformed }
+                }
+                if card.id == seed.id {
+                    guard try card.printing().hasSameIdentity(as: seed) else { throw CatalogError.malformed }
+                }
+                output.append(card)
+            }
+            guard output.count <= page.totalCards, page.hasMore == (output.count < page.totalCards) else {
+                throw CatalogError.malformed
+            }
+            if !page.hasMore { break }
+            number += 1
+        }
+        guard ids.contains(seed.id) else { throw CatalogError.malformed }
+        return output
+    }
+
     func collection(ids: [UUID], allowExpensive: Bool = true) async throws -> [ScryfallCard] {
         struct Page: Decodable {
             struct Identifier: Decodable { let id: UUID }
