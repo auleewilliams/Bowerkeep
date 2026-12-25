@@ -10,9 +10,13 @@ struct ManualSearchSheet: View {
     @State private var method = Method.name
     @State private var model: ManualSearchModel
     @State private var task: Task<Void, Never>?
+    private let close: (() -> Void)?
+    private let choose: ((CardPrinting) -> Void)?
 
-    init(catalog: any CardCatalog) {
+    init(catalog: any PrintingCatalog, close: (() -> Void)? = nil, choose: ((CardPrinting) -> Void)? = nil) {
         _model = State(initialValue: ManualSearchModel(catalog: catalog))
+        self.close = close
+        self.choose = choose
     }
 
     var body: some View {
@@ -70,7 +74,9 @@ struct ManualSearchSheet: View {
                     .accessibilityAddTraits(.isHeader)
             }
             Spacer(minLength: 8)
-            Button { dismiss() } label: {
+            Button {
+                if let close { close() } else { dismiss() }
+            } label: {
                 Image(systemName: "xmark")
                     .font(.body.weight(.semibold))
                     .frame(width: 44, height: 44)
@@ -143,23 +149,56 @@ struct ManualSearchSheet: View {
                         .font(.footnote)
                         .foregroundStyle(Paper.ochre)
                 }
+                let variants = Dictionary(grouping: model.matches, by: \.printingLabel)
                 ForEach(model.matches) { card in
-                    VStack(alignment: .leading, spacing: 5) {
-                        Text(card.name)
-                            .font(.system(.body, design: .serif, weight: .semibold))
-                        Text(card.setName).font(.subheadline).foregroundStyle(Paper.muted)
-                        Text(verbatim: "\(card.setCode.uppercased()) · \(card.collectorNumber) · \(card.language.uppercased())")
-                            .font(.caption.monospaced().weight(.medium))
-                            .foregroundStyle(Paper.forest)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(14)
-                    .background(Paper.raised, in: RoundedRectangle(cornerRadius: 12))
-                    .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(Paper.rule) }
-                    .accessibilityElement(children: .contain)
+                    resultRow(card, variants: variants[card.printingLabel] ?? [])
                 }
             }
         }
+    }
+
+    private func resultRow(_ card: CardPrinting, variants: [CardPrinting]) -> some View {
+        let detail = card.variantDescription(in: variants)
+        let identifier = card.choiceIdentifier(disambiguate: detail != nil)
+        let label = "\(card.name), \(card.setName), \(card.printingLabel)" + (detail.map { ", \($0)" } ?? "")
+        return VStack(alignment: .leading, spacing: 5) {
+            Text(card.name)
+                .font(.system(.body, design: .serif, weight: .semibold))
+            Text(card.setName).font(.subheadline).foregroundStyle(Paper.muted)
+            Text(verbatim: card.printingLabel)
+                .font(.caption.monospaced().weight(.medium))
+                .foregroundStyle(Paper.forest)
+            if let detail {
+                Text(detail).font(.footnote).foregroundStyle(Paper.muted)
+            }
+            if let choose {
+                Button("Choose this printing") {
+                    guard !model.searching, model.matches.contains(card) else { return }
+                    choose(card)
+                }
+                .font(.subheadline.weight(.semibold))
+                .frame(minHeight: 44)
+                .disabled(model.searching || !card.isSelectable)
+                .accessibilityLabel("Choose \(label)")
+                .accessibilityIdentifier("search.choose.\(identifier)")
+            }
+            if model.canExpand(card) {
+                Button("View all printings") {
+                    task?.cancel()
+                    task = Task { await model.viewAllPrintings(of: card) }
+                }
+                .font(.subheadline.weight(.medium))
+                .frame(minHeight: 44)
+                .disabled(model.searching)
+                .accessibilityLabel("View all printings of \(label)")
+                .accessibilityIdentifier("search.viewAll.\(identifier)")
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(14)
+        .background(Paper.raised, in: RoundedRectangle(cornerRadius: 12))
+        .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(Paper.rule).allowsHitTesting(false) }
+        .accessibilityElement(children: .contain)
     }
 
     private func explanation(for message: ManualSearchModel.Message) -> String {
@@ -168,6 +207,8 @@ struct ManualSearchSheet: View {
             "Use letters and digits for the set code. Enter the collector number before the slash, including any suffix."
         case .noResults:
             "No matching printing found. Check the name or try the set and collector number."
+        case .incomplete:
+            "Couldn’t load every printing. You can still choose a listed printing or try again."
         case .unavailable:
             "The catalogue is unavailable. Check your connection and try again."
         }
