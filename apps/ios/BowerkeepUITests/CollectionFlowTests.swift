@@ -37,8 +37,17 @@ final class CollectionFlowTests: XCTestCase {
     private static func close(_ app: XCUIApplication) {
         if app.state == .runningForeground {
             XCUIDevice.shared.press(.home)
-            let suspended = app.wait(for: .runningBackgroundSuspended, timeout: 10)
-            XCTAssertTrue(suspended || app.state == .runningBackground)
+            // The app may enter either background state while XCTest is
+            // communicating with the simulator. Check one current snapshot
+            // instead of comparing results from opposite sides of a transition.
+            if !app.wait(for: .runningBackground, timeout: 1) {
+                _ = app.wait(for: .runningBackgroundSuspended, timeout: 10)
+            }
+            let background = app.state
+            XCTAssertTrue(
+                background == .runningBackground || background == .runningBackgroundSuspended,
+                "Unexpected state after Home: \(background.rawValue)"
+            )
         }
         if app.state != .notRunning { app.terminate() }
         XCTAssertTrue(app.wait(for: .notRunning, timeout: 15))

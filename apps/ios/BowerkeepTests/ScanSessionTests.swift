@@ -1539,3 +1539,57 @@ extension ScanSessionTests {
         #expect(session.condition == .damaged)
     }
 }
+
+extension ScanSessionTests {
+    @Test func changingPreferencesDuringFinishSelectionCannotReclassifyThePendingCard() async throws {
+        let store = try AppDatabase()
+        let service = AppServices(database: store, cards: CatalogStub(), rates: CatalogStub(), isExpensive: { true })
+        let session = ScanSessionModel(
+            repository: store, recognizer: PrintingResolver(catalog: catalog), valuation: service.valuation,
+            preferences: service.preferences
+        )
+        try await store.setDefaultCondition(.played)
+        await session.prepare()
+        await session.accept(reading(catalog.glade), captureID: UUID())
+        try #require(session.finishPrinting == catalog.glade)
+        try await store.setDefaultCondition(.damaged)
+        await session.prepare()
+        #expect(session.condition == .played)
+        await session.chooseFinish(.foil)
+        #expect(session.recent.first?.copy.condition == .played)
+        await session.end()
+        session.scanAgain()
+        #expect(session.condition == .damaged)
+    }
+
+    @Test func anUnreadableNewDefaultDoesNotStrandTheCurrentSessionOrCarryAnOldDefaultForward() async throws {
+        let queue = try DatabaseQueue()
+        let store = try AppDatabase(store: queue)
+        let service = AppServices(database: store, cards: CatalogStub(), rates: CatalogStub(), isExpensive: { true })
+        let session = ScanSessionModel(
+            repository: store, recognizer: PrintingResolver(catalog: catalog), valuation: service.valuation,
+            preferences: service.preferences
+        )
+        try await store.setDefaultCondition(.played)
+        await session.prepare()
+        await session.accept(reading(catalog.river), captureID: UUID())
+        try await queue.write { db in
+            try db.execute(sql: "UPDATE settings SET value = 'invalid' WHERE key = 'defaultCondition'")
+        }
+        await session.prepare()
+        #expect(session.canUndo)
+        #expect(session.condition == .played)
+        await session.end()
+        #expect(session.showingSummary)
+        session.scanAgain()
+        #expect(!session.canScan)
+        #expect(session.message != nil)
+        try await store.setDefaultCondition(.damaged)
+        await session.prepare()
+        #expect(session.condition == .damaged)
+        #expect(session.message == nil)
+        #expect(session.canScan)
+        let existing = try await store.copies(of: nil, includeDeleted: false)
+        #expect(existing.map(\.condition) == [.played])
+    }
+}
