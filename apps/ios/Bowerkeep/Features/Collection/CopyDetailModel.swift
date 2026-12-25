@@ -17,8 +17,9 @@ final class CopyDetailModel {
     }
 
     let collection: CollectionModel
-    let printing: CardPrinting
-    private var selectionGroup: InventoryGroup.ID
+    private(set) var printing: CardPrinting
+    private var previewGroup: InventoryGroup.ID
+    private var actionGroup: InventoryGroup.ID
     private var selectionID: UUID?
     private(set) var copies: [OwnedCardCopy] = []
     private(set) var selected: OwnedCardCopy?
@@ -28,12 +29,20 @@ final class CopyDetailModel {
     init(collection: CollectionModel, group: InventoryGroup) {
         self.collection = collection
         printing = group.printing
-        selectionGroup = group.id
+        previewGroup = group.id
+        actionGroup = group.id
+    }
+
+    /// Another copy may still be shown for reference after deletion. Editing
+    /// across groups requires an explicit tap on a remaining physical copy.
+    var actionTarget: OwnedCardCopy? {
+        guard let selected, selected.id == selectionID else { return nil }
+        return selected
     }
 
     var canUndoMove: Bool {
-        guard let selected else { return false }
-        return collection.canUndoMove(for: selected)
+        guard let actionTarget else { return false }
+        return collection.canUndoMove(for: actionTarget)
     }
 
     func load() async {
@@ -49,10 +58,8 @@ final class CopyDetailModel {
         collection.dismissUndo()
         selected = copy
         selectionID = id
-        selectionGroup = InventoryGroup.ID(
-            printingID: copy.printingID, finish: copy.finish, condition: copy.condition,
-            location: copy.location, isCommander: copy.isCommander
-        )
+        previewGroup = copy.groupID
+        actionGroup = copy.groupID
         notice = nil
     }
 
@@ -78,7 +85,7 @@ final class CopyDetailModel {
     }
 
     private func change(_ operation: @MainActor (OwnedCardCopy) async throws -> Void) async {
-        guard !busy, let selected else { return }
+        guard !busy, let selected = actionTarget else { return }
         busy = true
         notice = nil
         defer { busy = false }
@@ -96,24 +103,32 @@ final class CopyDetailModel {
 
     private func refresh() async {
         do {
-            let current = try await collection.copies(of: printing.id)
-            let choice = current.first { $0.id == selectionID } ?? current.first {
-                $0.location == selectionGroup.location && $0.condition == selectionGroup.condition
-                    && $0.finish == selectionGroup.finish && $0.isCommander == selectionGroup.isCommander
-            }
-            // A filtered group may disappear between the list read and a tap.
-            // Never arm actions for a different finish, condition or location.
-            if choice == nil, selectionID == nil {
-                notice = .changed
-            }
+            let snapshot = try await collection.detail(of: printing.id)
+            if let latest = snapshot.printing { printing = latest }
+            let current = snapshot.copies
+            let matched = current.first { $0.id == selectionID }
+            if let matched { actionGroup = matched.groupID }
+            let target = matched ?? current.first { $0.groupID == actionGroup }
+            // Returning to the original group for display cannot silently arm a
+            // different copy if the last copy in its updated group disappeared.
+            selected = target ?? current.first { $0.groupID == previewGroup }
+            if selected == nil, selectionID == nil { notice = .changed }
             copies = current
-            selected = choice
-            selectionID = choice?.id
+            selectionID = target?.id
         } catch {
             // A write may already have committed. A retry reads the selection without replaying the action.
             copies = []
             selected = nil
             notice = .reload
         }
+    }
+}
+
+private extension OwnedCardCopy {
+    var groupID: InventoryGroup.ID {
+        InventoryGroup.ID(
+            printingID: printingID, finish: finish, condition: condition,
+            location: location, isCommander: isCommander
+        )
     }
 }

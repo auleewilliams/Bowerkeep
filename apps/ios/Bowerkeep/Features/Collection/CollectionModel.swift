@@ -95,10 +95,16 @@ final class CollectionModel {
     }
 
     func copies(of printingID: UUID) async throws -> [OwnedCardCopy] {
+        try await detail(of: printingID).copies
+    }
+
+    func detail(of printingID: UUID) async throws -> (printing: CardPrinting?, copies: [OwnedCardCopy]) {
         try await refresh(including: printingID)
     }
 
-    private func refresh(including printingID: UUID?) async throws -> [OwnedCardCopy] {
+    private func refresh(
+        including printingID: UUID?
+    ) async throws -> (printing: CardPrinting?, copies: [OwnedCardCopy]) {
         let token = UUID()
         refreshID = token
         do {
@@ -116,7 +122,8 @@ final class CollectionModel {
             needsRefresh = false
             await reloadValues()
             guard refreshID == token else { throw CancellationError() }
-            return snapshot.copies
+            let printing = printingID.flatMap { id in latest.first { $0.printing.id == id }?.printing }
+            return (printing, snapshot.copies)
         } catch {
             if refreshID == token { needsRefresh = true }
             throw error

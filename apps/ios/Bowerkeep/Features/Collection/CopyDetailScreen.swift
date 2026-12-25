@@ -21,6 +21,11 @@ struct CopyDetailScreen: View {
                 header
                 if let copy = model.selected {
                     facts(copy)
+                    if model.actionTarget == nil {
+                        Text("Showing another copy. Select a physical copy below to edit, move or delete it.")
+                            .font(.callout)
+                            .accessibilityIdentifier("detail.selectCopy")
+                    }
                 } else if !model.copies.isEmpty {
                     Text("Select a physical copy to edit, move or delete it.")
                         .font(.callout)
@@ -50,7 +55,7 @@ struct CopyDetailScreen: View {
                             .padding(.horizontal, 18)
                     }
                 }
-                if let copy = model.selected { actions(copy) }
+                if let copy = model.actionTarget { actions(copy) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(Paper.background)
@@ -63,7 +68,7 @@ struct CopyDetailScreen: View {
             MoveCopySheet(card: model.printing, copy: copy, collection: model.collection) { destination in
                 moving = nil
                 Task {
-                    guard model.selected == copy else { return }
+                    guard model.actionTarget == copy else { return }
                     await model.move(to: destination)
                 }
             }
@@ -72,7 +77,7 @@ struct CopyDetailScreen: View {
             EditCopySheet(card: model.printing, copy: copy) { finish, condition in
                 editing = nil
                 Task {
-                    guard model.selected == copy else { return }
+                    guard model.actionTarget == copy else { return }
                     await model.edit(finish: finish, condition: condition)
                 }
             }
@@ -80,7 +85,7 @@ struct CopyDetailScreen: View {
         .alert("Delete this copy?", isPresented: deleteConfirmation, presenting: deleting) { copy in
             Button("Delete copy", role: .destructive) {
                 Task {
-                    guard model.selected == copy else { return }
+                    guard model.actionTarget == copy else { return }
                     await model.delete()
                     if model.copies.isEmpty && model.notice == nil { dismiss() }
                 }
@@ -102,9 +107,9 @@ struct CopyDetailScreen: View {
             }
             .accessibilityIdentifier("detail.back")
             Spacer()
-            Button("Edit") { editing = model.selected }
+            Button("Edit") { editing = model.actionTarget }
                 .frame(minWidth: 44, minHeight: 44)
-                .disabled(model.busy || model.selected == nil)
+                .disabled(model.busy || model.actionTarget == nil)
                 .accessibilityIdentifier("detail.edit")
         }
         .font(.subheadline.weight(.semibold))
@@ -202,7 +207,7 @@ struct CopyDetailScreen: View {
     }
 
     private func copyRow(_ copy: OwnedCardCopy) -> some View {
-        let chosen = model.selected?.id == copy.id
+        let chosen = model.actionTarget?.id == copy.id
         let location = model.collection.name(of: copy.location)
         return Button {
             model.select(copy.id)
