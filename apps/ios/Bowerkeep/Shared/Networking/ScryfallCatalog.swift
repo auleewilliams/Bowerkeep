@@ -46,7 +46,8 @@ struct ScryfallCatalog: PrintingCatalog {
         } catch let error as CatalogError {
             // A named result can still be reviewed offline. Never mark a partial
             // set of individually cached printings as a complete search.
-            var available = previous
+            let known = try await cache.cachedPrintings(for: .knownEditions(printing))
+            var available = known.map(\.printing)
             if !available.contains(where: { $0.id == printing.id }) { available.append(printing) }
             return CatalogResult(printings: available, isStale: true, warning: error)
         }
@@ -76,15 +77,17 @@ struct ScryfallCatalog: PrintingCatalog {
             try await cache.cachePrintings(
                 [printing], alias: alias, at: retrieved, prices: card.priceRecords(at: retrieved)
             )
-            if let alias {
-                // Apply the same canonical-title precedence and ordering as an offline lookup.
-                let named = try await cache.cachedPrintings(for: .fuzzy(alias))
-                return CatalogResult(
-                    printings: named.map(\.printing),
-                    isStale: named.contains { !$0.isFresh(at: retrieved) }
-                )
+            // Other lookups can populate the cache during HTTP. Re-read the whole
+            // match set so a second exact identity cannot be silently discarded.
+            let query: CatalogQuery = alias.map { .fuzzy($0) }
+                ?? .exact(setCode: printing.setCode, collectorNumber: printing.collectorNumber)
+            let current = try await cache.cachedPrintings(for: query)
+            if alias == nil, !current.contains(where: { $0.printing == printing }) {
+                throw CatalogError.malformed
             }
-            return CatalogResult(printings: [printing], isStale: false)
+            return CatalogResult(
+                printings: current.map(\.printing), isStale: current.contains { !$0.isFresh(at: retrieved) }
+            )
         } catch let error as CatalogError {
             guard !previous.isEmpty || error == .notFound else { throw error }
             return CatalogResult(printings: previous, isStale: !previous.isEmpty, warning: error)

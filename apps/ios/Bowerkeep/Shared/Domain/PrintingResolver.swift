@@ -23,13 +23,15 @@ struct PrintingResolver: PrintingRecognizing {
 
         var sources = [exact]
         if let title = input.title.value, !title.isEmpty,
-           !exact.printings.contains(where: { $0.isSelectable && $0.agrees(with: title, on: input.face) }) {
+           !exact.printings.contains(where: { $0.agrees(with: title, on: input.face) }) {
             let named = try await lookup { try await catalog.fuzzy(name: title) }
             sources.append(named)
-            // A cold named lookup can return just the latest printing. Fetch its
-            // other editions when an older footer gives us clues to rank them.
-            if exact.printings.isEmpty, named.printings.count == 1,
-               let seed = named.printings.first, seed.isSelectable, named.warning == nil,
+            // Individually cached printings can also be a partial set. Only
+            // expand a named result if it points to one card identity.
+            if exact.printings.isEmpty, named.warning == nil,
+               let seed = named.printings.first, seed.isSelectable,
+               named.printings.count == 1 || (seed.oracleID != nil &&
+                   named.printings.allSatisfy({ $0.oracleID == seed.oracleID })),
                input.collectorNumber.value != nil || input.copyrightYear.value != nil {
                 sources.append(try await lookup { try await catalog.allPrintings(of: seed) })
             }
@@ -59,14 +61,16 @@ struct PrintingResolver: PrintingRecognizing {
     ) -> PrintingDecision {
         var candidates: [UUID: CardPrinting] = [:]
         var disputed: Set<UUID> = []
-        for printing in sources.flatMap(\.printings) where printing.isSelectable {
-            if let earlier = candidates[printing.id], !earlier.hasSameIdentity(as: printing) {
+        // Compare snapshots before filtering. An unsupported or conflicting
+        // second record must not make the first record safe to select.
+        for printing in sources.flatMap(\.printings) {
+            if let earlier = candidates[printing.id], earlier != printing {
                 disputed.insert(printing.id)
             }
             candidates[printing.id] = printing
         }
         let ranked = candidates.values
-            .filter { !disputed.contains($0.id) }
+            .filter { !disputed.contains($0.id) && $0.isSelectable }
             .map { PrintingCandidate($0, evidence: evidence) }
             .sorted { $0.precedes($1) }
         let warnings = sources.compactMap(\.warning)
@@ -92,7 +96,7 @@ private extension CardEvidence {
             return exact.warning == .notFound ? .noExactMatch : .catalogue
         }
         guard let printing = exact.printings.first else { return .noExactMatch }
-        guard printing.isSelectable, let observedTitle = title.value,
+        guard let observedTitle = title.value,
               printing.agrees(with: observedTitle, on: face),
               printing.setCode.lowercased() == setCode.value?.lowercased(),
               printing.collectorNumber.lowercased() == collectorNumber.value?.lowercased(),

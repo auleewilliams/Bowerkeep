@@ -3,6 +3,7 @@ import Foundation
 enum CardTextParser {
     static func parse(_ lines: [OCRLine], face: OCRLine.Face = .front) -> CardEvidence {
         var card = CardEvidence(face: face)
+        var fragments: [OCRLine] = []
         for line in lines where line.face == face {
             guard line.confidence.isFinite, (0...1).contains(line.confidence) else { continue }
             switch line.region {
@@ -14,9 +15,18 @@ enum CardTextParser {
             case .footer:
                 let text = normalizeWidth(line.text)
                 let collectors = readNumbers(text, from: line, into: &card)
+                // Vision may put a final digit or suffix in a separate observation.
+                // Never guess its position by joining separate lines.
+                if collectors.isEmpty,
+                   text.wholeMatch(of: #/\s*(?:[0-9OoIl]{1,5}[a-zA-Z★†]?|[a-zA-Z★†])\s*/#) != nil {
+                    fragments.append(line)
+                }
                 readEdition(text, excluding: collectors, from: line, into: &card)
                 readCopyright(text, from: line, into: &card)
             }
+        }
+        if card.collectorNumber.state == .observed, !fragments.isEmpty {
+            card.collectorNumber.flagUncertainty(from: fragments)
         }
         return card
     }

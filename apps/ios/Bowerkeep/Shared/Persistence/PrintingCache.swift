@@ -37,6 +37,20 @@ extension AppDatabase: CatalogCache {
                     WHERE s.queryKey = ? AND p.language = 'en'
                     ORDER BY p.setCode, p.collectorNumber, p.id
                     """, arguments: [Self.editionKey(seed)])
+            case let .knownEditions(seed):
+                if let oracle = seed.oracleID {
+                    rows = try Row.fetchAll(db, sql: """
+                        SELECT *, cachedAt AS retrieved FROM printings
+                        WHERE oracleID = ? AND language = 'en'
+                        ORDER BY setCode, collectorNumber, id
+                        """, arguments: [oracle])
+                } else {
+                    rows = try Row.fetchAll(db, sql: """
+                        SELECT *, cachedAt AS retrieved FROM printings
+                        WHERE name = ? COLLATE swiftCaseInsensitiveCompare AND language = 'en'
+                        ORDER BY setCode, collectorNumber, id
+                        """, arguments: [seed.name])
+                }
             case let .ids(ids):
                 var matches: [Row] = []
                 for index in stride(from: 0, to: ids.count, by: 500) {

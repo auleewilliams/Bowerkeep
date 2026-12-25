@@ -4,6 +4,7 @@ enum CatalogQuery: Sendable {
     case exact(setCode: String, collectorNumber: String)
     case fuzzy(String)
     case editions(CardPrinting)
+    case knownEditions(CardPrinting)
     case ids([UUID])
 }
 

@@ -78,13 +78,19 @@ struct PrintingCandidate: Identifiable, Equatable, Sendable {
 
 extension CardPrinting {
     var isSelectable: Bool {
-        language == "en" && !finishes.isEmpty &&
-            [name, setCode, collectorNumber].allSatisfy { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        guard language == "en", !finishes.isEmpty,
+              [name, setCode, collectorNumber].allSatisfy({
+                  !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+              }) else { return false }
+        guard !faceNames.isEmpty else { return true }
+        let faces = faceNames.map { CardTextParser.normalizedTitle($0).lowercased() }
+        let canonical = CardTextParser.normalizedTitle(name).lowercased()
+        return faces.count == 2 && !faces.contains("") && canonical.components(separatedBy: " // ") == faces
     }
 
     func agrees(with title: String, on face: OCRLine.Face) -> Bool {
         let expected = CardTextParser.normalizedTitle(title).lowercased()
-        guard !expected.isEmpty else { return false }
+        guard isSelectable, !expected.isEmpty else { return false }
         if face == .front, CardTextParser.normalizedTitle(name).lowercased() == expected { return true }
         let index = face == .front ? 0 : 1
         guard faceNames.indices.contains(index) else { return false }
