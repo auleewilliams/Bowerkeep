@@ -57,7 +57,11 @@ jobs:
                       choices.append((version, device["name"], device["udid"]))
           if not choices:
               raise SystemExit("No compatible iPhone 15 or newer with iOS 18+ installed")
-          version, name, udid = max(choices)
+          # Prefer the regular display on the newest installed runtime to reduce
+          # simulator rendering and screenshot overhead on the standard runner.
+          latest = max(version for version, _, _ in choices)
+          devices = [item for item in choices if item[0] == latest]
+          version, name, udid = min(devices, key=lambda item: (len(item[1]), item[1]))
           print(f"{name}, iOS {version[0]}.{version[1]}, {udid}")
           with open(os.environ["GITHUB_ENV"], "a") as env:
               print(f"DESTINATION=platform=iOS Simulator,id={udid}", file=env)
@@ -74,18 +78,24 @@ jobs:
             -resultBundlePath TestBuild.xcresult build-for-testing 2>&1 | tee simulator-test.log
 
       - name: Boot the selected simulator
+        id: boot
         timeout-minutes: 5
         run: xcrun simctl bootstatus "${DESTINATION##*id=}" -b
 
       - name: Run all unit and UI tests
         # Leave time for diagnostics and both artifact uploads if the simulator stalls.
-        timeout-minutes: 30
+        timeout-minutes: 45
         run: |
           set -o pipefail
           xcodebuild -project "$PROJECT" -scheme "$SCHEME" -configuration Debug \
             -destination "$DESTINATION" -parallel-testing-enabled NO \
             -test-timeouts-enabled YES \
             -resultBundlePath Bowerkeep.xcresult test-without-building 2>&1 | tee -a simulator-test.log
+
+      - name: Free simulator resources before Release and artifact processing
+        if: always() && steps.boot.outcome == 'success'
+        timeout-minutes: 2
+        run: xcrun simctl shutdown "${DESTINATION##*id=}"
 
       - name: Compile unsigned Release for iPhone
         timeout-minutes: 16
@@ -122,12 +132,31 @@ jobs:
       - name: Summarize tests
         timeout-minutes: 2
         if: always()
-        run: xcrun xcresulttool get test-results summary --path Bowerkeep.xcresult
+        run: |
+          test -s Bowerkeep.xcresult/Info.plist || { echo "::error::Incomplete Xcode result bundle"; exit 1; }
+          xcrun xcresulttool get test-results summary --path Bowerkeep.xcresult
 
       - name: Export UI test attachments
         timeout-minutes: 2
         if: always()
         run: |
+          if [[ ! -s Bowerkeep.xcresult/Info.plist ]]; then
+            # A timed-out simulator can leave complete PNGs without an attachment index.
+            # Recover those images for diagnosis without treating the run as successful.
+            python3 - <<'PY'
+          from pathlib import Path
+          destination = Path("Screenshots")
+          destination.mkdir(exist_ok=True)
+          for index, path in enumerate(sorted(Path("Bowerkeep.xcresult/Data").glob("data.*"))):
+              with path.open("rb") as stream:
+                  if stream.read(8) != b"\x89PNG\r\n\x1a\n":
+                      continue
+              image = path.read_bytes()
+              if image.endswith(b"\0\0\0\0IEND\xae\x42\x60\x82"):
+                  (destination / f"recovered-{index}.png").write_bytes(image)
+          PY
+            exit 1
+          fi
           xcrun xcresulttool export attachments --path Bowerkeep.xcresult --output-path Screenshots
           launch=$(jq -er '
             [.[] | select(.testIdentifier | contains("testAppLaunches"))

@@ -12,6 +12,8 @@ A live reading can change while the catalogue is still looking up the preceding 
 
 Assign a fresh ID when each still capture starts and consume it on the first recognized callback. Cancelled stills never suppress the next card. Commit the remembered title only when the camera callback reaches the active screen. Pass its text evidence directly to a serial queue on the scan model, independently of the on-screen readout. The [exact-printing rules](0006-printing-resolution.md) apply to each reading. Stop at the first pending decision. Keep the last captured title and its live spelling across camera restarts to prevent a repeated automatic capture. The shutter can explicitly capture a second copy with the same name.
 
+Each decision sheet captures the ID of the prompt it shows. Repeated taps cannot answer the next prompt, even when it offers the same finishes. A failed selection keeps the chosen printing and finish for retry. The session summary identifies any copies whose undo failed. The next card never inherits the previous card’s retry message.
+
 A session starts with Collection or a chosen deck and a default condition. Its first saved event fixes both choices for that session. Use one SQLite transaction for the session, the event and the physical copy. The event ID doubles as the copy ID. A repeated callback cannot insert a second copy. Only a successful commit produces an addition confirmation. Undo tombstones that copy and marks its event cancelled in one transaction after checking the open session and the original copy revision. A later edit or move invalidates the undo. Undo remains available during the next lookup. It checks the ID shown when tapped, and the next save waits for any pending undo. If an insert fails, hold the reading for retry, explicit discard or later review before applying the next queued result.
 
 Review later writes an unresolved event without a copy. Choosing from the summary updates that event once and creates its copy. While the summary is open, the user can return to any deferred decision by rotating through the queue. Starting another session warns before clearing the in-memory choices. Unresolved cards can be scanned again. Stored history contains decision metadata and candidate IDs. Photos and raw readings never enter that history. The review thumbnail service accepts only a public catalogue artwork URL from a printing. The app can evict that cache without affecting the inventory.
@@ -20,7 +22,7 @@ Count each newly filed physical copy in the summary at its own finish-specific i
 
 ## Consequences
 
-Moving a card after scanning protects it from a stale undo. A failed write creates no confirmation. Closing the app loses pending choices, but committed copies and recorded decisions survive. An interrupted session can retain an empty end timestamp. No schema change is needed.
+Moving a card after scanning protects it from a stale undo. A failed write creates no confirmation. The guide and the recognition crop reserve a fixed area for feedback at each screen and text size, so confirmations and recent additions cannot cover the corners or change the crop. Closing the app loses pending choices, but committed copies and recorded decisions survive. An interrupted session can retain an empty end timestamp. No schema change is needed.
 
 ## Alternatives considered
 

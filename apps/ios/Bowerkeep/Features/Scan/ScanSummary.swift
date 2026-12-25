@@ -23,8 +23,13 @@ struct ScanSummary: View {
                         statistic(
                             number: valuable.count,
                             caption: "New at \(CollectionText.thresholdLabel(session.threshold))+",
-                            label: "\(valuable.count) new high-value cards", id: "summary.valuable", color: Paper.ochre
+                            label: highValueLabel(valuable.count), id: "summary.valuable", color: Paper.ochre
                         )
+                    }
+                    ForEach(session.failedUndos) { item in
+                        Text("Undo failed for \(item.printing.name) · \(item.printing.printingLabel) · \(item.copy.finish.label). Check the copy in Collection.")
+                            .font(.footnote.weight(.medium))
+                            .foregroundStyle(Paper.ochre)
                     }
                     if !valuable.isEmpty {
                         highValue(valuable)
@@ -52,6 +57,11 @@ struct ScanSummary: View {
         } message: {
             Text("This ends review for this session. You can scan those cards again. Your filed copies stay saved.")
         }
+    }
+
+    private func highValueLabel(_ count: Int) -> String {
+        let noun = count == 1 ? "card" : "cards"
+        return "\(count) new high-value \(noun) at \(CollectionText.thresholdLabel(session.threshold)) or more"
     }
 
     private var heading: some View {

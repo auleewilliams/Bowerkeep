@@ -11,29 +11,20 @@ struct ScanActivity: View {
         Group {
             if !paused {
                 if let message = session.message {
-                    Text(message).font(.callout)
-                        .padding(12)
-                        .background(Paper.ink, in: RoundedRectangle(cornerRadius: 12))
-                        .accessibilityIdentifier("scan.error")
+                    ScrollView {
+                        Text(message).font(.callout)
+                            .padding(12)
+                            .background(Paper.ink, in: RoundedRectangle(cornerRadius: 12))
+                            .accessibilityIdentifier("scan.error")
+                    }
+                    .scrollBounceBehavior(.basedOnSize)
                 } else if let latest = session.recent.first, confirming == latest.id {
                     toast(latest)
                 } else {
-                    VStack(spacing: 6) {
-                        ForEach(session.recent.prefix(typeSize.isAccessibilitySize ? 1 : 3)) { item in
-                            HStack(spacing: 10) {
-                                Text("+1").font(.caption.monospaced().bold())
-                                Text(item.printing.name)
-                                    .font(.system(.subheadline, design: .serif, weight: .semibold))
-                                    .lineLimit(1)
-                                Spacer(minLength: 0)
-                                Text(item.printing.setCode.uppercased()).font(.caption2.monospaced())
-                            }
-                            .padding(.vertical, 8)
-                            .padding(.horizontal, 11)
-                            .background(Paper.forest.opacity(0.94), in: RoundedRectangle(cornerRadius: 10))
-                            .accessibilityElement(children: .combine)
-                            .accessibilityLabel("Added \(item.printing.name), \(item.printing.printingLabel), \(item.copy.finish.label)")
-                        }
+                    ViewThatFits(in: .vertical) {
+                        recentRows(3)
+                        recentRows(2)
+                        recentRows(1)
                     }
                 }
             }
@@ -56,16 +47,42 @@ struct ScanActivity: View {
         }
     }
 
+    private func recentRows(_ limit: Int) -> some View {
+        VStack(spacing: 6) {
+            ForEach(session.recent.prefix(limit)) { item in
+                HStack(spacing: 10) {
+                    Text("+1").font(.caption.monospaced().bold())
+                    Text(item.printing.name)
+                        .font(.system(.subheadline, design: .serif, weight: .semibold))
+                    Spacer(minLength: 0)
+                    if !typeSize.isAccessibilitySize {
+                        Text(item.printing.setCode.uppercased()).font(.caption2.monospaced())
+                    }
+                }
+                .lineLimit(1)
+                .minimumScaleFactor(0.65)
+                .padding(.vertical, typeSize.isAccessibilitySize ? 4 : 8)
+                .padding(.horizontal, 11)
+                .background(Paper.forest.opacity(0.94), in: RoundedRectangle(cornerRadius: 10))
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel("Added \(item.printing.name), \(item.printing.printingLabel), \(item.copy.finish.label)")
+            }
+        }
+    }
+
     private func toast(_ item: FiledScan) -> some View {
         let value = session.value(for: item.printing, finish: item.copy.finish)
         return HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 4) {
                 Text("Added \(item.printing.name) · \(item.copy.finish.label)")
                     .font(.subheadline.weight(.medium))
-                    .lineLimit(2)
+                    .lineLimit(typeSize.isAccessibilitySize ? 1 : 2)
+                    .minimumScaleFactor(0.6)
                 if let value, let amount = value.audMinorUnits, amount >= session.threshold {
                     Text("\(value.amountLabel) · Indicative")
                         .font(.caption.monospaced().weight(.medium))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.6)
                         .foregroundStyle(Paper.brass)
                 }
             }

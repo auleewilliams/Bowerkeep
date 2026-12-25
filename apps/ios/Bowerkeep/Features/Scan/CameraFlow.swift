@@ -63,7 +63,11 @@ struct CameraFlow: View {
                     }
                     .disabled(choosing)
                 } else if session.needsChoice {
-                    ScanDecisionSheet(session: session, artwork: artwork) { searching = true }
+                    let actions = session.decisionActions
+                    ScanDecisionSheet(session: session, actions: actions, artwork: artwork) {
+                        if actions.isCurrent { searching = true }
+                    }
+                    .id(actions.promptID)
                 }
             }
             .interactiveDismissDisabled(session.needsChoice || choosing)

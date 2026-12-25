@@ -35,8 +35,31 @@ private struct Reading {
 @MainActor @Observable
 final class ScanSessionModel {
     private struct Choice {
+        let promptID = UUID()
         let reading: Reading
         let decision: PrintingDecision
+    }
+
+    /// A button can be tapped twice before SwiftUI replaces the sheet. Bind the action
+    /// to the particular prompt on screen, even when the next card has identical options.
+    @MainActor
+    struct DecisionActions {
+        fileprivate let session: ScanSessionModel
+        let promptID: UUID?
+
+        var isCurrent: Bool { promptID != nil && session.choice?.promptID == promptID }
+        private var current: ScanSessionModel? { isCurrent ? session : nil }
+
+        func viewAllPrintings(of id: UUID) async { await current?.viewAllPrintings(of: id) }
+        func choosePrinting(_ id: UUID) async { await current?.choosePrinting(id) }
+        func chooseFinish(_ finish: CardFinish) async { await current?.chooseFinish(finish) }
+        func retrySave() async { await current?.retrySave() }
+        func deferChoice() async { await current?.deferChoice() }
+        func discardChoice() async { await current?.discardChoice() }
+    }
+
+    var decisionActions: DecisionActions {
+        DecisionActions(session: self, promptID: choice?.promptID)
     }
 
     private let repository: any ScanRepository
@@ -50,6 +73,7 @@ final class ScanSessionModel {
     private(set) var condition = CardCondition.nearMint
     private(set) var decks: [Deck] = []
     private(set) var message: String?
+    private(set) var failedUndos: [FiledScan] = []
     private(set) var busy = false
     private(set) var prepared = false
     private var ending = false
@@ -157,6 +181,9 @@ final class ScanSessionModel {
             lookingUp = false
             // Undo can overlap recognition. Only one write may update the tally at a time.
             await undoTask?.value
+            // An earlier undo error belongs to that copy, never to this card's
+            // save, retry or discard controls. Keep it in the session summary.
+            message = nil
             await apply(decision, to: reading)
         }
     }
@@ -247,13 +274,11 @@ final class ScanSessionModel {
         } catch {
             message = "Couldn’t save this copy. Check your storage and try again."
         }
-        // Keep a failed automatic or single-finish manual save on screen.
-        // A later queued success must never hide an earlier lost card.
-        if choice == nil {
-            var retry = reading
-            retry.reviewed = true
-            choice = Choice(reading: retry, decision: .ready(printing, finish))
-        }
+        // Preserve the exact confirmation even if the user chose this card
+        // by searching from a review with no original candidates.
+        var retry = reading
+        retry.reviewed = true
+        choice = Choice(reading: retry, decision: .ready(printing, finish))
     }
 
     func retrySave() async {
@@ -309,15 +334,18 @@ final class ScanSessionModel {
     }
 
     private func reverse(_ latest: FiledScan) async {
+        failedUndos.removeAll { $0.id == latest.id }
         do {
             try await repository.undoScan(latest.copy, in: sessionID)
             filed.removeLast()
             undoAvailable = false
         } catch InventoryError.missingCopy {
+            failedUndos.append(latest)
             undoAvailable = false
-            message = "The copy changed after scanning. Check its location in Collection."
+            message = "\(latest.printing.name) changed after scanning. Check the copy in Collection."
         } catch {
-            message = "Couldn’t undo this addition. Try again."
+            failedUndos.append(latest)
+            message = "Couldn’t undo \(latest.printing.name). Check the copy in Collection."
         }
     }
 
@@ -341,7 +369,9 @@ final class ScanSessionModel {
     func reviewNext() {
         guard showingSummary, !busy, choice == nil else { return }
         message = nil
-        choice = deferred.first
+        if let pending = deferred.first {
+            choice = Choice(reading: pending.reading, decision: pending.decision)
+        }
     }
 
     func scanAgain() {
@@ -353,6 +383,7 @@ final class ScanSessionModel {
         recorded = false
         undoAvailable = false
         filed.removeAll()
+        failedUndos.removeAll()
         deferred.removeAll()
         queue.removeAll()
         seen.removeAll()

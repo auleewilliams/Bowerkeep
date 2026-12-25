@@ -318,6 +318,7 @@ struct ScanSessionTests {
         try await queue.write { db in try db.execute(sql: "DROP TRIGGER blockUndo") }
         await model.undo()
         #expect(model.count == 1)
+        #expect(model.failedUndos.isEmpty)
         let saved = try await store.copies(of: nil, includeDeleted: false)
         #expect(saved == stillFiled.filter { $0.id != latest.copy.id })
     }
@@ -718,6 +719,7 @@ extension ScanSessionTests {
         await next.value
 
         #expect(model.message == nil)
+        #expect(model.failedUndos.map(\.id) == [first.id])
         await model.undo(expected: first.id)
         await model.discardChoice()
         if outcome == "finish" {
@@ -731,6 +733,10 @@ extension ScanSessionTests {
         let retained = try await store.copies(of: nil, includeDeleted: false)
         #expect(Set(retained.map(\.id)) == Set([second, first.id]))
         #expect(model.canUndo)
+        await model.end()
+        #expect(model.failedUndos.map(\.id) == [first.id])
+        model.scanAgain()
+        #expect(model.failedUndos.isEmpty)
     }
 }
 
@@ -790,7 +796,7 @@ extension ScanSessionTests {
         #expect(model.pendingCount == 1)
 
         // A second tap can arrive after the next card's sheet has already replaced this one.
-        let original = model
+        let original = model.decisionActions
         if action == "finish" {
             await original.chooseFinish(.foil)
             await original.chooseFinish(.etched)

@@ -64,11 +64,19 @@ struct CameraScreen: View {
         .preferredColorScheme(.dark)
     }
 
+    /// Reserve this space even before the first addition. A confirmation or a
+    /// third recent card must never move the crop or cover the lower corners.
+    private var feedbackHeight: CGFloat {
+        let available = guideSpace.height
+        let withFullGuide = available - 268 * 7 / 5 - 12
+        return min(available * 0.36, max(76, min(128, withFullGuide)))
+    }
+
     private func viewfinder(in preview: CGRect) -> Viewfinder {
         // Use the actual space between the controls, including any wrapped text.
         // Keep the guide and Vision crop in the same full-bleed preview coordinates.
         let top = max(0, guideSpace.minY - preview.minY + 2)
-        let bottom = min(preview.height, guideSpace.maxY - preview.minY - 2)
+        let bottom = min(preview.height, guideSpace.maxY - preview.minY - feedbackHeight - 8)
         let width = max(0, min(268, preview.width - 52, (bottom - top) * 5 / 7))
         let height = width * 7 / 5
         let y = max(top, min((preview.height - height) / 2, bottom - height))
@@ -151,6 +159,7 @@ struct CameraScreen: View {
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { guideSpace = $0 }
                 .overlay(alignment: .bottom) {
                     ScanActivity(session: session, paused: paused)
+                        .frame(height: feedbackHeight, alignment: .bottom)
                         .padding(.horizontal, 18)
                 }
             VStack(spacing: 14) {

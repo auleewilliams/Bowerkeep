@@ -2,6 +2,7 @@ import SwiftUI
 
 struct ScanDecisionSheet: View {
     let session: ScanSessionModel
+    let actions: ScanSessionModel.DecisionActions
     let artwork: any ArtworkProviding
     let search: () -> Void
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -16,7 +17,7 @@ struct ScanDecisionSheet: View {
                             detail: "\(item.printing.printingLabel) · \(item.finish.label)",
                             accent: Paper.ochre
                         )
-                        Button("Try saving again") { Task { await session.retrySave() } }
+                        Button("Try saving again") { Task { await actions.retrySave() } }
                             .buttonStyle(ScanAction())
                             .accessibilityIdentifier("scan.retrySave")
                     } else if let card = session.finishPrinting {
@@ -37,12 +38,12 @@ struct ScanDecisionSheet: View {
             }
             HStack(spacing: 14) {
                 if session.message != nil && !session.showingSummary {
-                    Button("Discard", role: .destructive) { Task { await session.discardChoice() } }
+                    Button("Discard", role: .destructive) { Task { await actions.discardChoice() } }
                         .frame(minHeight: 44)
                         .accessibilityIdentifier("scan.discard")
                 }
                 Button(session.showingSummary ? "Keep unresolved" : "Review later") {
-                    Task { await session.deferChoice() }
+                    Task { await actions.deferChoice() }
                 }
                 .buttonStyle(ScanAction(prominent: false))
                 .accessibilityIdentifier("scan.later")
@@ -67,7 +68,7 @@ struct ScanDecisionSheet: View {
                 let quote = session.finishQuote(finish)
                 let amount = quote?.amount ?? "No price"
                 Button {
-                    Task { await session.chooseFinish(finish) }
+                    Task { await actions.chooseFinish(finish) }
                 } label: {
                     let layout = typeSize.isAccessibilitySize
                         ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
@@ -127,7 +128,7 @@ struct ScanDecisionSheet: View {
             ForEach(review.candidates) { candidate in
                 let card = candidate.printing
                 Button {
-                    Task { await session.choosePrinting(card.id) }
+                    Task { await actions.choosePrinting(card.id) }
                 } label: {
                     HStack(spacing: 12) {
                         CandidateThumbnail(card: card, artwork: artwork)
@@ -155,7 +156,7 @@ struct ScanDecisionSheet: View {
         }
         if review.reason != .manual, let seed = review.candidates.first {
             Button("View all printings of \(seed.printing.name)") {
-                Task { await session.viewAllPrintings(of: seed.id) }
+                Task { await actions.viewAllPrintings(of: seed.id) }
             }
             .frame(maxWidth: .infinity, minHeight: 44)
             .font(.subheadline.weight(.semibold))
