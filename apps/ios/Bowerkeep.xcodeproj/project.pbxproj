@@ -42,6 +42,7 @@
 		5AEA37F04E5F6A0FB2732FF5 /* CollectionCSVTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC2A1BF64B12101E4B920CCF /* CollectionCSVTests.swift */; };
 		34195C26CEB815E1C2C21C26 /* CollectionCSV.swift in Sources */ = {isa = PBXBuildFile; fileRef = F3C3256E600E3377DEB5D1EC /* CollectionCSV.swift */; };
 		EF8FBF3057413848ACD375CB /* CSVExportModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 21DED9A32B33A21FD7CCF351 /* CSVExportModelTests.swift */; };
+		DC5642240D823C5FE9A76ABB /* CSVExportModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = BC19C46562661366152941FF /* CSVExportModel.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -99,6 +100,7 @@
 		FC2A1BF64B12101E4B920CCF /* CollectionCSVTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CollectionCSVTests.swift; sourceTree = "<group>"; };
 		F3C3256E600E3377DEB5D1EC /* CollectionCSV.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CollectionCSV.swift; sourceTree = "<group>"; };
 		21DED9A32B33A21FD7CCF351 /* CSVExportModelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CSVExportModelTests.swift; sourceTree = "<group>"; };
+		BC19C46562661366152941FF /* CSVExportModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CSVExportModel.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -176,7 +178,14 @@
 		C10000000000000000000006 /* Collection */ = {isa = PBXGroup; children = (); path = Collection; sourceTree = "<group>"; };
 		C10000000000000000000007 /* Decks */ = {isa = PBXGroup; children = (); path = Decks; sourceTree = "<group>"; };
 		C10000000000000000000008 /* Value */ = {isa = PBXGroup; children = (); path = Value; sourceTree = "<group>"; };
-		C10000000000000000000009 /* Settings */ = {isa = PBXGroup; children = (); path = Settings; sourceTree = "<group>"; };
+		C10000000000000000000009 /* Settings */ = {
+			isa = PBXGroup;
+			children = (
+				BC19C46562661366152941FF /* CSVExportModel.swift */,
+			);
+			path = Settings;
+			sourceTree = "<group>";
+		};
 		C1000000000000000000000A /* Shared */ = {
 			isa = PBXGroup;
 			children = (
@@ -419,6 +428,7 @@
 				8B00F11FA43CBDA1BE021267 /* OCREvidence.swift in Sources */,
 				9196A22555CD579DD939DC28 /* CardTextParser.swift in Sources */,
 				34195C26CEB815E1C2C21C26 /* CollectionCSV.swift in Sources */,
+				DC5642240D823C5FE9A76ABB /* CSVExportModel.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

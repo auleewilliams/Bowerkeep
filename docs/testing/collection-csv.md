@@ -6,6 +6,8 @@ Export includes the whole active inventory, even when a filter is applied on scr
 
 ## Opening the file
 
+The share sheet receives a single in-memory CSV snapshot with the suggested filename `Bowerkeep Collection.csv`. Edits made after preparing it are included the next time you export. The app creates no temporary CSV file. The destination you choose may keep its own copy.
+
 Import the file as UTF-8, with comma separators and double-quoted fields. Choose text for names, codes, collector numbers, identifiers and dates so spreadsheet software preserves them literally. Some names can include quotes or line breaks. The exporter doubles embedded quotes and encloses fields containing commas, quotes or line breaks in double quotes. Records end with CRLF. An empty collection produces only the header.
 
 ## Columns
