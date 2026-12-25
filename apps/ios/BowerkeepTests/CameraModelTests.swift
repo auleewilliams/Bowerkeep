@@ -606,7 +606,8 @@ extension CameraModelTests {
 }
 
 extension CameraModelTests {
-    @Test func clearerFramesCannotFileTheFirstDeferredCardBeforeItsReview() async throws {
+    @Test(arguments: [0.93, 0.84])
+    func clearerFramesCannotFileTheFirstDeferredCardBeforeItsReview(setConfidence: Double) async throws {
         let source = CameraDouble()
         let store = try AppDatabase()
         let catalog = SessionCatalog()
@@ -622,12 +623,15 @@ extension CameraModelTests {
             receipt = Task { await session.accept(evidence, captureID: id, trigger: trigger) }
         }
         let footer = reading.footer + [.init(text: "R 0042", confidence: 0.98)]
-        let typo = CameraText(title: [.init(text: "Rlver Gate", confidence: 0.97)], footer: footer)
+        let initialFooter: [CameraText.Line] = [
+            .init(text: "TST • EN", confidence: setConfidence), .init(text: "R 0042", confidence: 0.98)
+        ]
+        let typo = CameraText(title: [.init(text: "Rlver Gate", confidence: 0.97)], footer: initialFooter)
         await camera.start()
         let send = try #require(source.callbacks.last)
         for _ in 0..<3 { send(.live(typo, stable: true)) }
         send(.capturing)
-        send(.recognized(CameraText(title: [], footer: footer)))
+        send(.recognized(CameraText(title: [], footer: initialFooter)))
         let eventID = try #require(camera.captureID)
         await receipt?.value
         try #require(session.review?.candidates.first?.id == catalog.river.id)
@@ -656,5 +660,86 @@ extension CameraModelTests {
         let copies = try await store.copies(of: nil, includeDeleted: true)
         #expect(copies.map(\.id) == [eventID])
         #expect(copies.first?.printingID == catalog.river.id)
+    }
+}
+
+extension CameraModelTests {
+    @Test func aSecondPrintingWithTheSameTitleCanReachTheSessionAfterDeferral() async throws {
+        let store = try AppDatabase()
+        let catalog = SessionCatalog()
+        let services = AppServices(database: store, cards: CatalogStub(), rates: CatalogStub(), isExpensive: { true })
+        let session = ScanSessionModel(
+            repository: store, recognizer: PrintingResolver(catalog: catalog), valuation: services.valuation
+        )
+        await session.prepare()
+        var gate = CaptureGate()
+        let first = CameraText(
+            title: [.init(text: "River Gate", confidence: 0.80)],
+            footer: reading.footer + [.init(text: "R 0042", confidence: 0.98)]
+        )
+        let other = CameraText(
+            title: reading.title,
+            footer: [.init(text: "MST • EN", confidence: 0.97), .init(text: "R 0012", confidence: 0.99)]
+        )
+        let deferred = UUID()
+        let next = UUID()
+        for _ in 0..<2 { #expect(gate.observe(first, focusStable: true, exposureStable: true) == false) }
+        try #require(gate.observe(first, focusStable: true, exposureStable: true) == true)
+        gate.finish(still: first)
+        await session.accept(first.evidence, captureID: deferred, trigger: .automatic)
+        try #require(session.review?.reason == .lowConfidence)
+        gate.suspend()
+        await session.deferChoice()
+        for _ in 0..<2 { #expect(gate.observe(other, focusStable: true, exposureStable: true) == false) }
+        try #require(gate.observe(other, focusStable: true, exposureStable: true) == true)
+        gate.finish(still: other)
+        await session.accept(other.evidence, captureID: next, trigger: .automatic)
+        #expect(session.unresolvedCount == 1)
+        #expect(session.count == 1)
+        #expect(session.recent.first?.printing == catalog.older)
+        #expect(session.recent.first?.id == next)
+        for _ in 0..<4 { #expect(gate.observe(other, focusStable: true, exposureStable: true) == false) }
+        await session.end()
+        session.reviewNext()
+        await session.choosePrinting(catalog.river.id)
+        let copies = try await store.copies(of: nil, includeDeleted: true)
+        #expect(copies.count == 2)
+        #expect(copies.first { $0.id == deferred }?.printingID == catalog.river.id)
+        #expect(copies.first { $0.id == next }?.printingID == catalog.older.id)
+    }
+
+    @Test func rearmingAHeldTitleRequiresThreeStableMatchingChangesToAReliableFooter() {
+        var gate = CaptureGate()
+        func frame(_ number: String, confidence: Double = 0.98) -> CameraText {
+            CameraText(title: reading.title, footer: reading.footer + [.init(text: number, confidence: confidence)])
+        }
+        let original = frame("R 0042")
+        let changed = frame("R 0043")
+        let lowConfidence = frame("R 0043", confidence: 0.84)
+        let conflicting = CameraText(title: reading.title, footer: changed.footer + [.init(text: "R 0044", confidence: 1)])
+        #expect(gate.manual() == true)
+        gate.finish(still: original)
+        gate.suspend()
+        for candidate in [original, lowConfidence, conflicting, reading] {
+            for _ in 0..<4 { #expect(gate.observe(candidate, focusStable: true, exposureStable: true) == false) }
+        }
+        for _ in 0..<2 { #expect(gate.observe(changed, focusStable: true, exposureStable: true) == false) }
+        #expect(gate.observe(changed, focusStable: false, exposureStable: true) == false)
+        for _ in 0..<2 { #expect(gate.observe(changed, focusStable: true, exposureStable: true) == false) }
+        #expect(gate.observe(frame("R 0044"), focusStable: true, exposureStable: true) == false)
+        for _ in 0..<2 { #expect(gate.observe(changed, focusStable: true, exposureStable: true) == false) }
+        #expect(gate.observe(changed, focusStable: true, exposureStable: true, revision: 2) == false)
+        #expect(gate.observe(changed, focusStable: true, exposureStable: true, revision: 2) == false)
+        #expect(gate.observe(changed, focusStable: true, exposureStable: true, revision: 2) == true)
+        // The still corrects a repeated live footer typo. Keep both observations protected.
+        gate.finish(still: original)
+        gate.suspend()
+        for reading in [changed, original] {
+            for _ in 0..<4 { #expect(gate.observe(reading, focusStable: true, exposureStable: true) == false) }
+        }
+        #expect(gate.manual() == true)
+        gate.finish(still: lowConfidence)
+        for _ in 0..<4 { #expect(gate.observe(original, focusStable: true, exposureStable: true) == false) }
+        #expect(gate.manual() == true)
     }
 }

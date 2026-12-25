@@ -26,6 +26,15 @@ struct CaptureGate {
     private(set) var isCapturing = false
 
     mutating func observe(
+        _ frame: CameraText, focusStable: Bool, exposureStable: Bool, revision: UInt64 = 0
+    ) -> Bool {
+        observe(
+            frame.singleTitle?.text ?? "", focusStable: focusStable,
+            exposureStable: exposureStable, revision: revision
+        )
+    }
+
+    mutating func observe(
         _ title: String, focusStable: Bool, exposureStable: Bool, revision: UInt64 = 0
     ) -> Bool {
         guard !isCapturing else { return false }
@@ -50,6 +59,10 @@ struct CaptureGate {
         isCapturing = true
         streak = 0
         return true
+    }
+
+    mutating func finish(still: CameraText?) {
+        finish(title: still?.singleTitle?.text)
     }
 
     /// Holding a card still must not add it twice. The shutter can capture another identical copy.

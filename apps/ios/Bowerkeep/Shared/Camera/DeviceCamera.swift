@@ -183,8 +183,7 @@ private final class CameraWorker: NSObject, AVCaptureVideoDataOutputSampleBuffer
         let exposureStable = exposed && !camera.isAdjustingExposure
         current.send(.live(reading, stable: focusStable && exposureStable))
         if gate.observe(
-            reading.singleTitle?.text ?? "", focusStable: focusStable,
-            exposureStable: exposureStable, revision: revision
+            reading, focusStable: focusStable, exposureStable: exposureStable, revision: revision
         ) {
             capture(current, viewfinder: viewfinder)
         }
@@ -218,11 +217,10 @@ private final class CameraWorker: NSObject, AVCaptureVideoDataOutputSampleBuffer
             }
             // A sheet can interrupt a later capture between OCR and main-actor delivery.
             // Keep the gate closed until that delivery, or release it through suspend().
-            let title = result?.singleTitle?.text
             run.send(event) { [self] in
                 queue.async { [self] in
                     guard current === run else { return }
-                    gate.finish(title: title)
+                    gate.finish(still: result)
                 }
             }
         }
