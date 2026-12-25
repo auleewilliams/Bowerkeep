@@ -421,7 +421,8 @@ struct CollectionModelTests {
         #expect(detail.actionTarget == remaining)
     }
 
-    @Test func finishingAnEditOnThePreviousScreenCannotInvalidateANewerDetail() async throws {
+    @Test(arguments: [false, true])
+    func finishingAnEditOnThePreviousScreenCannotInvalidateANewerDetail(beforeWrite: Bool) async throws {
         let store = try AppDatabase()
         let card = CardPrinting.fixture()
         let next = CardPrinting.fixture(name: "Paper Brook", number: "28")
@@ -436,14 +437,19 @@ struct CollectionModelTests {
         let visible = CopyDetailModel(collection: model, group: other)
         await earlier.load()
 
-        // The edit has committed, but the list refresh has not yet returned.
-        let list = await repository.holdNextRead(of: nil)
+        // Navigate away either before the write or while the list refresh is still in flight.
+        let pause: HeldSnapshot
+        if beforeWrite {
+            pause = await repository.holdNextUpdate()
+        } else {
+            pause = await repository.holdNextRead(of: nil)
+        }
         let detail = await repository.holdNextRead(of: next.id)
         let edit = Task { await earlier.edit(finish: .foil, condition: .damaged) }
-        await list.waitUntilStarted()
+        await pause.waitUntilStarted()
         let open = Task { await visible.load() }
         await detail.waitUntilStarted()
-        list.resume()
+        pause.resume()
         await edit.value
         detail.resume()
         await open.value
@@ -456,6 +462,78 @@ struct CollectionModelTests {
         let edited = try #require(model.rows.first { $0.printing.id == card.id })
         #expect(edited.finish == .foil)
         #expect(edited.condition == .damaged)
+    }
+
+    @Test func aDelayedDetailSnapshotCannotReinstateTheRevisionFromBeforeAnEdit() async throws {
+        let store = try AppDatabase()
+        let card = CardPrinting.fixture()
+        let first = try await store.add(card, finish: .nonfoil, condition: .played, to: .collection, quantity: 1)
+        let next = try await store.add(card, finish: .foil, condition: .nearMint, to: .collection, quantity: 1)
+        let repository = SplitReadRepository(store: store, deckID: UUID())
+        let model = CollectionModel(repository: repository)
+        try await model.reload()
+        let row = try #require(model.rows.first { $0.condition == .played })
+        let other = try #require(model.rows.first { $0.condition == .nearMint })
+        let earlier = CopyDetailModel(collection: model, group: row)
+        let visible = CopyDetailModel(collection: model, group: other)
+        await earlier.load()
+
+        let write = await repository.holdNextUpdate()
+        let stale = await repository.holdNextResult(of: card.id)
+        let edit = Task { await earlier.edit(finish: .foil, condition: .damaged) }
+        await write.waitUntilStarted()
+        let open = Task { await visible.load() }
+        await stale.waitUntilStarted()
+        write.resume()
+        await edit.value
+        stale.resume()
+        await open.value
+
+        let latest = try await store.copies(of: card.id, includeDeleted: false)
+        let edited = try #require(latest.first { $0.id == first.first?.id })
+        #expect(edited.condition == .damaged)
+        #expect(visible.notice == nil)
+        #expect(visible.actionTarget == next.first)
+        #expect(visible.copies.count == 2)
+        #expect(visible.copies.contains(edited))
+        #expect(model.rows.contains { $0.condition == .damaged && $0.finish == .foil })
+        #expect(!model.rows.contains { $0.condition == .played })
+        #expect(model.copyCount == 2)
+    }
+
+    @Test func anOlderConflictCannotDismissUndoForTheCopyOnTheCurrentScreen() async throws {
+        let store = try AppDatabase()
+        let card = CardPrinting.fixture()
+        let next = CardPrinting.fixture(name: "Paper Brook", number: "28")
+        let deck = try await store.createDeck(named: "Morning mist")
+        let originals = try await store.add(card, finish: .nonfoil, condition: .played, to: .collection, quantity: 1)
+        let moved = try await store.add(next, finish: .foil, condition: .nearMint, to: .collection, quantity: 1)
+        let original = try #require(originals.first)
+        let repository = SplitReadRepository(store: store, deckID: deck.id)
+        let model = CollectionModel(repository: repository)
+        try await model.reload()
+        let row = try #require(model.rows.first { $0.printing.id == card.id })
+        let other = try #require(model.rows.first { $0.printing.id == next.id })
+        let earlier = CopyDetailModel(collection: model, group: row)
+        let visible = CopyDetailModel(collection: model, group: other)
+        await earlier.load()
+        let changed = try await store.update(original.id, .edit(finish: .nonfoil, condition: .damaged))
+        let list = await repository.holdNextRead(of: nil)
+        let stale = Task { await earlier.edit(finish: .foil, condition: .played) }
+        await list.waitUntilStarted()
+        await visible.load()
+        await visible.move(to: .deck(deck.id))
+        #expect(visible.canUndoMove)
+        list.resume()
+        await stale.value
+        #expect(visible.canUndoMove)
+        await visible.undoMove()
+        #expect(visible.actionTarget?.id == moved.first?.id)
+        #expect(visible.actionTarget?.location == .collection)
+        let saved = try await store.copies(of: nil, includeDeleted: false)
+        #expect(saved.count == 2)
+        #expect(saved.contains(changed))
+        #expect(saved.allSatisfy { $0.location == .collection })
     }
 
     @Test func delayedInitialSettingsLoadCannotOverwriteANewerPreference() async throws {
@@ -514,6 +592,20 @@ private struct HeldSnapshot: Sendable {
 /// A deletion between separate repository calls must never produce an orphaned location on screen.
 private actor SplitReadRepository: CollectionRepository {
     private var pendingReads: [UUID?: HeldSnapshot] = [:]
+    private var pendingUpdate: HeldSnapshot?
+    private var pendingResults: [UUID: HeldSnapshot] = [:]
+
+    func holdNextResult(of printingID: UUID) -> HeldSnapshot {
+        let pause = HeldSnapshot()
+        pendingResults[printingID] = pause
+        return pause
+    }
+
+    func holdNextUpdate() -> HeldSnapshot {
+        let pause = HeldSnapshot()
+        pendingUpdate = pause
+        return pause
+    }
 
     func holdNextRead(of printingID: UUID?) -> HeldSnapshot {
         let pause = HeldSnapshot()
@@ -541,7 +633,9 @@ private actor SplitReadRepository: CollectionRepository {
             failDetail = false
             throw InventoryError.invalidRecord
         }
-        return try await store.inventorySnapshot(includingCopiesOf: printingID)
+        let snapshot = try await store.inventorySnapshot(includingCopiesOf: printingID)
+        if let printingID, let pause = pendingResults.removeValue(forKey: printingID) { await pause.hold() }
+        return snapshot
     }
 
     func groups(matching query: InventoryQuery) async throws -> [InventoryGroup] {
@@ -564,6 +658,10 @@ private actor SplitReadRepository: CollectionRepository {
     func update(_ id: UUID, _ change: CopyChange) throws -> OwnedCardCopy { throw InventoryError.invalidRecord }
     func update(_ id: UUID, _ change: CopyChange, matchingRevision: Int64?) async throws -> OwnedCardCopy {
         guard let matchingRevision else { throw InventoryError.staleCopy }
+        if let pause = pendingUpdate {
+            pendingUpdate = nil
+            await pause.hold()
+        }
         return try await store.update(id, change, matchingRevision: matchingRevision)
     }
 

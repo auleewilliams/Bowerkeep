@@ -157,7 +157,10 @@ final class CollectionFlowTests: XCTestCase {
             tap(row)
             expect(app.staticTexts["detail.edition"], contains: year)
             expect(app.staticTexts["detail.edition"], contains: frame)
-            XCTAssertTrue(app.buttons["detail.move"].isHittable)
+            let move = app.buttons["detail.move"]
+            let ready = expectation(for: NSPredicate(format: "exists == true AND hittable == true"), evaluatedWith: move)
+            wait(for: [ready], timeout: 10)
+            XCTAssertTrue(move.isHittable)
             tap(app.buttons["detail.back"])
         }
         expect(app.staticTexts["collection.total"], contains: "2 physical copies")
