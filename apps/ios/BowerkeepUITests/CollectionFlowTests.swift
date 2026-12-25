@@ -277,6 +277,42 @@ final class CollectionFlowTests: XCTestCase {
     }
 
     @MainActor
+    func testCollectionCoversTheTabsWhileShowingDetailOrSettings() throws {
+        let app = try launch(populated: true)
+        let collection = app.buttons["tab.collection"]
+        let tabs = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'tab.'"))
+        XCTAssertEqual(tabs.count, 4)
+        XCTAssertTrue(collection.isSelected)
+        let bottom = collection.frame.maxY
+        tap(app.buttons["collection.row.TST.42"].firstMatch)
+        let back = app.buttons["detail.back"]
+        XCTAssertTrue(back.waitForExistence(timeout: 10))
+        XCTAssertTrue(collection.waitForNonExistence(timeout: 5))
+        XCTAssertEqual(tabs.count, 0)
+        for identifier in ["detail.move", "detail.delete"] {
+            let action = app.buttons[identifier]
+            XCTAssertTrue(action.waitForExistence(timeout: 5))
+            XCTAssertTrue(action.isHittable)
+            XCTAssertGreaterThanOrEqual(action.frame.height, 44)
+            XCTAssertLessThanOrEqual(action.frame.maxY, bottom)
+        }
+        tap(back)
+        XCTAssertTrue(collection.waitForExistence(timeout: 10))
+        XCTAssertEqual(tabs.count, 4)
+        XCTAssertTrue(collection.isSelected)
+
+        tap(app.buttons["collection.settings"])
+        let done = app.buttons["settings.done"]
+        XCTAssertTrue(done.waitForExistence(timeout: 10))
+        XCTAssertTrue(collection.waitForNonExistence(timeout: 5))
+        XCTAssertEqual(tabs.count, 0)
+        tap(done)
+        XCTAssertTrue(collection.waitForExistence(timeout: 10))
+        XCTAssertEqual(tabs.count, 4)
+        XCTAssertTrue(collection.isSelected)
+    }
+
+    @MainActor
     func testSettingsDisplayTheFixedGateAndRememberTheDefault() throws {
         let app = try launch()
         tap(app.buttons["collection.settings"])
@@ -349,6 +385,9 @@ final class CollectionFlowTests: XCTestCase {
             XCTFail("Expected control did not appear at line \(line)", file: file, line: line)
             return
         }
+        // The collection and manual entry controls appear before their local
+        // data loads. Offscreen controls can still scroll into view on tap.
+        XCTAssertTrue(element.wait(for: \.isEnabled, toEqual: true, timeout: 10), file: file, line: line)
         element.tap()
     }
 

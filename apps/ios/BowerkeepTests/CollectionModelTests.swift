@@ -855,6 +855,37 @@ extension CollectionModelTests {
         #expect(model.count(at: .deck(deck.id)) == 1)
     }
 
+    @Test func aSuccessfulExternalRefreshClearsAnObsoleteReadWarning() async throws {
+        let store = try AppDatabase()
+        let deck = try await store.createDeck(named: "Morning mist")
+        let card = CardPrinting.fixture()
+        _ = try await store.add(card, finish: .foil, condition: .nearMint, to: .collection, quantity: 1)
+        let repository = SplitReadRepository(store: store, deckID: deck.id)
+        let model = CollectionModel(repository: repository)
+        try await model.reload()
+        let group = try #require(model.rows.first)
+        let detail = CopyDetailModel(collection: model, group: group)
+        await detail.load()
+        let copy = try #require(detail.actionTarget)
+        let pause = await repository.holdNextUpdate()
+        let edit = Task { try await model.edit(copy, finish: .foil, condition: .played) }
+        await pause.waitUntilStarted()
+
+        await repository.failNextDetailRead()
+        await detail.load()
+        #expect(detail.actionTarget == nil)
+        #expect(detail.notice == .reload)
+        #expect(model.needsRefresh)
+        pause.resume()
+        let edited = try await edit.value
+
+        #expect(detail.actionTarget == edited)
+        #expect(detail.copies == [edited])
+        #expect(detail.notice == nil)
+        #expect(!model.needsRefresh)
+        #expect(model.copyCount == 1)
+    }
+
     @Test func aRejectedDestinationCannotConsumeUndoForThePreviousMove() async throws {
         let store = try AppDatabase()
         let available = try await store.createDeck(named: "Morning mist")
