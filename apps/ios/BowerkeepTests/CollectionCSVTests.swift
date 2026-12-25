@@ -37,6 +37,23 @@ struct CollectionCSVTests {
         #expect(data == Data((headers.joined(separator: ",") + "\r\n").utf8))
     }
 
+    // A comma in the same field could hide a failure to quote an embedded line break.
+    // In particular, Swift treats CRLF as a single Character.
+    @Test(arguments: [",", "\"", "\r", "\n", "\r\n"])
+    func eachSpecialSequenceOnItsOwnRequiresQuoting(_ sequence: String) async throws {
+        let store = try AppDatabase()
+        let deck = try await store.createDeck(named: "Silver\(sequence)Marsh")
+        _ = try await store.add(.fixture(), finish: .nonfoil, condition: .played, to: .deck(deck.id), quantity: 1)
+        let bytes = try await report(store)
+        let csv = try #require(String(data: bytes, encoding: .utf8))
+        let escaped = sequence == "\"" ? "\"\"" : sequence
+        #expect(csv.contains(",\"Silver\(escaped)Marsh\","))
+        let rows = try read(bytes)
+        #expect(rows.count == 1)
+        #expect(rows.first?["location"] == deck.name)
+        #expect(rows.first?["quantity"] == "1")
+    }
+
     @Test func independentReaderPreservesUnicodeQuotesCommasAndEmbeddedLineBreaks() async throws {
         let store = try AppDatabase()
         let name = "Élan, the \"Lantern\"\nKeeper"
