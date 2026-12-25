@@ -48,6 +48,10 @@ struct ContentView: View {
                     model: collection, catalog: services.catalog,
                     artwork: services.artwork, preferences: services.preferences
                 )
+                // A still or rate request can outlive the camera tab. Subscribe only
+                // while browsing so ordinary scans never reload the whole collection.
+                .onAppear { session.inventoryObserver = collection }
+                .onDisappear { session.inventoryObserver = nil }
             }
             .task {
                 #if !targetEnvironment(simulator)

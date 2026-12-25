@@ -20,6 +20,8 @@ Card detail and Settings use the full screen. Returning to the list restores the
 
 Scan and Collection use the same names for deck destinations and the same catalogue IDs for exact printings. Opening Scan reads the latest saved condition before enabling capture. Apply it to an untouched session or the next new session. Preserve an explicit choice, a pending capture or a recorded session, including after Undo. If the saved condition cannot be read, the user can still finish a session with a known condition. Starting a new session requires a successful read.
 
+While Collection is visible, a completed scan or Undo refreshes the grouped counts and any open detail for that printing. A delayed scan price or rate refresh rereads local values under the current filters, even when Collection opened after the card was filed. Leaving Collection detaches the observer so scanning does not run a full inventory query for each card.
+
 A sheet keeps the copy and revision shown when it opened. If another screen refreshes the detail while the user confirms, wait for that read to finish. Show a conflict if the target changed, or ask for a reload if the read failed. A rejected destination leaves Undo available for the previous successful move.
 
 Edit, move, undo and delete check the individual copy’s ID and expected revision inside the write transaction. A move out of a deck clears its commander flag. Undo can restore the previous location and flag together if the copy still has the revision created by that move and the original destination still exists. A later change invalidates that undo.

@@ -27,6 +27,12 @@ struct CollectionFilters: Equatable {
         let term = search.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !term.isEmpty else { return true }
         let fields = [card.name, card.setCode, card.setName, card.collectorNumber] + card.faceNames
-        return fields.contains { $0.range(of: term, options: [.caseInsensitive, .diacriticInsensitive]) != nil }
+        let options: String.CompareOptions = [.caseInsensitive, .diacriticInsensitive]
+        // iOS smart punctuation and a catalogue title can use different apostrophes.
+        guard term.contains("'") || term.contains("’") || term.contains("‘") else {
+            return fields.contains { $0.range(of: term, options: options) != nil }
+        }
+        let normalized = CardTextParser.normalizedTitle(term)
+        return fields.contains { CardTextParser.normalizedTitle($0).range(of: normalized, options: options) != nil }
     }
 }

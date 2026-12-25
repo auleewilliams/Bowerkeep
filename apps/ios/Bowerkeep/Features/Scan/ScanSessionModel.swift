@@ -332,10 +332,17 @@ final class ScanSessionModel {
             reading.reviewed = true
             if reading.candidates.isEmpty { reading.candidates = [printing.id] }
             choice = Choice(reading: reading, decision: decision)
-            await prices.load(printing.id)
+            await loadPrices(for: printing.id)
         case let .ready(printing, finish):
             if reading.candidates.isEmpty { reading.candidates = [printing.id] }
             await file(printing, finish: finish, reading: reading)
+        }
+    }
+
+    private func loadPrices(for id: UUID) async {
+        await prices.load(id) { [weak self] in
+            // The visible tab may have changed while the network was busy.
+            await self?.inventoryObserver?.reloadValues()
         }
     }
 
@@ -403,7 +410,8 @@ final class ScanSessionModel {
             filed.append(FiledScan(printing: printing, copy: copy))
             undoAvailable = !showingSummary
             confirm()
-            await prices.load(printing.id)
+            await inventoryObserver?.refreshAfterWrite(to: printing.id)
+            await loadPrices(for: printing.id)
             return
         } catch InventoryError.invalidLocation {
             message = "That deck is unavailable. No copy was added. Check the destination before continuing."
@@ -477,6 +485,7 @@ final class ScanSessionModel {
             try await repository.undoScan(latest.copy, in: sessionID)
             filed.removeLast()
             undoAvailable = false
+            await inventoryObserver?.refreshAfterWrite(to: latest.printing.id)
         } catch InventoryError.missingCopy {
             failedUndos.append(latest)
             undoAvailable = false
