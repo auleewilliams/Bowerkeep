@@ -1025,3 +1025,61 @@ extension ScanSessionTests {
         #expect(copies.map(\.finish) == [.etched])
     }
 }
+
+extension ScanSessionTests {
+    @Test(arguments: [false, true])
+    func aDeferredFinishDoesNotReopenUntilTheUserRecapturesOrChangesCards(explicit: Bool) async throws {
+        let store = try AppDatabase()
+        let model = scanner(store)
+        await model.prepare()
+        let first = reading(catalog.glade)
+        await model.accept(first, captureID: UUID(), trigger: .automatic)
+        try #require(model.finishPrinting == catalog.glade)
+        await model.deferChoice()
+        await model.accept(first, captureID: UUID(), trigger: .automatic)
+        #expect(model.canScan)
+        #expect(!model.needsChoice)
+        #expect(model.count == 0)
+        #expect(model.unresolvedCount == 1)
+
+        let next = UUID()
+        if explicit {
+            await model.accept(first, captureID: next, trigger: .shutter)
+            #expect(model.finishPrinting == catalog.glade)
+            await model.chooseFinish(.etched)
+        } else {
+            await model.accept(reading(catalog.river), captureID: next, trigger: .automatic)
+        }
+        #expect(model.canScan)
+        #expect(model.count == 1)
+        #expect(model.unresolvedCount == 1)
+        #expect(model.recent.first?.id == next)
+        #expect(model.recent.first?.printing == (explicit ? catalog.glade : catalog.river))
+        let copies = try await store.copies(of: nil, includeDeleted: true)
+        #expect(copies.map(\.id) == [next])
+    }
+}
+
+extension ScanSessionTests {
+    @Test func anAutomaticRereadCannotOverrideAPrintingCorrectionForTheHeldCard() async throws {
+        let store = try AppDatabase()
+        let model = scanner(store)
+        await model.prepare()
+        let original = UUID()
+        await model.accept(reading(catalog.river, footer: false), captureID: original, trigger: .automatic)
+        try #require(model.review?.candidates.contains { $0.id == catalog.other.id } == true)
+        await model.choosePrinting(catalog.other.id)
+        await model.accept(reading(catalog.river), captureID: UUID(), trigger: .automatic)
+        #expect(model.canScan)
+        #expect(model.recent.map(\.id) == [original])
+        #expect(model.recent.first?.printing == catalog.other)
+        #expect(model.recent.first?.copy.finish == .foil)
+        await model.accept(reading(catalog.glade), captureID: UUID(), trigger: .automatic)
+        try #require(model.finishPrinting == catalog.glade)
+        await model.chooseFinish(.nonfoil)
+        await model.accept(reading(catalog.river), captureID: UUID(), trigger: .automatic)
+        #expect(model.recent.map(\.printing) == [catalog.river, catalog.glade, catalog.other])
+        let copies = try await store.copies(of: nil, includeDeleted: false)
+        #expect(copies.count == 3)
+    }
+}

@@ -604,3 +604,57 @@ extension CameraModelTests {
         #expect(copies.allSatisfy { $0.printingID == catalog.river.id })
     }
 }
+
+extension CameraModelTests {
+    @Test func clearerFramesCannotFileTheFirstDeferredCardBeforeItsReview() async throws {
+        let source = CameraDouble()
+        let store = try AppDatabase()
+        let catalog = SessionCatalog()
+        let services = AppServices(database: store, cards: CatalogStub(), rates: CatalogStub(), isExpensive: { true })
+        var confirmations = 0
+        let session = ScanSessionModel(
+            repository: store, recognizer: PrintingResolver(catalog: catalog), valuation: services.valuation
+        ) { confirmations += 1 }
+        await session.prepare()
+        var receipt: Task<Void, Never>?
+        let camera = ScanCameraModel(permission: AccessResult(access: .authorized), camera: source) {
+            id, evidence, trigger in
+            receipt = Task { await session.accept(evidence, captureID: id, trigger: trigger) }
+        }
+        let footer = reading.footer + [.init(text: "R 0042", confidence: 0.98)]
+        let typo = CameraText(title: [.init(text: "Rlver Gate", confidence: 0.97)], footer: footer)
+        await camera.start()
+        let send = try #require(source.callbacks.last)
+        for _ in 0..<3 { send(.live(typo, stable: true)) }
+        send(.capturing)
+        send(.recognized(CameraText(title: [], footer: footer)))
+        let eventID = try #require(camera.captureID)
+        await receipt?.value
+        try #require(session.review?.candidates.first?.id == catalog.river.id)
+        camera.stop()
+        await session.deferChoice()
+        await camera.start()
+        let resume = try #require(source.callbacks.last)
+        let clearer = CameraText(title: reading.title, footer: footer)
+        for _ in 0..<3 { resume(.live(clearer, stable: true)) }
+        resume(.capturing)
+        resume(.recognized(clearer))
+        await receipt?.value
+        #expect(session.canScan)
+        #expect(session.count == 0)
+        #expect(confirmations == 0)
+        #expect(session.unresolvedCount == 1)
+        let before = try await store.copies(of: nil, includeDeleted: true)
+        #expect(before.isEmpty)
+
+        await session.end()
+        session.reviewNext()
+        await session.choosePrinting(catalog.river.id)
+        #expect(session.unresolvedCount == 0)
+        #expect(session.count == 1)
+        #expect(confirmations == 1)
+        let copies = try await store.copies(of: nil, includeDeleted: true)
+        #expect(copies.map(\.id) == [eventID])
+        #expect(copies.first?.printingID == catalog.river.id)
+    }
+}
