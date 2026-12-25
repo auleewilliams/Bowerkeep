@@ -27,3 +27,35 @@ private extension Color {
         )
     }
 }
+
+struct ViewfinderCorners: Shape {
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        let length = min(34, min(rect.width, rect.height) / 4)
+        let radius = min(10, length / 2)
+        for x: CGFloat in [rect.minX, rect.maxX] {
+            for y: CGFloat in [rect.minY, rect.maxY] {
+                let dx: CGFloat = x == rect.minX ? 1 : -1
+                let dy: CGFloat = y == rect.minY ? 1 : -1
+                path.move(to: CGPoint(x: x + dx * length, y: y))
+                path.addLine(to: CGPoint(x: x + dx * radius, y: y))
+                path.addQuadCurve(
+                    to: CGPoint(x: x, y: y + dy * radius),
+                    control: CGPoint(x: x, y: y)
+                )
+                path.addLine(to: CGPoint(x: x, y: y + dy * length))
+            }
+        }
+        return path
+    }
+}
+
+struct ShutterStyle: ButtonStyle {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.94 : 1)
+            .animation(reduceMotion ? nil : .easeOut(duration: 0.09), value: configuration.isPressed)
+    }
+}

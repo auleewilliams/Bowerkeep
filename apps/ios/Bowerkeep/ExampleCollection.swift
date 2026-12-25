@@ -13,10 +13,7 @@ enum ExampleCollection {
     static func open(arguments: [String]) async throws -> AppServices {
         let memory = try DatabaseQueue()
         let store = try AppDatabase(store: memory)
-        let river = CardPrinting(
-            id: UUID(), oracleID: UUID(), name: "River Gate", setCode: "TST", setName: "Test Edition",
-            collectorNumber: "42", language: "en", typeLine: "Land", finishes: [.nonfoil], imageURL: nil
-        )
+        let river = SimulatedCatalog().printing
         try await store.cachePrintings([river], alias: nil, at: .now)
         try await populate(store, river: river, arguments: arguments)
         // Only this disposable in-memory writer can be used for the failure fixtures.

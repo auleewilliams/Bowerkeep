@@ -87,6 +87,18 @@ final class CollectionFlowTests: XCTestCase {
         XCTAssertTrue(row.label.contains("1 copy"))
         XCTAssertEqual(app.buttons.matching(identifier: "collection.row.TST.42").count, 1)
         expect(app.staticTexts["collection.total"], contains: "2 physical copies")
+
+        // Visiting the camera and returning must reopen the same library.
+        tap(app.buttons["tab.scan"])
+        let shutter = app.buttons["camera.shutter"]
+        XCTAssertTrue(shutter.waitForExistence(timeout: 5))
+        XCTAssertTrue(shutter.isHittable)
+        tap(app.buttons["tab.collection"])
+        XCTAssertTrue(shutter.waitForNonExistence(timeout: 5))
+        expect(app.staticTexts["collection.total"], contains: "2 physical copies")
+        tap(app.buttons["collection.inDecks"])
+        expect(row, contains: "Morning mist")
+        XCTAssertTrue(row.label.contains("1 copy"))
     }
 
     @MainActor
