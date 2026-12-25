@@ -30,6 +30,13 @@ extension AppDatabase: CatalogCache {
                     FROM catalogAliases a JOIN printings p ON p.id = a.printingID
                     WHERE a.queryKey = ? AND p.language = 'en'
                     """, arguments: [Self.aliasKey(title)])
+            case let .editions(seed):
+                rows = try Row.fetchAll(db, sql: """
+                    SELECT p.*, min(s.cachedAt, p.cachedAt) AS retrieved
+                    FROM printingSearches s JOIN printings p ON p.id = s.printingID
+                    WHERE s.queryKey = ? AND p.language = 'en'
+                    ORDER BY p.setCode, p.collectorNumber, p.id
+                    """, arguments: [Self.editionKey(seed)])
             case let .ids(ids):
                 var matches: [Row] = []
                 for index in stride(from: 0, to: ids.count, by: 500) {
@@ -57,10 +64,7 @@ extension AppDatabase: CatalogCache {
         _ printings: [CardPrinting], alias: String?, at date: Date, prices: [PriceRecord] = []
     ) throws {
         try store.write { db in
-            for card in printings {
-                try InventoryRows.insertPrinting(card, in: db, cachedAt: date)
-            }
-            try Self.savePrices(prices, in: db)
+            try Self.save(printings, prices: prices, at: date, in: db)
             if let alias, let first = printings.first {
                 guard printings.count == 1 else { throw CatalogError.malformed }
                 try db.execute(sql: """
@@ -70,6 +74,37 @@ extension AppDatabase: CatalogCache {
                     """, arguments: [Self.aliasKey(alias), first.id, date.timeIntervalSinceReferenceDate])
             }
         }
+    }
+
+    func cacheEditionSearch(
+        _ printings: [CardPrinting], for seed: CardPrinting, at date: Date, prices: [PriceRecord]
+    ) throws {
+        guard printings.contains(where: { $0.hasSameIdentity(as: seed) }) else { throw CatalogError.malformed }
+        let key = Self.editionKey(seed)
+        try store.write { db in
+            try Self.save(printings, prices: prices, at: date, in: db)
+            try db.execute(sql: "DELETE FROM printingSearches WHERE queryKey = ?", arguments: [key])
+            let insert = try db.makeStatement(sql: """
+                INSERT INTO printingSearches (queryKey, printingID, cachedAt) VALUES (?, ?, ?)
+                """)
+            for card in printings {
+                try insert.execute(arguments: [key, card.id, date.timeIntervalSinceReferenceDate])
+            }
+        }
+    }
+
+    private static func save(
+        _ printings: [CardPrinting], prices: [PriceRecord], at date: Date, in db: Database
+    ) throws {
+        for card in printings {
+            try InventoryRows.insertPrinting(card, in: db, cachedAt: date)
+        }
+        try savePrices(prices, in: db)
+    }
+
+    private static func editionKey(_ seed: CardPrinting) -> Data {
+        if let oracle = seed.oracleID { return aliasKey("oracle:" + oracle.uuidString) }
+        return aliasKey("name:" + seed.name.lowercased().precomposedStringWithCanonicalMapping)
     }
 
     /// Preserve repeat lookups without recording the original OCR or search text.

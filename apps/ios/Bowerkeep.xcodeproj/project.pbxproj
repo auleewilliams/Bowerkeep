@@ -41,6 +41,8 @@
 		9196A22555CD579DD939DC28 /* CardTextParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4E7AEFBE6E52714DD2C0FB40 /* CardTextParser.swift */; };
 		26A1A12CA42CEAC868AFCD17 /* PrintingResolverTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 34DE9B6934C68333CAB10C9D /* PrintingResolverTests.swift */; };
 		CE204B3FB691AD201E4DD936 /* PrintingSearchTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4AAA9DE9B0B408B256F3111C /* PrintingSearchTests.swift */; };
+		96EE56B4498ECD90E089B4AC /* PrintingDecision.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8F1184D4E3C347C1D016C434 /* PrintingDecision.swift */; };
+		125A70BC6F76A094F27D5F23 /* PrintingResolver.swift in Sources */ = {isa = PBXBuildFile; fileRef = F1548A533BA8183CD9CC089C /* PrintingResolver.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -97,6 +99,8 @@
 		4E7AEFBE6E52714DD2C0FB40 /* CardTextParser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CardTextParser.swift; sourceTree = "<group>"; };
 		34DE9B6934C68333CAB10C9D /* PrintingResolverTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PrintingResolverTests.swift; sourceTree = "<group>"; };
 		4AAA9DE9B0B408B256F3111C /* PrintingSearchTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PrintingSearchTests.swift; sourceTree = "<group>"; };
+		8F1184D4E3C347C1D016C434 /* PrintingDecision.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PrintingDecision.swift; sourceTree = "<group>"; };
+		F1548A533BA8183CD9CC089C /* PrintingResolver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PrintingResolver.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -195,6 +199,8 @@
 				0D9935CAAEB28BD6FE9AB052 /* Valuation.swift */,
 				E846E969CDA1AD2B940E1461 /* OCREvidence.swift */,
 				4E7AEFBE6E52714DD2C0FB40 /* CardTextParser.swift */,
+				8F1184D4E3C347C1D016C434 /* PrintingDecision.swift */,
+				F1548A533BA8183CD9CC089C /* PrintingResolver.swift */,
 			);
 			path = Domain;
 			sourceTree = "<group>";
@@ -415,6 +421,8 @@
 				8D3839C9D91266F0C89809EF /* AppServices.swift in Sources */,
 				8B00F11FA43CBDA1BE021267 /* OCREvidence.swift in Sources */,
 				9196A22555CD579DD939DC28 /* CardTextParser.swift in Sources */,
+				96EE56B4498ECD90E089B4AC /* PrintingDecision.swift in Sources */,
+				125A70BC6F76A094F27D5F23 /* PrintingResolver.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

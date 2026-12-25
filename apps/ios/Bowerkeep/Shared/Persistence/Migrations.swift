@@ -133,6 +133,17 @@ extension AppDatabase {
                 PRAGMA user_version = 3;
                 """)
         }
+        migrator.registerMigration("v4-printing-searches") { db in
+            try db.execute(sql: """
+                CREATE TABLE printingSearches (
+                    queryKey BLOB NOT NULL CHECK (length(queryKey) = 32),
+                    printingID BLOB NOT NULL REFERENCES printings(id),
+                    cachedAt REAL NOT NULL,
+                    PRIMARY KEY (queryKey, printingID)
+                ) STRICT;
+                PRAGMA user_version = 4;
+                """)
+        }
         return migrator
     }
 }

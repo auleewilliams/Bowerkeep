@@ -1,6 +1,6 @@
 import Foundation
 
-struct ScryfallCatalog: CardCatalog {
+struct ScryfallCatalog: PrintingCatalog {
     let client: ScryfallClient
     let cache: any CatalogCache
     var now: @Sendable () -> Date = { .now }
@@ -21,6 +21,35 @@ struct ScryfallCatalog: CardCatalog {
         let alias = title.lowercased().precomposedStringWithCanonicalMapping
         let hits = try await cache.cachedPrintings(for: .fuzzy(alias))
         return try await lookup(hits, alias: alias) { try await client.fuzzy(name: title) }
+    }
+
+    func allPrintings(of printing: CardPrinting) async throws -> CatalogResult {
+        try Task.checkCancellation()
+        guard printing.isSelectable else { throw CatalogError.invalidQuery }
+        let hits = try await cache.cachedPrintings(for: .editions(printing))
+        let date = now()
+        let previous = hits.map(\.printing)
+        if previous.contains(where: { $0.hasSameIdentity(as: printing) }),
+           hits.allSatisfy({ $0.isFresh(at: date) }) {
+            return CatalogResult(printings: previous, isStale: false)
+        }
+
+        do {
+            let response = try await client.editions(of: printing)
+            try Task.checkCancellation()
+            let results = try response.map { try $0.printing() }
+            let retrieved = now()
+            try await cache.cacheEditionSearch(
+                results, for: printing, at: retrieved, prices: response.flatMap { $0.priceRecords(at: retrieved) }
+            )
+            return CatalogResult(printings: results, isStale: false)
+        } catch let error as CatalogError {
+            // A named result can still be reviewed offline. Never mark a partial
+            // set of individually cached printings as a complete search.
+            var available = previous
+            if !available.contains(where: { $0.id == printing.id }) { available.append(printing) }
+            return CatalogResult(printings: available, isStale: true, warning: error)
+        }
     }
 
     private func lookup(
