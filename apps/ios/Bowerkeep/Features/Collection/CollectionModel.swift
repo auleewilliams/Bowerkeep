@@ -47,8 +47,7 @@ final class CollectionModel {
         let token = UUID()
         refreshID = token
         do {
-            let latest = try await repository.groups(matching: .init())
-            let locations = try await repository.decks(includeDeleted: false)
+            let (latest, locations) = try await repository.inventorySnapshot()
             let ids = Set(latest.map(\.printing.id))
             // Missing market data must never prevent access to the inventory.
             let snapshot = try? await valuation?.cached(for: ids)
@@ -75,24 +74,24 @@ final class CollectionModel {
         _ printing: CardPrinting, finish: CardFinish, condition: CardCondition,
         to location: InventoryLocation, quantity: Int
     ) async throws -> [OwnedCardCopy] {
-        let added = try await repository.add(
-            printing, finish: finish, condition: condition, to: location, quantity: quantity
-        )
+        let added = try await write {
+            try await repository.add(
+                printing, finish: finish, condition: condition, to: location, quantity: quantity
+            )
+        }
         await refreshAfterWrite()
         return added
     }
 
     func edit(_ copy: OwnedCardCopy, finish: CardFinish, condition: CardCondition) async throws -> OwnedCardCopy {
-        let changed = try await repository.update(
-            copy.id, .edit(finish: finish, condition: condition), matchingRevision: copy.sync.revision
-        )
+        let changed = try await update(copy, .edit(finish: finish, condition: condition))
         await refreshAfterWrite()
         return changed
     }
 
     func move(_ copy: OwnedCardCopy, to destination: InventoryLocation) async throws -> OwnedCardCopy {
-        guard destination != copy.location else { return copy }
-        let changed = try await repository.update(copy.id, .move(destination), matchingRevision: copy.sync.revision)
+        let changed = try await update(copy, .move(destination))
+        guard changed.sync.revision != copy.sync.revision else { return changed }
         lastMove = LastMove(original: copy, revision: changed.sync.revision)
         await refreshAfterWrite(keepingMove: true)
         return changed
@@ -106,15 +105,39 @@ final class CollectionModel {
         guard let lastMove else { return }
         dismissUndo()
         let copy = lastMove.original
-        _ = try await repository.update(
-            copy.id, .undoMove(to: copy.location, commander: copy.isCommander), matchingRevision: lastMove.revision
+        _ = try await update(
+            copy, .undoMove(to: copy.location, commander: copy.isCommander), revision: lastMove.revision
         )
         await refreshAfterWrite()
     }
 
     func delete(_ copy: OwnedCardCopy) async throws {
-        _ = try await repository.update(copy.id, .delete, matchingRevision: copy.sync.revision)
+        _ = try await update(copy, .delete)
         await refreshAfterWrite()
+    }
+
+    private func update(
+        _ copy: OwnedCardCopy, _ change: CopyChange, revision: Int64? = nil
+    ) async throws -> OwnedCardCopy {
+        try await write {
+            try await repository.update(copy.id, change, matchingRevision: revision ?? copy.sync.revision)
+        }
+    }
+
+    private func write<Result: Sendable>(_ operation: @MainActor () async throws -> Result) async throws -> Result {
+        do {
+            return try await operation()
+        } catch let failure as InventoryError {
+            switch failure {
+            case .staleCopy, .missingCopy, .invalidLocation:
+                // The copy or its destination changed elsewhere. Preserve the
+                // original failure and present the current inventory without retrying.
+                try? await reload()
+            default:
+                break
+            }
+            throw failure
+        }
     }
 
     private func refreshAfterWrite(keepingMove: Bool = false) async {

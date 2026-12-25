@@ -9,6 +9,7 @@ protocol CollectionRepository: Sendable {
     func update(_ id: UUID, _ change: CopyChange, matchingRevision: Int64?) async throws -> OwnedCardCopy
     func copies(of printingID: UUID?, includeDeleted: Bool) async throws -> [OwnedCardCopy]
     func groups(matching query: InventoryQuery) async throws -> [InventoryGroup]
+    func inventorySnapshot() async throws -> (groups: [InventoryGroup], decks: [Deck])
     func createDeck(named name: String) async throws -> Deck
     func decks(includeDeleted: Bool) async throws -> [Deck]
     func deleteDeck(_ id: UUID) async throws
