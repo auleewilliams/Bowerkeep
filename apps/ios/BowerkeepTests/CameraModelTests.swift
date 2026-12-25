@@ -463,3 +463,89 @@ extension CameraModelTests {
         #expect(received == [first.evidence, low.evidence, reading.evidence])
     }
 }
+
+extension CameraModelTests {
+    @Test(arguments: [false, true])
+    func aHeldCardCannotFileAgainWhenOCREvidenceImprovesAfterReview(deferPartial: Bool) async throws {
+        let source = CameraDouble()
+        let store = try AppDatabase()
+        let catalog = SessionCatalog()
+        let services = AppServices(database: store, cards: CatalogStub(), rates: CatalogStub(), isExpensive: { true })
+        var confirmations = 0
+        let session = ScanSessionModel(
+            repository: store, recognizer: PrintingResolver(catalog: catalog), valuation: services.valuation
+        ) { confirmations += 1 }
+        await session.prepare()
+        var receipt: Task<Void, Never>?
+        let camera = ScanCameraModel(permission: AccessResult(access: .authorized), camera: source) { id, evidence in
+            receipt = Task { await session.accept(evidence, captureID: id) }
+        }
+        let footer = reading.footer + [.init(text: "R 0042", confidence: 0.98)]
+        let exact = CameraText(title: reading.title, footer: footer)
+        let typo = CameraText(title: [.init(text: "Rlver Gate", confidence: 0.94)], footer: footer)
+        await camera.start()
+        let send = try #require(source.callbacks.last)
+        if deferPartial {
+            send(.capturing)
+            send(.recognized(exact))
+            await receipt?.value
+            #expect(session.count == 1)
+        }
+        for _ in 0..<3 { send(.live(typo, stable: true)) }
+        send(.capturing)
+        send(.recognized(CameraText(title: [], footer: footer)))
+        await receipt?.value
+        try #require(session.review?.candidates.first?.id == catalog.river.id)
+        camera.stop()
+        if deferPartial {
+            await session.deferChoice()
+        } else {
+            await session.choosePrinting(catalog.river.id)
+        }
+        let original = try #require(session.recent.first)
+        #expect(session.count == 1)
+        await camera.start()
+        let resume = try #require(source.callbacks.last)
+        for _ in 0..<3 { resume(.live(exact, stable: true)) }
+        resume(.capturing)
+        resume(.recognized(exact))
+        await receipt?.value
+        #expect(session.canScan)
+        #expect(session.count == 1)
+        #expect(session.unresolvedCount == (deferPartial ? 1 : 0))
+        #expect(confirmations == 1)
+        let once = try await store.copies(of: nil, includeDeleted: true)
+        #expect(once.map(\.id) == [original.id])
+
+        camera.shutter()
+        resume(.capturing)
+        resume(.recognized(exact))
+        await receipt?.value
+        #expect(session.count == 2)
+        #expect(confirmations == 2)
+        let intentional = try await store.copies(of: nil, includeDeleted: true)
+        #expect(Set(intentional.map(\.id)).count == 2)
+        #expect(intentional.allSatisfy { $0.printingID == catalog.river.id })
+    }
+
+    @Test func aChangedCopyrightYearMustReachTheResolverEvenForTheSameSetAndNumber() async throws {
+        let source = CameraDouble()
+        var evidence: [CardEvidence] = []
+        let camera = ScanCameraModel(permission: AccessResult(access: .authorized), camera: source) { _, input in
+            evidence.append(input)
+        }
+        await camera.start()
+        let send = try #require(source.callbacks.last)
+        for year in [2026, 1999] {
+            let footer = reading.footer + [
+                .init(text: "R 0042", confidence: 0.97), .init(text: "© \(year)", confidence: 0.94)
+            ]
+            send(.capturing)
+            send(.recognized(CameraText(title: reading.title, footer: footer)))
+        }
+        #expect(evidence.compactMap(\.copyrightYear.value) == [2026, 1999])
+        let last = try #require(evidence.last)
+        let decision = try await PrintingResolver(catalog: SessionCatalog()).recognize(last)
+        #expect(decision.reviewDetails?.reason == .conflictingEvidence)
+    }
+}

@@ -4,7 +4,7 @@ import Testing
 @testable import Bowerkeep
 
 /// Scripted printings, with the production parser, resolver and in-memory inventory.
-private struct SessionCatalog: PrintingCatalog {
+struct SessionCatalog: PrintingCatalog {
     let river = CardPrinting.fixture(name: "River Gate", number: "42", finishes: [.nonfoil])
     let glade = CardPrinting.fixture(name: "Green Glade", number: "91", finishes: [.nonfoil, .foil, .etched])
     let other = CardPrinting.fixture(name: "River Gate", setCode: "RIV", number: "9", finishes: [.foil])
@@ -360,18 +360,23 @@ struct ScanSessionTests {
         #expect(gate.observe("River Gate", focusStable: true, exposureStable: true) == true)
     }
 }
-/// Hold the first response at a deterministic point while later still callbacks arrive.
+/// Hold one response at a deterministic point while later still callbacks arrive.
 private actor HeldRecognition: PrintingRecognizing {
     let catalog: SessionCatalog
     private let started = AsyncStream<Void>.makeStream()
     private let resume = AsyncStream<Void>.makeStream()
     private(set) var titles: [String] = []
 
-    init(_ catalog: SessionCatalog) { self.catalog = catalog }
+    let holdAt: Int
+
+    init(_ catalog: SessionCatalog, holdAt: Int = 1) {
+        self.catalog = catalog
+        self.holdAt = holdAt
+    }
 
     func recognize(_ input: CardEvidence) async throws -> PrintingDecision {
         titles.append(input.title.value ?? "")
-        if titles.count == 1 {
+        if titles.count == holdAt {
             started.continuation.finish()
             for await _ in resume.stream {}
         }
@@ -911,5 +916,58 @@ extension ScanSessionTests {
         await model.manualSelection().choose(catalog.other)
         #expect(model.recent.first?.id == event)
         #expect(model.recent.first?.printing == catalog.other)
+    }
+}
+
+extension ScanSessionTests {
+    @Test func theSummaryCannotMistakeADuplicateDeckForAnotherDeckOrLooseCollection() async throws {
+        let store = try AppDatabase()
+        var decks: [Deck] = []
+        for name in ["Collection", "Morning mist", "Morning mist", "Morning mist (deck 1)"] {
+            decks.append(try await store.createDeck(named: name))
+        }
+        let model = scanner(store)
+        await model.prepare()
+        var labels: Set<String> = [model.destinationName]
+        for deck in decks {
+            model.configure(destination: .deck(deck.id), condition: .played)
+            let name = model.destinationName
+            #expect(!name.isEmpty)
+            #expect(name.contains(deck.name))
+            #expect(!labels.contains(name))
+            labels.insert(name)
+            await model.selectManually(catalog.river)
+            await model.end()
+            #expect(model.showingSummary)
+            #expect(model.destinationName == name)
+            #expect(model.recent.first?.copy.location == .deck(deck.id))
+            model.scanAgain()
+        }
+        #expect(labels.count == decks.count + 1)
+    }
+}
+
+extension ScanSessionTests {
+    @Test func manualReviewLeavesUndoAvailableWhileTheNextQueuedCardIsStillResolving() async throws {
+        let store = try AppDatabase()
+        let resolver = HeldRecognition(catalog, holdAt: 2)
+        let service = AppServices(database: store, cards: CatalogStub(), rates: CatalogStub(), isExpensive: { true })
+        let model = ScanSessionModel(repository: store, recognizer: resolver, valuation: service.valuation)
+        await model.prepare()
+        await model.accept(CardEvidence(face: .front), captureID: UUID())
+        let search = model.manualSelection()
+        await model.accept(reading(catalog.glade), captureID: UUID())
+        let selection = Task { await search.choose(catalog.river) }
+        await resolver.waitForStart()
+        #expect(model.count == 1)
+        #expect(!model.needsChoice)
+        #expect(model.canUndo)
+        await model.undo()
+        #expect(model.count == 0)
+        await resolver.release()
+        await selection.value
+        #expect(model.finishPrinting == catalog.glade)
+        let stored = try await store.copies(of: nil, includeDeleted: false)
+        #expect(stored.isEmpty)
     }
 }

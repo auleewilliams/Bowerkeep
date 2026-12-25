@@ -142,6 +142,42 @@ final class ScanSessionFlowTests: XCTestCase {
     }
 
     @MainActor
+    func testCompetingPrintingsShowTheFinishBeforeEitherCanFile() {
+        let app = launch(["-BowerkeepCompetingScans"])
+        tap(app.buttons["camera.shutter"])
+        let candidates = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'scan.candidate.TST.42'"))
+        XCTAssertTrue(candidates.element(boundBy: 1).waitForExistence(timeout: 15))
+        XCTAssertEqual(candidates.count, 2)
+        let a = candidates.element(boundBy: 0)
+        let b = candidates.element(boundBy: 1)
+        capture(app, "Competing scan matches")
+        XCTAssertNotEqual(a.identifier, b.identifier)
+        let etched = a.label.contains("Etched") ? a : b
+        XCTAssertTrue(etched.label.contains("Etched"))
+        XCTAssertTrue((a.label.contains("Etched") ? b : a).label.contains("Non-foil"))
+        tap(app.buttons["scan.search"])
+        let field = app.textFields["search.query"]
+        tap(field)
+        field.typeText("River Gate")
+        tap(app.buttons["search.submit"])
+        let choices = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'search.choose.TST.42'"))
+        XCTAssertTrue(choices.element(boundBy: 1).waitForExistence(timeout: 15))
+        XCTAssertEqual(choices.count, 2)
+        let x = choices.element(boundBy: 0)
+        let y = choices.element(boundBy: 1)
+        XCTAssertNotEqual(x.identifier, y.identifier)
+        let selected = x.label.contains("Etched") ? x : y
+        XCTAssertTrue(selected.label.contains("Etched"))
+        XCTAssertTrue((x.label.contains("Etched") ? y : x).label.contains("Non-foil"))
+        if !selected.isHittable { app.swipeUp() }
+        tap(selected)
+        check(app.buttons["scan.configure"], value: "1 card filed")
+        tap(app.buttons["scan.done"])
+        check(app.staticTexts["summary.count"], label: "1 card filed")
+        check(app.staticTexts["summary.unresolved"], label: "0 unresolved")
+    }
+
+    @MainActor
     private func tap(_ element: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
         // A single accessibility snapshot can take several seconds on the hosted
         // simulator. Require all three conditions together before sending a tap.

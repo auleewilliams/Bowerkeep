@@ -101,7 +101,15 @@ struct SimulatedCatalog: PrintingCatalog {
         }
     }()
 
-    var cards: [CardPrinting] { [printing, glade, long] + harbour }
+    private let competing = CardPrinting(
+        id: UUID(), oracleID: UUID(), name: "River Gate", setCode: "TST", setName: "Test Edition",
+        collectorNumber: "42", language: "en", typeLine: "Land", finishes: [.etched], imageURL: nil
+    )
+    private let includeCompeting: Bool
+
+    init(includeCompeting: Bool = false) { self.includeCompeting = includeCompeting }
+
+    var cards: [CardPrinting] { [printing, glade, long] + harbour + (includeCompeting ? [competing] : []) }
 
     func fuzzy(name: String) async throws -> CatalogResult {
         let matches = cards.filter { $0.name.localizedCaseInsensitiveContains(name) }
@@ -131,7 +139,7 @@ enum ExampleCollection {
 
     static func open(arguments: [String]) async throws -> AppServices {
         let store = try AppDatabase()
-        let catalog = SimulatedCatalog()
+        let catalog = SimulatedCatalog(includeCompeting: arguments.contains("-BowerkeepCompetingScans"))
         let now = Date.now
         let quotes = CardFinish.allCases.map { finish in
             PriceRecord(
