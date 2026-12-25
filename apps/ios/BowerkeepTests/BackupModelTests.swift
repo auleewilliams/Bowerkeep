@@ -1,0 +1,177 @@
+import Foundation
+import Testing
+@testable import Bowerkeep
+
+@MainActor
+struct BackupModelTests {
+    private struct Folder {
+        let url = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        var live: URL { url.appending(path: "library.sqlite") }
+
+        init() throws {
+            try FileManager.default.createDirectory(at: url, withIntermediateDirectories: false)
+        }
+
+        func remove() {
+            try? FileManager.default.removeItem(at: url)
+        }
+    }
+
+    @Test func onlyACompletedShareRecordsTheVerifiedSnapshotAndRemovesItsOwnFile() async throws {
+        let folder = try Folder()
+        defer { folder.remove() }
+        let store = try AppDatabase(url: folder.live, exportDirectory: folder.url)
+        let model = BackupModel(service: store)
+        let card = CardPrinting.fixture()
+        _ = try await store.add(card, finish: .foil, condition: .played, to: .collection, quantity: 2)
+        await model.load()
+        #expect(model.lastBackup == nil)
+        await model.create()
+        let first = try #require(model.exportURL)
+        #expect(FileManager.default.fileExists(atPath: first.path))
+        #expect(model.lastBackup == nil)
+        await model.finishSharing(first, completed: false)
+        #expect(!FileManager.default.fileExists(atPath: first.path))
+        #expect(model.exportURL == nil)
+        #expect(model.lastBackup == nil)
+
+        let before = Date.now
+        await model.create()
+        let second = try #require(model.exportURL)
+        let after = Date.now
+        _ = try await store.add(card, finish: .foil, condition: .played, to: .collection, quantity: 3)
+        await model.finishSharing(first, completed: true)
+        await model.finishSharing(folder.live, completed: true)
+        #expect(model.exportURL == second)
+        #expect(model.lastBackup == nil)
+        #expect(FileManager.default.fileExists(atPath: second.path))
+        #expect(FileManager.default.fileExists(atPath: folder.live.path))
+        await model.finishSharing(second, completed: true)
+        #expect(!FileManager.default.fileExists(atPath: second.path))
+        let receipt = try #require(model.lastBackup)
+        #expect(receipt.copies == 2)
+        #expect((before...after).contains(receipt.createdAt))
+        let reopened = BackupModel(service: try AppDatabase(url: folder.live))
+        await reopened.load()
+        #expect(reopened.lastBackup == receipt)
+        let copies = try await store.copies(of: nil, includeDeleted: false)
+        #expect(copies.count == 5)
+    }
+
+    @Test func restoreRequiresTheLatestExplicitConfirmationAndCannotRunTwice() async throws {
+        let folder = try Folder()
+        defer { folder.remove() }
+        let store = try AppDatabase(url: folder.live, exportDirectory: folder.url)
+        let model = BackupModel(service: store)
+        let original = try await store.createDeck(named: "Moss")
+        _ = try await store.add(.fixture(), finish: .foil, condition: .played, to: .deck(original.id), quantity: 2)
+        let file = try await store.createBackup()
+        let later = try await store.createDeck(named: "After snapshot")
+        await model.inspect(file)
+        let cancelled = try #require(model.inspection)
+        #expect(cancelled.schemaVersion == AppDatabase.migrations.migrations.count)
+        #expect(cancelled.copies == 2)
+        #expect(cancelled.decks == 1)
+        let unchanged = try await store.decks(includeDeleted: false)
+        #expect(unchanged.contains(later))
+        await model.cancel(cancelled)
+        #expect(model.inspection == nil)
+        let candidate = BackupFiles(live: folder.live).candidate
+        #expect(!FileManager.default.fileExists(atPath: candidate.path))
+        let cancelledResult = await model.confirm(cancelled)
+        #expect(!cancelledResult)
+
+        await model.inspect(file)
+        let stale = try #require(model.inspection)
+        await model.inspect(file)
+        let latest = try #require(model.inspection)
+        #expect(latest.id != stale.id)
+        await model.cancel(stale)
+        let staleResult = await model.confirm(stale)
+        #expect(!staleResult)
+        #expect(model.inspection == latest)
+        let current = try await store.decks(includeDeleted: false)
+        #expect(current.contains(later))
+        let restored = await model.confirm(latest)
+        #expect(restored)
+        #expect(model.inspection == nil)
+        #expect(model.notice == .restored)
+        let saved = try await store.decks(includeDeleted: false)
+        #expect(saved == [original])
+        let latestDeck = try await store.createDeck(named: "After import")
+        let replayed = await model.confirm(latest)
+        #expect(!replayed)
+        let final = try await store.decks(includeDeleted: false)
+        #expect(final.contains(latestDeck))
+    }
+
+    @Test func badDocumentsAndFailedInstallationNeverReportSuccessOrRemoveEdits() async throws {
+        enum Interruption: Error { case simulated }
+        let folder = try Folder()
+        defer { folder.remove() }
+        let store = try AppDatabase(url: folder.live, exportDirectory: folder.url, backupCheckpoint: { point in
+            if point == .afterInstall { throw Interruption.simulated }
+        })
+        let model = BackupModel(service: store)
+        let file = try await store.createBackup()
+        let later = try await store.createDeck(named: "Still here")
+        let invalid = folder.url.appending(path: "invalid.bowerkeep")
+        try Data("not a database".utf8).write(to: invalid)
+        await model.inspect(invalid)
+        #expect(model.inspection == nil)
+        #expect(model.notice == .invalidBackup)
+        #expect(!FileManager.default.fileExists(atPath: BackupFiles(live: folder.live).candidate.path))
+        await model.inspect(file)
+        let report = try #require(model.inspection)
+        #expect(model.notice == nil)
+        let success = await model.confirm(report)
+        #expect(!success)
+        #expect(model.inspection == nil)
+        #expect(model.notice == .restoreFailed)
+        #expect(!model.busy)
+        let latest = try await store.createDeck(named: "Still writable")
+        let saved = try await store.decks(includeDeleted: false)
+        #expect(saved.contains(later))
+        #expect(saved.contains(latest))
+    }
+
+    @Test func cancellationKeepsTheLastCompletedReceiptAndRestoreReloadsTheImportedState() async throws {
+        let folder = try Folder()
+        defer { folder.remove() }
+        let store = try AppDatabase(url: folder.live, exportDirectory: folder.url)
+        let model = BackupModel(service: store)
+        await model.create()
+        let first = try #require(model.exportURL)
+        let saved = folder.url.appending(path: "saved.bowerkeep")
+        try FileManager.default.copyItem(at: first, to: saved)
+        await model.finishSharing(first, completed: true)
+        let receipt = try #require(model.lastBackup)
+        #expect(receipt.copies == 0)
+        _ = try await store.add(.fixture(), finish: .foil, condition: .played, to: .collection, quantity: 2)
+        await model.create()
+        let second = try #require(model.exportURL)
+        await model.finishSharing(second, completed: false)
+        #expect(model.lastBackup == receipt)
+        #expect(FileManager.default.fileExists(atPath: saved.path))
+        // Even a valid SQLite backup is ineligible when selected as a CSV.
+        let csv = folder.url.appending(path: "collection.csv")
+        try FileManager.default.copyItem(at: saved, to: csv)
+        await model.inspect(csv)
+        #expect(model.inspection == nil)
+        #expect(model.notice == .invalidBackup)
+        #expect(model.lastBackup == receipt)
+        let before = try await store.copies(of: nil, includeDeleted: false)
+        #expect(before.count == 2)
+        await model.inspect(saved)
+        let report = try #require(model.inspection)
+        #expect(report.copies == 0)
+        let restored = await model.confirm(report)
+        #expect(restored)
+        #expect(model.lastBackup == nil)
+        #expect(model.notice == .restored)
+        let after = try await store.copies(of: nil, includeDeleted: false)
+        #expect(after.isEmpty)
+        #expect(FileManager.default.fileExists(atPath: saved.path))
+        #expect(FileManager.default.fileExists(atPath: csv.path))
+    }
+}
