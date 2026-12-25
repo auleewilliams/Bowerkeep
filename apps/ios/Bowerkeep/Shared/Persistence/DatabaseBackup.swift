@@ -48,8 +48,12 @@ extension AppDatabase: BackupService {
             throw InventoryError.invalidRecord
         }
         try writeSnapshot(to: files.current, phase: .writingRollback)
+        let rollbackDigest = try BackupFiles.digest(of: files.current)
         try backupCheckpoint(.beforeInstall)
-        guard try BackupFiles.digest(of: files.candidate) == snapshot.digest else {
+        // Even a structurally valid rollback could have lost an edit. Keep the
+        // original writer open unless both private files are exactly as verified.
+        guard try BackupFiles.digest(of: files.candidate) == snapshot.digest,
+              try BackupFiles.digest(of: files.current) == rollbackDigest else {
             throw InventoryError.invalidRecord
         }
         try Task.checkCancellation()

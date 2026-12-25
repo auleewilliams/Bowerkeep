@@ -16,8 +16,8 @@ Inspection copies a selected regular file into a private staging directory. Only
 
 On confirmation the database actor performs the following steps without suspending.
 
-1. Recheck the candidate. Snapshot and verify the current database, including edits made since inspection.
-2. Close the writer. Move the verified current snapshot to a private pending file, then atomically rename the staged database over the live path.
+1. Recheck the candidate. Snapshot and verify the current database, including edits made since inspection. Record a digest of the verified rollback snapshot.
+2. Compare both staged files with their recorded digests immediately before closing the writer. Any change aborts the operation with the original collection still open. Otherwise close the writer, move the verified current snapshot to a private pending file, then atomically rename the staged database over the live path.
 3. Reopen and verify the replacement. Exercise the writer with a zero-row update and compare the installed bytes with the digest from inspection. Rename the pending file to the retained rollback path as the final commit. Adopt the restored database's origin device identity.
 4. If installation fails, recover the pending file and reopen the original collection. Launch also checks for the pending file before opening or creating any database. A process interruption before confirmation completes therefore recovers the old collection.
 
