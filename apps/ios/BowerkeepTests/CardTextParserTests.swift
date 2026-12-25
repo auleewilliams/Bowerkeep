@@ -294,6 +294,34 @@ struct CardTextParserTests {
         #expect(card.collectorNumber.needsReview)
     }
 
+    @Test(arguments: ["P 0099★EN", "P 0099★ EN", "P 0099 ★EN", "P 0099 ★ EN"])
+    func spacingAroundAnAmbiguousStarCannotChangeTheCollectorHint(_ raw: String) {
+        let source = OCRLine(.footer, raw, confidence: 0.99)
+        let card = CardTextParser.parse([source])
+        #expect(card.collectorNumber.value == "99")
+        #expect(card.collectorNumber.sources == [source])
+        #expect(card.collectorNumber.needsReview)
+        #expect(card.language.value == "en")
+        #expect(card.language.sources == [source])
+    }
+
+    @Test(arguments: ["004 2/269 R", "0 042a/269 U", "TST • EN 004 2/269", "00\n42/269 M"])
+    func aSplitNumeratorCannotLeaveATrustedTrailingFraction(_ raw: String) {
+        let source = OCRLine(.footer, raw, confidence: 0.99)
+        let number = CardTextParser.parse([source]).collectorNumber
+        #expect(number.needsReview)
+        #expect(number.sources == [source])
+    }
+
+    @Test(arguments: ["© 2024 042/269 R", "© 1993 – 2024 042/269 R", "(c) 2024 042/269"])
+    func aCopyrightDateIsSeparateFromTheNextCompleteFraction(_ raw: String) {
+        let source = OCRLine(.footer, raw, confidence: 0.99)
+        let card = CardTextParser.parse([source])
+        #expect(card.copyrightYear.value == 2024)
+        #expect(card.collectorNumber.value == "42")
+        #expect(!card.collectorNumber.needsReview)
+    }
+
     @Test(arguments: ["R 0042 40K • EN", "R 0042 40K★EN", "R 0042 TX1 • EN"])
     func anIndependentMarkedSetKeepsAClearCollectorIntact(_ raw: String) {
         let source = OCRLine(.footer, raw, confidence: 0.96)
