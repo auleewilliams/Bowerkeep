@@ -35,22 +35,28 @@ final class CollectionFlowTests: XCTestCase {
 
     @MainActor
     private static func close(_ app: XCUIApplication) {
-        if app.state == .runningForeground {
+        let wasForeground = app.state == .runningForeground
+        if wasForeground {
             XCUIDevice.shared.press(.home)
-            // The app may enter either background state while XCTest is
-            // communicating with the simulator. Check one current snapshot
-            // instead of comparing results from opposite sides of a transition.
-            if !app.wait(for: .runningBackground, timeout: 1) {
-                _ = app.wait(for: .runningBackgroundSuspended, timeout: 10)
+            // On a busy simulator XCTest can still report foreground after
+            // SpringBoard appears. Observe both background states as it settles.
+            let deadline = ContinuousClock.now + .seconds(45)
+            while app.state == .runningForeground && ContinuousClock.now < deadline {
+                _ = app.wait(for: .runningBackground, timeout: 1)
             }
-            let background = app.state
+        }
+        // Reap this process before reporting a failure. Otherwise a failed
+        // assertion aborts teardown and the next test inherits a live app.
+        let background = app.state
+        if background != .notRunning { app.terminate() }
+        let terminated = app.wait(for: .notRunning, timeout: 15)
+        if wasForeground {
             XCTAssertTrue(
                 background == .runningBackground || background == .runningBackgroundSuspended,
                 "Unexpected state after Home: \(background.rawValue)"
             )
         }
-        if app.state != .notRunning { app.terminate() }
-        XCTAssertTrue(app.wait(for: .notRunning, timeout: 15))
+        XCTAssertTrue(terminated)
     }
 
     @MainActor
@@ -354,8 +360,9 @@ final class CollectionFlowTests: XCTestCase {
         let collection = app.buttons["tab.collection"]
         let tabs = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'tab.'"))
         XCTAssertEqual(tabs.count, 4)
-        XCTAssertTrue(collection.isSelected)
-        let bottom = collection.frame.maxY
+        let selectedTab = try collection.snapshot()
+        XCTAssertTrue(selectedTab.isSelected)
+        let bottom = selectedTab.frame.maxY
         tap(app.buttons["collection.row.TST.42"].firstMatch)
         let back = app.buttons["detail.back"]
         XCTAssertTrue(back.waitForExistence(timeout: 10))
@@ -365,8 +372,9 @@ final class CollectionFlowTests: XCTestCase {
             let action = app.buttons[identifier]
             XCTAssertTrue(action.waitForExistence(timeout: 5))
             XCTAssertTrue(action.isHittable)
-            XCTAssertGreaterThanOrEqual(action.frame.height, 44)
-            XCTAssertLessThanOrEqual(action.frame.maxY, bottom)
+            let frame = action.frame
+            XCTAssertGreaterThanOrEqual(frame.height, 44)
+            XCTAssertLessThanOrEqual(frame.maxY, bottom)
         }
         tap(back)
         XCTAssertTrue(collection.waitForExistence(timeout: 10))
