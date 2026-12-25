@@ -315,6 +315,52 @@ struct PrintingSearchTests {
         #expect(lookups == 1)
     }
 
+    @Test(arguments: [true, false])
+    func viewAllCannotHideANewlyCachedEditionBehindAFreshSearch(_ withOracle: Bool) async throws {
+        let store = try AppDatabase()
+        let a = UUID()
+        let b = UUID()
+        let c = UUID()
+        let first = card(a, withOracle: withOracle)
+        let initial = [first, card(b, number: "59", withOracle: withOracle)]
+        let extra = card(c, number: "60", withOracle: withOracle)
+        let source = CatalogStub([CatalogStub.reply(first), list(initial, total: 2)])
+        let service = catalog(store, source)
+        let named = try await service.fuzzy(name: "Dawn & Dusk")
+        let seed = try #require(named.printings.first)
+        let complete = try await service.allPrintings(of: seed)
+        #expect(Set(complete.printings.map(\.id)) == [a, b])
+        let update = CatalogStub([CatalogStub.list([extra])])
+        let learned = try await catalog(store, update, at: 100).batch(ids: [c])
+        #expect(learned.printings.map(\.id) == [c])
+
+        let offline = CatalogStub()
+        let oldPage = CatalogStub([list(initial, total: 2)])
+        for (stub, warning) in [(offline, CatalogError.unavailable), (oldPage, CatalogError.malformed)] {
+            let result = try await catalog(store, stub, at: 200).allPrintings(of: seed)
+            #expect(Set(result.printings.map(\.id)) == [a, b, c])
+            #expect(result.warning == warning)
+            #expect(result.isStale)
+            let calls = await stub.requests.count
+            #expect(calls == 1)
+            let saved = try await store.cachedPrintings(for: .editions(seed))
+            #expect(saved.allSatisfy { $0.cachedAt == Date(timeIntervalSinceReferenceDate: 0) })
+            #expect(Set(saved.map(\.printing.id)) == [a, b])
+        }
+
+        let reconnect = CatalogStub([list(initial + [extra], total: 3)])
+        let current = try await catalog(store, reconnect, at: 300).allPrintings(of: seed)
+        #expect(Set(current.printings.map(\.id)) == [a, b, c])
+        #expect(current.warning == nil)
+        #expect(!current.isStale)
+        let recent = CatalogStub()
+        let reused = try await catalog(store, recent, at: 400).allPrintings(of: seed)
+        #expect(reused.printings == current.printings)
+        #expect(reused.warning == nil)
+        let traffic = await recent.requests.count
+        #expect(traffic == 0)
+    }
+
     /// Install the second result at the HTTP suspension point without timers or a live request.
     private struct InterleavedLookup: HTTPTransport {
         let store: AppDatabase

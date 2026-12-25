@@ -319,7 +319,9 @@ struct PrintingResolverTests {
         #expect(result == .ready(base, .nonfoil))
     }
 
-    @Test(arguments: ["a/269", "s•EN", "★ EN", "a TST • EN", "2 TST • EN", "- 2", "†/269 R"])
+    @Test(arguments: [
+        "a/269", "s•EN", "★ EN", "★EN", "★en Sample Artist", "a TST • EN", "2 TST • EN", "- 2", "†/269 R"
+    ])
     func aDetachedCollectorPartCanShareAnObservationWithOtherFooterText(_ tail: String) async throws {
         let base = card(number: "42")
         let name = OCRLine(.title, base.name, confidence: 1)
@@ -337,6 +339,41 @@ struct PrintingResolverTests {
             #expect(decision.reviewDetails?.reason == .conflictingEvidence)
             #expect(decision.reviewDetails?.candidates.map(\.id) == [base.id])
         }
+    }
+
+    @Test(arguments: ["TST • EN 004", "TST★EN 00 ", "TST • EN\n004"])
+    func aSplitNumeratorAfterTheSetCannotSelectTheTrailingDigit(_ footer: String) async throws {
+        let base = card(number: "2")
+        let name = OCRLine(.title, base.name, confidence: 1)
+        let number = OCRLine(.footer, "2/269 R", confidence: 0.99)
+        let prefix = OCRLine(.footer, footer, confidence: 0.95)
+        let resolver = PrintingResolver(catalog: ResolutionCatalog(exact: [base]))
+        for lines in [[name, number, prefix], [name, prefix, number]] {
+            let input = CardTextParser.parse(lines)
+            #expect(input.setCode.value == "TST")
+            #expect(input.collectorNumber.value == "2")
+            #expect(input.collectorNumber.needsReview)
+            #expect(input.collectorNumber.sources.contains(prefix))
+            #expect(input.collectorNumber.confidence == prefix.confidence)
+            let decision = try await resolver.recognize(input)
+            #expect(decision.reviewDetails?.reason == .conflictingEvidence)
+            #expect(decision.reviewDetails?.candidates.map(\.id) == [base.id])
+        }
+    }
+
+    @Test(arguments: ["© 2002", "© 1993 – 2002 ", "(c) 2002"])
+    func aCopyrightYearOnTheEditionLineIsNotADetachedCollectorPrefix(_ credit: String) async throws {
+        let base = card(number: "2")
+        let input = CardTextParser.parse([
+            OCRLine(.title, base.name, confidence: 1),
+            OCRLine(.footer, "TST • EN " + credit, confidence: 0.92),
+            OCRLine(.footer, "2/269 R", confidence: 0.97)
+        ])
+        #expect(input.copyrightYear.value == 2002)
+        #expect(!input.collectorNumber.needsReview)
+        let resolver = PrintingResolver(catalog: ResolutionCatalog(exact: [base]))
+        let decision = try await resolver.recognize(input)
+        #expect(decision == .ready(base, .nonfoil))
     }
 
     @Test(arguments: ["40K • EN", "40K★EN", "40K EN"])
