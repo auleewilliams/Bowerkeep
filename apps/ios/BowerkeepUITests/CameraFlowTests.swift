@@ -52,6 +52,7 @@ final class CameraFlowTests: XCTestCase {
             evaluatedWith: reading
         )
         wait(for: [recognized], timeout: 5)
+        XCTAssertTrue(reading.label.contains("TST · 42 · EN"), reading.label)
         XCTAssertTrue(shutter.isEnabled)
         attachSimulatorScreen(app, "Simulated reading")
     }
