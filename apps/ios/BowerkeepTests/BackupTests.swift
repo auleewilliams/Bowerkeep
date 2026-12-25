@@ -45,6 +45,9 @@ struct BackupTests {
         let store = try AppDatabase(store: queue)
         let card = CardPrinting.fixture(finishes: [.foil, .etched])
         try await store.cachePrintings([card], alias: "winter archiv", at: Date(timeIntervalSinceReferenceDate: 500))
+        try await store.cacheEditionSearch(
+            [card], for: card, at: Date(timeIntervalSinceReferenceDate: 500), prices: []
+        )
         let deck = try await store.createDeck(named: "Lanterns")
         let old = try await store.createDeck(named: "Former deck")
         try await store.deleteDeck(old.id)
@@ -110,6 +113,10 @@ struct BackupTests {
         let matches = try await reopened.cachedPrintings(for: .fuzzy("winter archiv"))
         #expect(matches.map(\.printing.id) == [commander.printingID])
         #expect(matches.first?.cachedAt == Date(timeIntervalSinceReferenceDate: 500))
+        let seed = try #require(matches.first?.printing)
+        let editions = try await reopened.cachedPrintings(for: .editions(seed))
+        #expect(editions.map(\.printing) == [seed])
+        #expect(editions.first?.cachedAt == Date(timeIntervalSinceReferenceDate: 500))
         let retrieved = Date(timeIntervalSinceReferenceDate: 500)
         let market = try await reopened.marketSnapshot(for: [commander.printingID], at: retrieved)
         let quote = market.value(for: commander.printingID, finish: .etched)
@@ -191,7 +198,7 @@ struct BackupTests {
 
     enum Invalid: CaseIterable {
         case empty, csv, truncated, future, foreign, incomplete, brokenIndex, orphan, trigger
-        case unreadableFinish, badOrigin, violatedCheck, unsupportedFinish, deletedDeck
+        case unreadableFinish, badOrigin, violatedCheck, unsupportedFinish, deletedDeck, missingEdition
         case badCandidateIDs, invalidRate, nonpositiveRate, malformedReceipt, negativeReceipt
     }
 
@@ -223,6 +230,8 @@ struct BackupTests {
                 case .incomplete: try db.execute(sql: "DELETE FROM grdb_migrations WHERE identifier = 'v1-inventory'")
                 case .brokenIndex: try db.execute(sql: "DROP INDEX printings_exact")
                 case .orphan: try db.execute(sql: "DELETE FROM printings")
+                case .missingEdition:
+                    try db.execute(sql: "UPDATE printingSearches SET printingID = ?", arguments: [UUID()])
                 case .violatedCheck:
                     try db.execute(sql: "PRAGMA ignore_check_constraints = ON; UPDATE copies SET revision = 0")
                 case .unsupportedFinish:
