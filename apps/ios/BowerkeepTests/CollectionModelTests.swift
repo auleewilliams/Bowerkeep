@@ -536,6 +536,102 @@ struct CollectionModelTests {
         #expect(saved.allSatisfy { $0.location == .collection })
     }
 
+    @Test(arguments: ["add", "edit", "move", "delete"])
+    func anEarlierSuccessfulWriteCannotClearOrReplaceANewerMove(change: String) async throws {
+        let store = try AppDatabase()
+        let deck = try await store.createDeck(named: "Morning mist")
+        let card = CardPrinting.fixture()
+        let next = CardPrinting.fixture(name: "Paper Brook", number: "28")
+        let first = try await store.add(card, finish: .nonfoil, condition: .played, to: .collection, quantity: 1)
+        let second = try await store.add(next, finish: .foil, condition: .nearMint, to: .collection, quantity: 1)
+        let repository = SplitReadRepository(store: store, deckID: deck.id)
+        let model = CollectionModel(repository: repository)
+        try await model.reload()
+        let row = try #require(model.rows.first { $0.printing.id == card.id })
+        let other = try #require(model.rows.first { $0.printing.id == next.id })
+        let earlier = CopyDetailModel(collection: model, group: row)
+        let visible = CopyDetailModel(collection: model, group: other)
+        await earlier.load()
+        let pause = await repository.holdNextUpdate()
+        let write = Task {
+            switch change {
+            case "edit": await earlier.edit(finish: .foil, condition: .damaged)
+            case "move": await earlier.move(to: .deck(deck.id))
+            case "delete": await earlier.delete()
+            default:
+                _ = try await model.add(card, finish: .foil, condition: .played, to: .collection, quantity: 1)
+            }
+        }
+        await pause.waitUntilStarted()
+        await visible.load()
+        await visible.move(to: .deck(deck.id))
+        #expect(visible.canUndoMove)
+        pause.resume()
+        try await write.value
+
+        #expect(!earlier.canUndoMove)
+        #expect(visible.canUndoMove)
+        await visible.undoMove()
+        #expect(!model.canUndoMove)
+        let saved = try await store.copies(of: nil, includeDeleted: true)
+        let original = try #require(saved.first { $0.id == first.first?.id })
+        let moved = try #require(second.first)
+        let returned = try #require(saved.first { $0.id == moved.id })
+        #expect(returned.location == .collection)
+        #expect(returned.sync.revision == moved.sync.revision + 2)
+        #expect(saved.count == (change == "add" ? 3 : 2))
+        #expect(model.copyCount == saved.filter { $0.sync.deletedAt == nil }.count)
+        #expect(original.location == (change == "move" ? .deck(deck.id) : .collection))
+        #expect(original.condition == (change == "edit" ? .damaged : .played))
+        #expect((original.sync.deletedAt != nil) == (change == "delete"))
+    }
+
+    @Test(arguments: ["add", "edit", "move", "delete"])
+    func aCompletedDetailLoadTracksLateChangesToItsPrinting(change: String) async throws {
+        let store = try AppDatabase()
+        let deck = try await store.createDeck(named: "Morning mist")
+        let card = CardPrinting.fixture()
+        let first = try await store.add(card, finish: .nonfoil, condition: .played, to: .collection, quantity: 1)
+        let second = try await store.add(card, finish: .foil, condition: .nearMint, to: .collection, quantity: 1)
+        let repository = SplitReadRepository(store: store, deckID: deck.id)
+        let model = CollectionModel(repository: repository)
+        try await model.reload()
+        let row = try #require(model.rows.first { $0.condition == .played })
+        let other = try #require(model.rows.first { $0.condition == .nearMint })
+        let earlier = CopyDetailModel(collection: model, group: row)
+        let visible = CopyDetailModel(collection: model, group: other)
+        await earlier.load()
+        let pause = await repository.holdNextUpdate()
+        let write = Task {
+            switch change {
+            case "edit": await earlier.edit(finish: .foil, condition: .damaged)
+            case "move": await earlier.move(to: .deck(deck.id))
+            case "delete": await earlier.delete()
+            default:
+                _ = try await model.add(card, finish: .foil, condition: .played, to: .collection, quantity: 1)
+            }
+        }
+        await pause.waitUntilStarted()
+        await visible.load()
+        #expect(visible.copies.count == 2)
+        #expect(visible.actionTarget == second.first)
+        pause.resume()
+        try await write.value
+
+        let current = try await store.copies(of: card.id, includeDeleted: false)
+        #expect(visible.copies == current)
+        #expect(visible.copies.count == model.copyCount)
+        #expect(visible.actionTarget == second.first)
+        #expect(visible.notice == nil)
+        let original = try #require(first.first)
+        visible.select(original.id)
+        if change == "delete" {
+            #expect(visible.actionTarget == second.first)
+        } else {
+            #expect(visible.actionTarget == current.first { $0.id == original.id })
+        }
+    }
+
     @Test func delayedInitialSettingsLoadCannotOverwriteANewerPreference() async throws {
         let preferences = DelayedPreferences()
         let model = SettingsModel(preferences: preferences)
@@ -653,7 +749,12 @@ private actor SplitReadRepository: CollectionRepository {
     func add(
         _ printing: CardPrinting, finish: CardFinish, condition: CardCondition,
         to location: InventoryLocation, quantity: Int
-    ) throws -> [OwnedCardCopy] { throw InventoryError.invalidRecord }
+    ) async throws -> [OwnedCardCopy] {
+        guard let pause = pendingUpdate else { throw InventoryError.invalidRecord }
+        pendingUpdate = nil
+        await pause.hold()
+        return try await store.add(printing, finish: finish, condition: condition, to: location, quantity: quantity)
+    }
 
     func update(_ id: UUID, _ change: CopyChange) throws -> OwnedCardCopy { throw InventoryError.invalidRecord }
     func update(_ id: UUID, _ change: CopyChange, matchingRevision: Int64?) async throws -> OwnedCardCopy {

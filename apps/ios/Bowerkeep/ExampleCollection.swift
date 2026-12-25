@@ -19,7 +19,8 @@ enum ExampleCollection {
         if arguments.contains("-BowerkeepSimilarPrintings") {
             let oracle = UUID()
             let sameFinish = arguments.contains("-BowerkeepMatchingFinishes")
-            let variants = [1999, 2026].map { year in
+            let sameEdition = arguments.contains("-BowerkeepIdenticalEditions")
+            let variants = [1999, sameEdition ? 1999 : 2026].map { year in
                 CardPrinting(
                     id: UUID(), oracleID: oracle, name: "Quiet Arch", setCode: "WLD", setName: "Wild lands",
                     collectorNumber: "74", language: "en", typeLine: "Land",

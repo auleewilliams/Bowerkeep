@@ -137,6 +137,37 @@ final class CollectionFlowTests: XCTestCase {
     }
 
     @MainActor
+    func testFirstAddKeepsTheChosenIDWhenEveryOtherPrintingDetailMatches() throws {
+        let app = try launch(arguments: ["-BowerkeepSimilarPrintings", "-BowerkeepIdenticalEditions"])
+        tap(app.buttons["collection.add"])
+        let field = app.textFields["search.query"]
+        tap(field)
+        field.typeText("Quiet Arch")
+        tap(app.buttons["search.submit"])
+        let choices = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'search.choose.WLD.74.'"))
+        let chosen = choices.element(boundBy: 1)
+        XCTAssertTrue(chosen.waitForExistence(timeout: 10))
+        XCTAssertEqual(choices.count, 2)
+        let first = choices.element(boundBy: 0)
+        let id = try XCTUnwrap(chosen.identifier.split(separator: ".").last)
+        let shortID = "ID \(id.prefix(8))"
+        for result in [first, chosen] {
+            XCTAssertTrue(result.label.contains("1999"))
+            XCTAssertTrue(result.label.contains("Frame 1997"))
+            XCTAssertTrue(result.label.contains("Non-foil"))
+        }
+        XCTAssertTrue(chosen.label.contains(shortID))
+        XCTAssertFalse(first.label.contains(shortID))
+        tap(chosen)
+        expect(app.staticTexts["entry.edition"], contains: shortID)
+        tap(app.buttons["entry.save"])
+        let row = app.buttons["collection.row.WLD.74"]
+        expect(row, contains: "1 copy")
+        tap(row)
+        expect(app.staticTexts["detail.edition"], contains: shortID)
+    }
+
+    @MainActor
     func testSameFinishVariantsRemainDistinctInTheOfflineListAndDetails() throws {
         let app = try launch(arguments: ["-BowerkeepSimilarPrintings", "-BowerkeepMatchingFinishes"])
         let rows = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'collection.row.WLD.74'"))
