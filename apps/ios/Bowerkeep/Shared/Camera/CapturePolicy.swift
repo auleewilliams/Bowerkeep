@@ -22,7 +22,7 @@ struct CaptureGate {
     private var previous = ""
     private var streak = 0
     private var lastRevision: UInt64 = 0
-    private var lastCapture: String?
+    private var lastCaptureTitles = Set<String>()
     private(set) var isCapturing = false
 
     mutating func observe(
@@ -34,7 +34,7 @@ struct CaptureGate {
             streak = 0
         }
         let key = Self.key(title)
-        guard focusStable, exposureStable, !key.isEmpty, key != lastCapture else {
+        guard focusStable, exposureStable, !key.isEmpty, !lastCaptureTitles.contains(key) else {
             previous = key
             streak = 0
             return false
@@ -48,14 +48,19 @@ struct CaptureGate {
     mutating func manual() -> Bool {
         guard !isCapturing else { return false }
         isCapturing = true
-        lastCapture = previous
+        lastCaptureTitles = [previous]
         streak = 0
         return true
     }
 
     /// Holding a card still must not add it twice. The shutter can capture another identical copy.
     mutating func finish(title: String? = nil) {
-        if let title, !Self.key(title).isEmpty { lastCapture = Self.key(title) }
+        // Fast live OCR can keep returning the same typo after accurate OCR corrected it.
+        // Suppress both readings until a new capture replaces this pair.
+        if let title {
+            let key = Self.key(title)
+            if !key.isEmpty { lastCaptureTitles.insert(key) }
+        }
         isCapturing = false
     }
 
