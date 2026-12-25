@@ -1,0 +1,227 @@
+import Foundation
+import Testing
+@testable import Bowerkeep
+
+@MainActor
+struct CollectionModelTests {
+    @Test func combinedFiltersKeepOnlyMatchingPhysicalCopiesAcrossEditions() async throws {
+        let store = try AppDatabase()
+        let deck = try await store.createDeck(named: "Morning mist")
+        let first = CardPrinting.fixture(name: "Héron’s Crossing", setCode: "MST")
+        let other = CardPrinting.fixture(name: first.name, setCode: "RIV", number: "11")
+        let different = CardPrinting.fixture(name: "Silent Path", setCode: "MST", number: "12")
+        let target = InventoryLocation.deck(deck.id)
+        _ = try await store.add(first, finish: .foil, condition: .played, to: target, quantity: 3)
+        _ = try await store.add(first, finish: .nonfoil, condition: .played, to: target, quantity: 1)
+        _ = try await store.add(first, finish: .foil, condition: .nearMint, to: target, quantity: 2)
+        _ = try await store.add(first, finish: .foil, condition: .played, to: .collection, quantity: 4)
+        _ = try await store.add(other, finish: .foil, condition: .played, to: target, quantity: 5)
+        _ = try await store.add(different, finish: .foil, condition: .played, to: target, quantity: 6)
+
+        let model = CollectionModel(repository: store)
+        try await model.reload()
+        #expect(model.copyCount == 21)
+        #expect(model.printingCount == 3)
+        #expect(model.rows.count == 6)
+        #expect(model.setCodes == ["MST", "RIV"])
+        #expect(model.decks.map(\.id) == [deck.id])
+        model.filters.search = "  heRoN  "
+        #expect(model.visibleCount == 15)
+        model.filters.setCode = "mst"
+        #expect(model.visibleCount == 10)
+        model.filters.finish = .foil
+        #expect(model.visibleCount == 9)
+        model.filters.condition = .played
+        #expect(model.visibleCount == 7)
+        model.filters.location = target
+        #expect(model.visibleCount == 3)
+        #expect(model.rows.map(\.printing.id) == [first.id])
+        model.filters.location = .collection
+        #expect(model.visibleCount == 4)
+        model.filters.quick = .inDecks
+        #expect(model.rows.isEmpty)
+        model.filters.location = nil
+        #expect(model.visibleCount == 3)
+        model.filters = CollectionFilters()
+        #expect(model.visibleCount == model.copyCount)
+        model.filters.quick = .foil
+        #expect(model.visibleCount == 20)
+        model.filters.quick = .inDecks
+        #expect(model.visibleCount == 17)
+        model.filters.quick = .all
+        model.filters.search = "42A"
+        #expect(model.visibleCount == 10)
+        model.filters.search = "riv"
+        #expect(model.visibleCount == 5)
+        model.filters.search = "   "
+        #expect(model.visibleCount == 21)
+    }
+
+    @Test func theHighValueChipComparesOneCopyInItsOwnFinishAndNeverSubstitutesZero() {
+        let card = CardPrinting.fixture()
+        let group = InventoryGroup(
+            printing: card, finish: .foil, condition: .played, location: .collection, isCommander: false, quantity: 7
+        )
+        var filters = CollectionFilters()
+        filters.quick = .highValue
+        #expect(!filters.matches(group, audMinorUnits: 1_999, threshold: 2_000))
+        #expect(filters.matches(group, audMinorUnits: 2_000, threshold: 2_000))
+        #expect(!filters.matches(group, audMinorUnits: nil, threshold: 0))
+        filters.finish = .nonfoil
+        #expect(!filters.matches(group, audMinorUnits: 2_001, threshold: 2_000))
+    }
+
+    @Test func manualAddEditMoveUndoAndDeleteAlwaysTargetOneStableIdentity() async throws {
+        let store = try AppDatabase()
+        let deck = try await store.createDeck(named: "River lights")
+        let card = CardPrinting.fixture(finishes: [.nonfoil, .foil, .etched])
+        let model = CollectionModel(repository: store)
+        try await model.reload()
+        let added = try await model.add(card, finish: .nonfoil, condition: .nearMint, to: .collection, quantity: 3)
+        let selected = try #require(added.first)
+        let ids = Set(added.map(\.id))
+        #expect(ids.count == 3)
+        #expect(model.rows.map(\.quantity) == [3])
+        let changed = try await model.edit(selected, finish: .etched, condition: .damaged)
+        #expect(changed.id == selected.id)
+        #expect(changed.finish == .etched)
+        #expect(changed.condition == .damaged)
+        #expect(model.rows.map(\.quantity).sorted() == [1, 2])
+        let moved = try await model.move(changed, to: .deck(deck.id))
+        #expect(moved.id == selected.id)
+        #expect(moved.location == .deck(deck.id))
+        #expect(model.copyCount == 3)
+        model.filters.quick = .inDecks
+        #expect(model.rows.map(\.quantity) == [1])
+        let detail = try await model.copies(of: card.id)
+        #expect(Set(detail.map(\.id)) == ids)
+        #expect(detail.contains(moved))
+        #expect(model.canUndoMove)
+        try await model.undoMove()
+        #expect(!model.canUndoMove)
+        #expect(model.rows.isEmpty)
+        let afterUndo = try await model.copies(of: card.id)
+        let matching = afterUndo.first { $0.id == selected.id }
+        let returned = try #require(matching)
+        #expect(returned.location == .collection)
+        #expect(returned.finish == .etched)
+        #expect(returned.sync.revision == selected.sync.revision + 3)
+        try await model.delete(returned)
+        model.filters.quick = .all
+        #expect(model.rows.map(\.quantity) == [2])
+        let retained = try await model.copies(of: card.id)
+        #expect(Set(retained.map(\.id)) == ids.subtracting([selected.id]))
+        let history = try await store.copies(of: card.id, includeDeleted: true)
+        #expect(Set(history.map(\.id)) == ids)
+        #expect(history.filter { $0.sync.deletedAt != nil }.map(\.id) == [selected.id])
+    }
+
+    @Test func undoRestoresACommanderAndCannotOverwriteALaterMove() async throws {
+        let store = try AppDatabase()
+        let original = try await store.createDeck(named: "Shallows")
+        let other = try await store.createDeck(named: "Shore")
+        let card = CardPrinting.fixture()
+        let model = CollectionModel(repository: store)
+        let added = try await model.add(card, finish: .foil, condition: .played, to: .deck(original.id), quantity: 1)
+        let copy = try #require(added.first)
+        let commander = try await store.update(copy.id, .commander(true))
+        let moved = try await model.move(commander, to: .collection)
+        #expect(!moved.isCommander)
+        try await model.undoMove()
+        let copies = try await model.copies(of: card.id)
+        let restored = try #require(copies.first)
+        #expect(restored.id == commander.id)
+        #expect(restored.location == .deck(original.id))
+        #expect(restored.isCommander)
+        #expect(restored.sync.revision == moved.sync.revision + 1)
+        _ = try await model.move(restored, to: .collection)
+        let newer = try await store.update(copy.id, .move(.deck(other.id)))
+        do {
+            try await model.undoMove()
+            Issue.record("Stale undo unexpectedly succeeded")
+        } catch InventoryError.staleCopy {}
+        #expect(!model.canUndoMove)
+        let saved = try await model.copies(of: card.id)
+        #expect(saved == [newer])
+    }
+
+    @Test func staleDetailActionsAndInvalidChoicesCannotChangeAnotherCopy() async throws {
+        let store = try AppDatabase()
+        let card = CardPrinting.fixture(finishes: [.nonfoil])
+        let model = CollectionModel(repository: store)
+        let added = try await model.add(card, finish: .nonfoil, condition: .played, to: .collection, quantity: 2)
+        let first = try #require(added.first)
+        do {
+            _ = try await model.edit(first, finish: .foil, condition: .nearMint)
+            Issue.record("Unsupported finish was accepted")
+        } catch InventoryError.unsupportedFinish {}
+        do {
+            _ = try await model.move(first, to: .deck(UUID()))
+            Issue.record("Unknown deck was accepted")
+        } catch InventoryError.invalidLocation {}
+        #expect(!model.canUndoMove)
+        let newer = try await store.update(first.id, .edit(finish: .nonfoil, condition: .damaged))
+        do {
+            try await model.delete(first)
+            Issue.record("A stale detail screen deleted a changed copy")
+        } catch InventoryError.staleCopy {}
+        let remaining = try await model.copies(of: card.id)
+        #expect(remaining.count == 2)
+        #expect(remaining.contains(newer))
+        #expect(Set(remaining.map(\.id)) == Set(added.map(\.id)))
+    }
+
+    @Test func reopeningOfflineRetainsSearchDetailsAndDefaultCondition() async throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let file = folder.appending(path: "sample.sqlite")
+        let card = CardPrinting.fixture(name: "Chalk Stream")
+        let copyID: UUID
+        do {
+            let store = try AppDatabase(url: file)
+            let settings = SettingsModel(preferences: store)
+            try await settings.load()
+            #expect(settings.defaultCondition == .nearMint)
+            #expect(settings.confidenceGate == 0.85)
+            try await settings.setDefaultCondition(.played)
+            let model = CollectionModel(repository: store)
+            let copies = try await model.add(
+                card, finish: .foil, condition: settings.defaultCondition, to: .collection, quantity: 1
+            )
+            copyID = try #require(copies.first?.id)
+        }
+
+        let reopened = try AppDatabase(url: file)
+        let settings = SettingsModel(preferences: reopened)
+        try await settings.load()
+        #expect(settings.defaultCondition == .played)
+        #expect(settings.confidenceGate == 0.85)
+        let model = CollectionModel(repository: reopened)
+        try await model.reload()
+        model.filters.search = "stream"
+        #expect(model.rows.map(\.printing) == [card])
+        let details = try await model.copies(of: card.id)
+        #expect(details.map(\.id) == [copyID])
+        #expect(details.map(\.condition) == [.played])
+    }
+
+    @Test func tenThousandCopiesReconcileWithTheirFilteredGroupsAfterAMove() async throws {
+        let store = try AppDatabase()
+        let deck = try await store.createDeck(named: "Trial")
+        let model = CollectionModel(repository: store)
+        let card = CardPrinting.fixture()
+        let added = try await model.add(card, finish: .foil, condition: .played, to: .collection, quantity: 10_000)
+        let copy = try #require(added.first)
+        _ = try await model.move(copy, to: .deck(deck.id))
+        #expect(model.copyCount == 10_000)
+        #expect(model.printingCount == 1)
+        #expect(model.rows.map(\.quantity).sorted() == [1, 9_999])
+        model.filters.location = .collection
+        #expect(model.visibleCount == 9_999)
+        model.filters.location = .deck(deck.id)
+        #expect(model.visibleCount == 1)
+        let current = try await store.copies(of: card.id, includeDeleted: false)
+        #expect(Set(current.map(\.id)) == Set(added.map(\.id)))
+    }
+}
