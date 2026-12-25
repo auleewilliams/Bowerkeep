@@ -92,6 +92,7 @@ struct PrintingSearchTests {
             #expect(url.path == "/cards/search")
             let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
             #expect(items.contains(URLQueryItem(name: "unique", value: "prints")))
+            #expect(items.contains(URLQueryItem(name: "include_variations", value: "true")))
             #expect(items.contains(URLQueryItem(name: "page", value: String(index))))
             let query = try #require(items.first(where: { $0.name == "q" })?.value)
             #expect(query.lowercased().contains("oracleid:" + oracle.uuidString.lowercased()))
@@ -239,6 +240,47 @@ struct PrintingSearchTests {
                 #expect(decision.reviewDetails != nil, "\(title) must not confirm inconsistent face data")
             }
         }
+    }
+
+    @Test func contradictoryFacesCannotReplaceAnEarlierPrintingOrRenewItsSearch() async throws {
+        let store = try AppDatabase()
+        let id = UUID()
+        let source = card(id).replacingOccurrences(of: "Dawn & Dusk", with: "Dawn // Dusk")
+        func withFaces(_ first: String, _ second: String) -> String {
+            source.replacingOccurrences(of: "\"object\":\"card\"", with: """
+                "object":"card","card_faces":[{"name":"\(first)"},{"name":"\(second)"}]
+                """)
+        }
+        let valid = withFaces("Dawn", "Dusk")
+        let broken = withFaces("Dusk", "Dawn")
+        let first = CatalogStub([CatalogStub.reply(valid), list([valid], total: 1)])
+        let service = catalog(store, first)
+        let initial = try await service.exact(setCode: "TST", collectorNumber: "42a")
+        let seed = try #require(initial.printings.first)
+        let complete = try await service.allPrintings(of: seed)
+        #expect(complete.warning == nil)
+        #expect(complete.printings == [seed])
+        let stub = CatalogStub([
+            list([broken], total: 1), CatalogStub.reply(broken),
+            CatalogStub.list([broken]), CatalogStub.reply(broken)
+        ])
+        let later = catalog(store, stub, at: 86_400)
+        let editions = try await later.allPrintings(of: seed)
+        let exact = try await later.exact(setCode: "TST", collectorNumber: "42a")
+        let batch = try await later.batch(ids: [id])
+        let named = try await later.fuzzy(name: seed.name)
+        for response in [editions, exact, batch, named] {
+            #expect(response.warning == .malformed)
+            #expect(response.isStale)
+            #expect(response.printings == [seed])
+        }
+        let cached = try await store.cachedPrintings(for: .editions(seed))
+        #expect(cached.map(\.printing) == [seed])
+        #expect(cached.first?.cachedAt == Date(timeIntervalSinceReferenceDate: 0))
+        let byID = try await store.cachedPrintings(for: .ids([id]))
+        #expect(byID.first?.cachedAt == Date(timeIntervalSinceReferenceDate: 0))
+        let calls = await stub.requests.count
+        #expect(calls == 4)
     }
 
     @Test func viewAllRetainsIndividualCacheHitsOfflineAndStillFetchesTheFullSearchOnReconnect() async throws {

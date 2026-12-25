@@ -319,6 +319,40 @@ struct PrintingResolverTests {
         #expect(result == .ready(base, .nonfoil))
     }
 
+    @Test(arguments: ["a/269", "s•EN", "★ EN", "a TST • EN", "2 TST • EN", "- 2", "†/269 R"])
+    func aDetachedCollectorPartCanShareAnObservationWithOtherFooterText(_ tail: String) async throws {
+        let base = card(number: "42")
+        let name = OCRLine(.title, base.name, confidence: 1)
+        let number = OCRLine(.footer, "U 0042", confidence: 0.99)
+        let fragment = OCRLine(.footer, tail, confidence: 0.89)
+        let edition = OCRLine(.footer, "TST • EN", confidence: 0.98)
+        let resolver = PrintingResolver(catalog: ResolutionCatalog(exact: [base]))
+        for lines in [[name, number, fragment, edition], [name, fragment, edition, number]] {
+            let input = CardTextParser.parse(lines)
+            #expect(input.collectorNumber.needsReview)
+            #expect(input.collectorNumber.sources.contains(number))
+            #expect(input.collectorNumber.sources.contains(fragment))
+            #expect(input.collectorNumber.confidence == fragment.confidence)
+            let decision = try await resolver.recognize(input)
+            #expect(decision.reviewDetails?.reason == .conflictingEvidence)
+            #expect(decision.reviewDetails?.candidates.map(\.id) == [base.id])
+        }
+    }
+
+    @Test(arguments: ["40K • EN", "40K★EN", "40K EN"])
+    func aNumericSetCodeOnItsOwnLineDoesNotExtendTheCollector(_ edition: String) async throws {
+        let base = card(code: "40K", number: "42")
+        let input = CardTextParser.parse([
+            OCRLine(.title, base.name, confidence: 0.96),
+            OCRLine(.footer, "U 0042", confidence: 0.95),
+            OCRLine(.footer, edition, confidence: 0.96),
+            OCRLine(.footer, "© 2002", confidence: 0.90)
+        ])
+        let resolver = PrintingResolver(catalog: ResolutionCatalog(exact: [base]))
+        let decision = try await resolver.recognize(input)
+        #expect(decision == .ready(base, .nonfoil))
+    }
+
     @Test func aContradictoryFaceListCannotOverrideTheCanonicalPrintingName() async throws {
         let inconsistent = [
             card(name: "Other Gate", faces: ["Mist's Gate"]),
