@@ -1,0 +1,201 @@
+import Foundation
+import TabularData
+import Testing
+@testable import Bowerkeep
+
+/// Every row is read back with Apple's independent CSV reader. Use strings so it
+/// cannot turn a collector number into an integer or a timestamp into a local date.
+struct CollectionCSVTests {
+    private let now = Date(timeIntervalSince1970: 1_704_196_800.125)
+    private let headers = [
+        "quantity", "card", "set", "set_name", "collector_number", "finish", "condition",
+        "location", "location_type", "commander", "scryfall_id", "usd", "indicative_aud",
+        "price_timestamp", "price_status", "aud_status", "price_source",
+        "aud_per_usd", "rate_status", "rate_source", "rate_effective", "rate_timestamp"
+    ]
+
+    private typealias Record = [String: String]
+
+    private func read(_ data: Data) throws -> [Record] {
+        let types = Dictionary(uniqueKeysWithValues: headers.map { ($0, CSVType.string) })
+        let options = CSVReadingOptions(nilEncodings: [""], usesQuoting: true, usesEscaping: false)
+        let table = try DataFrame(csvData: data, types: types, options: options)
+        let names = table.columns.map(\.name)
+        try #require(names == headers)
+        return table.rows.map { row in
+            Dictionary(uniqueKeysWithValues: headers.map { ($0, row[$0, String.self] ?? "") })
+        }
+    }
+
+    private func report(_ service: any CollectionCSVExporting) async throws -> Data {
+        try await service.collectionCSV(at: now)
+    }
+
+    @Test func anEmptyCollectionHasOnlyAStableUTF8Header() async throws {
+        let store = try AppDatabase()
+        let data = try await report(store)
+        #expect(data == Data((headers.joined(separator: ",") + "\r\n").utf8))
+    }
+
+    @Test func independentReaderPreservesUnicodeQuotesCommasAndEmbeddedLineBreaks() async throws {
+        let store = try AppDatabase()
+        let name = "Élan, the \"Lantern\"\nKeeper"
+        let printing = CardPrinting.fixture(name: name, number: "0042★")
+        let deck = try await store.createDeck(named: "Café, \"North\"\r\n夜")
+        let copies = try await store.add(
+            printing, finish: .foil, condition: .nearMint, to: .deck(deck.id), quantity: 3
+        )
+        let first = try #require(copies.first)
+        _ = try await store.update(first.id, .commander(true))
+        let before = try await store.copies(of: nil, includeDeleted: true)
+        let bytes = try await report(store)
+        let repeated = try await report(store)
+        #expect(bytes == repeated)
+        let csv = try #require(String(data: bytes, encoding: .utf8))
+        #expect(csv.contains("\"Élan, the \"\"Lantern\"\"\nKeeper\""))
+        #expect(csv.contains("\"Café, \"\"North\"\"\r\n夜\""))
+        #expect(csv.hasSuffix("\r\n"))
+        #expect(!csv.contains(first.id.uuidString))
+        #expect(!csv.contains(first.sync.originDeviceID.uuidString))
+        let records = try read(bytes)
+        #expect(records.count == 2)
+        for row in records {
+            #expect(row["card"] == name)
+            #expect(row["set"] == printing.setCode)
+            #expect(row["set_name"] == printing.setName)
+            #expect(row["collector_number"] == "0042★")
+            #expect(row["finish"] == "foil")
+            #expect(row["condition"] == "nearMint")
+            #expect(row["scryfall_id"] == printing.id.uuidString.lowercased())
+            #expect(row["location"] == deck.name)
+            #expect(row["location_type"] == "deck")
+            #expect(row["price_status"] == "missing")
+            #expect(row["aud_status"] == "missing")
+            #expect(row["price_timestamp"] == "")
+        }
+        let commanders = records.filter { $0["commander"] == "true" }
+        let ordinary = records.filter { $0["commander"] == "false" }
+        #expect(commanders.map { $0["quantity"] } == ["1"])
+        #expect(ordinary.map { $0["quantity"] } == ["2"])
+        let after = try await store.copies(of: nil, includeDeleted: true)
+        #expect(after == before)
+    }
+
+    @Test func groupedQuantitiesReconcileAcrossTenThousandCopiesMovesAndTombstones() async throws {
+        let store = try AppDatabase()
+        let first = CardPrinting.fixture()
+        let other = CardPrinting.fixture(name: first.name, setCode: "ALT", number: "42")
+        let deck = try await store.createDeck(named: "Collection")
+        let many = try await store.add(first, finish: .foil, condition: .played, to: .collection, quantity: 9_997)
+        let moved = try #require(many.first)
+        _ = try await store.update(moved.id, .move(.deck(deck.id)))
+        let removed = try #require(many.last)
+        _ = try await store.update(removed.id, .delete)
+        _ = try await store.add(first, finish: .foil, condition: .damaged, to: .collection, quantity: 1)
+        _ = try await store.add(other, finish: .nonfoil, condition: .played, to: .collection, quantity: 2)
+        let active = try await store.copies(of: nil, includeDeleted: false)
+        let bytes = try await report(store)
+        let rows = try read(bytes)
+        #expect(rows.count == 4)
+        let counts = rows.compactMap { $0["quantity"].flatMap(Int.init) }
+        #expect(counts.sorted() == [1, 1, 2, 9_995])
+        #expect(counts.reduce(0, +) == active.count)
+        #expect(active.count == 9_999)
+        let deckRows = rows.filter { $0["location_type"] == "deck" }
+        #expect(deckRows.count == 1)
+        #expect(deckRows.first?["location"] == "Collection")
+        #expect(deckRows.first?["quantity"] == "1")
+        let damaged = rows.filter { $0["condition"] == "damaged" }
+        #expect(damaged.first?["quantity"] == "1")
+        let otherRows = rows.filter { $0["scryfall_id"] == other.id.uuidString.lowercased() }
+        #expect(otherRows.first?["quantity"] == "2")
+        #expect(otherRows.first?["location_type"] == "collection")
+        try await store.deleteDeck(deck.id)
+        let updated = try await report(store)
+        let regrouped = try read(updated)
+        #expect(regrouped.count == 3)
+        #expect(regrouped.allSatisfy { $0["location_type"] == "collection" })
+        #expect(regrouped.compactMap { $0["quantity"].flatMap(Int.init) }.sorted() == [1, 2, 9_996])
+    }
+
+    @Test func pricesArePerCopyAndCarryFinishStatusSourcesAndUTCObservationTimes() async throws {
+        let store = try AppDatabase()
+        let card = CardPrinting.fixture(finishes: [.nonfoil, .foil, .etched])
+        let yesterday = now.addingTimeInterval(-86_400)
+        let source = "Fixture, market"
+        try await store.cachePrintings([card], alias: nil, at: now, prices: [
+            PriceRecord(printingID: card.id, finish: .foil, usdMinorUnits: 1_333, retrievedAt: now, source: source),
+            PriceRecord(printingID: card.id, finish: .etched, usdMinorUnits: 5, retrievedAt: yesterday, source: source),
+            PriceRecord(printingID: card.id, finish: .nonfoil, usdMinorUnits: nil, retrievedAt: now, source: source)
+        ])
+        try await store.cacheRate(ExchangeRate(
+            audPerUSD: 1.5, effectiveAt: Date(timeIntervalSince1970: 1_704_153_600),
+            retrievedAt: now, source: "Fixture rate"
+        ))
+        for finish in CardFinish.allCases {
+            _ = try await store.add(card, finish: finish, condition: .played, to: .collection, quantity: 2)
+        }
+        let bytes = try await report(store)
+        let rows = try read(bytes)
+        #expect(rows.count == 3)
+        for row in rows {
+            #expect(row["quantity"] == "2")
+            #expect(row["price_source"] == source)
+            #expect(row["rate_status"] == "current")
+            #expect(row["rate_source"] == "Fixture rate")
+            #expect(row["aud_per_usd"] == "1.5")
+            #expect(row["rate_effective"] == "2024-01-02T00:00:00.000Z")
+            #expect(row["rate_timestamp"] == "2024-01-02T12:00:00.125Z")
+        }
+        let foil = rows.first { $0["finish"] == "foil" }
+        #expect(foil?["usd"] == "13.33")
+        #expect(foil?["indicative_aud"] == "20.00")
+        #expect(foil?["price_status"] == "current")
+        #expect(foil?["aud_status"] == "current")
+        #expect(foil?["price_timestamp"] == "2024-01-02T12:00:00.125Z")
+        let etched = rows.first { $0["finish"] == "etched" }
+        #expect(etched?["usd"] == "0.05")
+        #expect(etched?["indicative_aud"] == "0.08")
+        #expect(etched?["price_status"] == "stale")
+        #expect(etched?["aud_status"] == "stale")
+        #expect(etched?["price_timestamp"] == "2024-01-01T12:00:00.125Z")
+        let ordinary = rows.first { $0["finish"] == "nonfoil" }
+        #expect(ordinary?["usd"] == "")
+        #expect(ordinary?["indicative_aud"] == "")
+        #expect(ordinary?["price_status"] == "missing")
+        #expect(ordinary?["aud_status"] == "missing")
+        #expect(ordinary?["price_timestamp"] == "2024-01-02T12:00:00.125Z")
+    }
+
+    @Test func missingAndStaleRatesAreDistinctFromZeroAndConversionOverflow() async throws {
+        let store = try AppDatabase()
+        let card = CardPrinting.fixture()
+        try await store.cachePrintings([card], alias: nil, at: now, prices: [
+            PriceRecord(printingID: card.id, finish: .nonfoil, usdMinorUnits: 0, retrievedAt: now, source: "Fixture"),
+            PriceRecord(printingID: card.id, finish: .foil, usdMinorUnits: .max, retrievedAt: now, source: "Fixture")
+        ])
+        _ = try await store.add(card, finish: .nonfoil, condition: .played, to: .collection, quantity: 1)
+        _ = try await store.add(card, finish: .foil, condition: .played, to: .collection, quantity: 1)
+        let original = try await report(store)
+        let unconverted = try read(original)
+        #expect(unconverted.count == 2)
+        #expect(unconverted.allSatisfy { $0["indicative_aud"] == "" && $0["aud_status"] == "missing" })
+        #expect(unconverted.allSatisfy { $0["rate_status"] == "missing" && $0["aud_per_usd"] == "" })
+        let yesterday = now.addingTimeInterval(-86_400)
+        try await store.cacheRate(ExchangeRate(
+            audPerUSD: 2, effectiveAt: yesterday, retrievedAt: yesterday, source: "Fixture"
+        ))
+        let bytes = try await report(store)
+        let rows = try read(bytes)
+        let zero = rows.first { $0["finish"] == "nonfoil" }
+        #expect(zero?["usd"] == "0.00")
+        #expect(zero?["indicative_aud"] == "0.00")
+        #expect(zero?["price_status"] == "current")
+        #expect(zero?["rate_status"] == "stale")
+        #expect(zero?["aud_status"] == "stale")
+        let overflow = rows.first { $0["finish"] == "foil" }
+        #expect(overflow?["usd"] == "92233720368547758.07")
+        #expect(overflow?["indicative_aud"] == "")
+        #expect(overflow?["aud_status"] == "missing")
+    }
+}
