@@ -71,6 +71,47 @@ struct CollectionModelTests {
         #expect(!filters.matches(group, audMinorUnits: 2_001, threshold: 2_000))
     }
 
+    @Test func browsingUsesCachedUnitPricesAndRetainsSourcesAndStalenessOffline() async throws {
+        let store = try AppDatabase()
+        let card = CardPrinting.fixture(finishes: [.nonfoil, .foil, .etched])
+        let retrieved = Date(timeIntervalSince1970: 1_704_153_600)
+        let now = retrieved.addingTimeInterval(90_000)
+        let stub = CatalogStub()
+        let services = AppServices(database: store, cards: stub, rates: stub, isExpensive: { false }, now: { now })
+        try await store.cachePrintings([card], alias: nil, at: retrieved, prices: [
+            PriceRecord(printingID: card.id, finish: .nonfoil, usdMinorUnits: 750,
+                        retrievedAt: retrieved, source: "Fixture market"),
+            PriceRecord(printingID: card.id, finish: .foil, usdMinorUnits: 1_333,
+                        retrievedAt: retrieved, source: "Fixture market")
+        ])
+        try await store.cacheRate(ExchangeRate(
+            audPerUSD: 1.5, effectiveAt: retrieved, retrievedAt: retrieved, source: "Fixture rate"
+        ))
+        for finish in CardFinish.allCases {
+            _ = try await store.add(card, finish: finish, condition: .played, to: .collection, quantity: 4)
+        }
+        let model = CollectionModel(repository: store, valuation: services.valuation)
+        try await model.reload()
+        #expect(model.copyCount == 12)
+        model.filters.quick = .highValue
+        #expect(model.visibleCount == 4)
+        let row = try #require(model.rows.first)
+        #expect(row.finish == .foil)
+        let quote = try #require(model.value(for: row))
+        #expect(quote.audMinorUnits == 2_000)
+        #expect(quote.price?.source == "Fixture market")
+        #expect(quote.price?.retrievedAt == retrieved)
+        #expect(quote.rate?.source == "Fixture rate")
+        #expect(quote.rate?.retrievedAt == retrieved)
+        #expect(quote.isStale)
+        model.threshold = 2_001
+        #expect(model.rows.isEmpty)
+        model.threshold = 0
+        #expect(model.visibleCount == 8)
+        let requests = await stub.requests
+        #expect(requests.isEmpty)
+    }
+
     @Test func manualAddEditMoveUndoAndDeleteAlwaysTargetOneStableIdentity() async throws {
         let store = try AppDatabase()
         let deck = try await store.createDeck(named: "River lights")

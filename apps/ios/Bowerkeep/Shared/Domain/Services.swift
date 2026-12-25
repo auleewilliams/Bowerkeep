@@ -90,7 +90,14 @@ struct ExchangeRate: Equatable, Sendable {
 }
 
 protocol ExchangeRateProvider: Sendable {
-    func usdToAUD() async throws -> ExchangeRate
+    /// A successful lookup reads or updates the same daily cache used by market snapshots.
+    func usdToAUD(allowExpensive: Bool) async throws -> ExchangeRate
+}
+
+extension ExchangeRateProvider {
+    func usdToAUD() async throws -> ExchangeRate {
+        try await usdToAUD(allowExpensive: true)
+    }
 }
 
 struct BackupInspection: Identifiable, Equatable, Sendable {
