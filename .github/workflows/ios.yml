@@ -17,7 +17,7 @@ jobs:
   verify:
     name: Bowerkeep tests and Release
     runs-on: xcode-27
-    timeout-minutes: 40
+    timeout-minutes: 80
     defaults:
       run:
         shell: bash
@@ -63,22 +63,69 @@ jobs:
               print(f"DESTINATION=platform=iOS Simulator,id={udid}", file=env)
           PY
 
-      - name: Run all unit and UI tests
+      # Compile before booting so that a cold package build doesn't compete
+      # with the simulator or consume the test execution allowance.
+      - name: Build the app and test bundles
+        timeout-minutes: 25
         run: |
+          set -o pipefail
+          xcodebuild -project "$PROJECT" -scheme "$SCHEME" -configuration Debug \
+            -destination "$DESTINATION" -jobs 2 \
+            -resultBundlePath TestBuild.xcresult build-for-testing 2>&1 | tee simulator-test.log
+
+      - name: Boot the selected simulator
+        timeout-minutes: 5
+        run: xcrun simctl bootstatus "${DESTINATION##*id=}" -b
+
+      - name: Run all unit and UI tests
+        # Leave time for diagnostics and both artifact uploads if the simulator stalls.
+        timeout-minutes: 30
+        run: |
+          set -o pipefail
           xcodebuild -project "$PROJECT" -scheme "$SCHEME" -configuration Debug \
             -destination "$DESTINATION" -parallel-testing-enabled NO \
-            -resultBundlePath Bowerkeep.xcresult test
+            -test-timeouts-enabled YES \
+            -resultBundlePath Bowerkeep.xcresult test-without-building 2>&1 | tee -a simulator-test.log
 
       - name: Compile unsigned Release for iPhone
+        timeout-minutes: 16
         run: |
           xcodebuild -project "$PROJECT" -scheme "$SCHEME" -configuration Release \
             -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO build
 
+      # An incomplete result bundle can stall xcresulttool. Upload the raw evidence first.
+      - name: Upload simulator test log
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: simulator-test-log
+          path: simulator-test.log
+          if-no-files-found: error
+
+      - name: Preserve compile diagnostics when tests could not start
+        if: always()
+        run: |
+          if [[ ! -d Bowerkeep.xcresult && -d TestBuild.xcresult ]]; then
+            mv TestBuild.xcresult Bowerkeep.xcresult
+          fi
+
+      - name: Upload Xcode result bundle
+        if: always()
+        timeout-minutes: 5
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: Bowerkeep.xcresult
+          path: 'Bowerkeep*.xcresult/**'
+          compression-level: 0
+          if-no-files-found: error
+
       - name: Summarize tests
+        timeout-minutes: 2
         if: always()
         run: xcrun xcresulttool get test-results summary --path Bowerkeep.xcresult
 
       - name: Export UI test attachments
+        timeout-minutes: 2
         if: always()
         run: |
           xcrun xcresulttool export attachments --path Bowerkeep.xcresult --output-path Screenshots
@@ -88,14 +135,6 @@ jobs:
              | .exportedFileName] | first // empty
           ' Screenshots/manifest.json)
           test -s "Screenshots/$launch"
-
-      - name: Upload Xcode result bundle
-        if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name: Bowerkeep.xcresult
-          path: '*.xcresult/**'
-          if-no-files-found: error
 
       - name: Upload UI screenshots
         if: always()
