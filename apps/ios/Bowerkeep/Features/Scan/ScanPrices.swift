@@ -8,7 +8,7 @@ final class ScanPrices {
     private let valuation: any ValuationService
     private var quotes: [UUID: MarketSnapshot] = [:]
     @ObservationIgnored private var generation = UUID()
-    @ObservationIgnored private var pending: [UUID: Task<Void, Never>] = [:]
+    @ObservationIgnored private(set) var pending: [UUID: Task<Void, Never>] = [:]
 
     init(valuation: any ValuationService) {
         self.valuation = valuation
@@ -18,7 +18,7 @@ final class ScanPrices {
         quotes[id]?.value(for: id, finish: finish)
     }
 
-    func load(_ id: UUID) async {
+    func load(_ id: UUID, onRefresh: @escaping @MainActor () async -> Void) async {
         let token = generation
         if let cached = try? await valuation.cached(for: [id]), generation == token {
             quotes[id] = cached
@@ -26,6 +26,8 @@ final class ScanPrices {
         guard generation == token, pending[id] == nil else { return }
         pending[id] = Task { [weak self, valuation] in
             let updated = try? await valuation.refresh(.automatic, for: [id])
+            // A refresh can commit some prices even if the rate request fails.
+            await onRefresh()
             guard let self, generation == token, !Task.isCancelled else { return }
             pending[id] = nil
             if let updated {

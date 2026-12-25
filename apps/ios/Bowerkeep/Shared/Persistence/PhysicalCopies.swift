@@ -52,9 +52,16 @@ extension AppDatabase {
     }
 
     func update(_ id: UUID, _ change: CopyChange) throws -> OwnedCardCopy {
+        try update(id, change, matchingRevision: nil)
+    }
+
+    func update(_ id: UUID, _ change: CopyChange, matchingRevision: Int64?) throws -> OwnedCardCopy {
         try store.write { db in
             let original = try Self.copy(id, in: db)
             guard original.sync.deletedAt == nil else { throw InventoryError.missingCopy }
+            if let matchingRevision, original.sync.revision != matchingRevision {
+                throw InventoryError.staleCopy
+            }
             let now = max(Date.now, original.sync.modifiedAt).timeIntervalSinceReferenceDate
             var location = original.location
             var commander = original.isCommander
@@ -65,8 +72,17 @@ extension AppDatabase {
             switch change {
             case let .move(destination):
                 if let deckID = destination.deckID { _ = try Self.liveDeck(deckID, in: db) }
-                if destination != location { commander = false }
+                // Check the stored copy and its revision even for an apparent no-op.
+                guard destination != location else { return original }
+                commander = false
                 location = destination
+            case let .undoMove(destination, wasCommander):
+                // The original deck may have been removed or the copy edited while the toast was visible.
+                guard matchingRevision != nil else { throw InventoryError.staleCopy }
+                guard !wasCommander || destination.deckID != nil else { throw InventoryError.invalidLocation }
+                if let deckID = destination.deckID { _ = try Self.liveDeck(deckID, in: db) }
+                location = destination
+                commander = wasCommander
             case let .edit(newFinish, newCondition):
                 let card = try InventoryRows.printing(id: original.printingID, in: db)
                 guard card.finishes.contains(newFinish) else { throw InventoryError.unsupportedFinish }
@@ -88,42 +104,61 @@ extension AppDatabase {
     }
 
     func copies(of printingID: UUID?, includeDeleted: Bool) throws -> [OwnedCardCopy] {
-        try store.read { db in
-            var sql = "SELECT * FROM copies WHERE 1"
-            var arguments = StatementArguments()
-            if !includeDeleted { sql += " AND deletedAt IS NULL" }
-            if let printingID {
-                sql += " AND printingID = ?"
-                arguments += [printingID]
-            }
-            sql += " ORDER BY createdAt, id"
-            return try Row.fetchAll(db, sql: sql, arguments: arguments).map(InventoryRows.copy)
+        try store.read { try Self.copies(in: $0, of: printingID, includeDeleted: includeDeleted) }
+    }
+
+    private static func copies(
+        in db: Database, of printingID: UUID?, includeDeleted: Bool
+    ) throws -> [OwnedCardCopy] {
+        var sql = "SELECT * FROM copies WHERE 1"
+        var arguments = StatementArguments()
+        if !includeDeleted { sql += " AND deletedAt IS NULL" }
+        if let printingID {
+            sql += " AND printingID = ?"
+            arguments += [printingID]
         }
+        sql += " ORDER BY createdAt, id"
+        return try Row.fetchAll(db, sql: sql, arguments: arguments).map(InventoryRows.copy)
     }
 
     func groups(matching query: InventoryQuery) throws -> [InventoryGroup] {
-        try store.read { db in
-            var sql = """
-                SELECT p.*, c.finish, c.condition, c.deckID, c.isCommander, COUNT(*) AS quantity
-                FROM copies c JOIN printings p ON p.id = c.printingID
-                WHERE c.deletedAt IS NULL
-                """
-            var arguments = StatementArguments()
-            switch query.location {
-            case .collection: sql += " AND c.deckID IS NULL"
-            case let .deck(id):
-                sql += " AND c.deckID = ?"
-                arguments += [id]
-            case nil: break
-            }
-            sql += """
+        try store.read { try Self.groups(in: $0, matching: query) }
+    }
 
-                GROUP BY c.printingID, c.finish, c.condition, c.deckID, c.isCommander
-                ORDER BY p.name COLLATE NOCASE, p.setCode, p.collectorNumber, p.id,
-                         c.finish, c.condition, c.deckID, c.isCommander DESC
-                """
-            return try Row.fetchAll(db, sql: sql, arguments: arguments).map(InventoryRows.group)
+    /// A move or deck deletion can affect the detail, its group and location totals.
+    /// Read all three from one snapshot. The list alone never materializes every copy.
+    func inventorySnapshot(
+        includingCopiesOf printingID: UUID?
+    ) throws -> (groups: [InventoryGroup], decks: [Deck], copies: [OwnedCardCopy]) {
+        try store.read { db in
+            let groups = try Self.groups(in: db, matching: .init())
+            let decks = try Self.decks(in: db, includeDeleted: false)
+            let copies = try printingID.map { try Self.copies(in: db, of: $0, includeDeleted: false) } ?? []
+            return (groups, decks, copies)
         }
+    }
+
+    private static func groups(in db: Database, matching query: InventoryQuery) throws -> [InventoryGroup] {
+        var sql = """
+            SELECT p.*, c.finish, c.condition, c.deckID, c.isCommander, COUNT(*) AS quantity
+            FROM copies c JOIN printings p ON p.id = c.printingID
+            WHERE c.deletedAt IS NULL
+            """
+        var arguments = StatementArguments()
+        switch query.location {
+        case .collection: sql += " AND c.deckID IS NULL"
+        case let .deck(id):
+            sql += " AND c.deckID = ?"
+            arguments += [id]
+        case nil: break
+        }
+        sql += """
+
+            GROUP BY c.printingID, c.finish, c.condition, c.deckID, c.isCommander
+            ORDER BY p.name COLLATE NOCASE, p.setCode, p.collectorNumber, p.id,
+                     c.finish, c.condition, c.deckID, c.isCommander DESC
+            """
+        return try Row.fetchAll(db, sql: sql, arguments: arguments).map(InventoryRows.group)
     }
 
     private static func copy(_ id: UUID, in db: Database) throws -> OwnedCardCopy {

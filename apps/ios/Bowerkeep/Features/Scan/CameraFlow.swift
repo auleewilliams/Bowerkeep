@@ -8,6 +8,7 @@ struct CameraFlow: View {
     let catalog: any PrintingCatalog
     let artwork: any ArtworkProviding
     @State private var configuring = false
+    @State private var opened = false
 
     private var presented: Bool { session.needsChoice || configuring || session.manualSearch != nil }
 
@@ -21,8 +22,10 @@ struct CameraFlow: View {
     }
 
     var body: some View {
-        Group {
-            if session.showingSummary {
+        ZStack {
+            if !opened {
+                ProgressView("Preparing scan…")
+            } else if session.showingSummary {
                 ScanSummary(session: session)
             } else if session.prepared {
                 CameraScreen(model: model, session: session, paused: presented) {
@@ -44,7 +47,12 @@ struct CameraFlow: View {
                 ProgressView("Preparing scan…")
             }
         }
-        .task { await session.prepare() }
+        .task {
+            // A retained session may still have the previous visit’s default.
+            // Keep the camera off until this tab has loaded its own settings.
+            await session.prepare()
+            if !Task.isCancelled { opened = true }
+        }
         .sheet(isPresented: sheet) {
             Group {
                 if configuring {

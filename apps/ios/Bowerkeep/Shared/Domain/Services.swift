@@ -10,10 +10,19 @@ protocol CollectionRepository: DeckListing {
         to location: InventoryLocation, quantity: Int
     ) async throws -> [OwnedCardCopy]
     func update(_ id: UUID, _ change: CopyChange) async throws -> OwnedCardCopy
+    func update(_ id: UUID, _ change: CopyChange, matchingRevision: Int64?) async throws -> OwnedCardCopy
     func copies(of printingID: UUID?, includeDeleted: Bool) async throws -> [OwnedCardCopy]
     func groups(matching query: InventoryQuery) async throws -> [InventoryGroup]
+    func inventorySnapshot(
+        includingCopiesOf printingID: UUID?
+    ) async throws -> (groups: [InventoryGroup], decks: [Deck], copies: [OwnedCardCopy])
     func createDeck(named name: String) async throws -> Deck
     func deleteDeck(_ id: UUID) async throws
+}
+
+protocol SettingsRepository: Sendable {
+    func defaultCondition() async throws -> CardCondition
+    func setDefaultCondition(_ condition: CardCondition) async throws
 }
 
 protocol CollectionCSVExporting: Sendable {

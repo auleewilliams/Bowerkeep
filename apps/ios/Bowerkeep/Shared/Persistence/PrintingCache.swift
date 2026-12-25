@@ -15,11 +15,15 @@ extension AppDatabase: CatalogCache {
                     """, arguments: [setCode, collectorNumber])
             case let .fuzzy(title):
                 // A printing learned by set or ID is also available by its canonical name offline.
+                // Only fold apostrophes for name searches. Keep the indexed lookup
+                // for ordinary titles, and never change an edition or its stored name.
+                let key = title.replacingOccurrences(of: "’", with: "'").replacingOccurrences(of: "‘", with: "'")
+                let column = key.contains("'") ? "replace(replace(name, '’', char(39)), '‘', char(39))" : "name"
                 let named = try Row.fetchAll(db, sql: """
                     SELECT *, cachedAt AS retrieved FROM printings
-                    WHERE name = ? COLLATE swiftCaseInsensitiveCompare AND language = 'en'
+                    WHERE \(column) = ? COLLATE swiftCaseInsensitiveCompare AND language = 'en'
                     ORDER BY setCode, collectorNumber, id
-                    """, arguments: [title])
+                    """, arguments: [key])
                 if !named.isEmpty {
                     rows = named
                     break
