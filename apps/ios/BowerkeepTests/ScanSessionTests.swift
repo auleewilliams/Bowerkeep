@@ -359,3 +359,185 @@ struct ScanSessionTests {
         #expect(gate.observe("River Gate", focusStable: true, exposureStable: true))
     }
 }
+/// Hold the first response at a deterministic point while later still callbacks arrive.
+private actor HeldRecognition: PrintingRecognizing {
+    let catalog: SessionCatalog
+    private let started = AsyncStream<Void>.makeStream()
+    private let resume = AsyncStream<Void>.makeStream()
+    private(set) var titles: [String] = []
+
+    init(_ catalog: SessionCatalog) { self.catalog = catalog }
+
+    func recognize(_ input: CardEvidence) async throws -> PrintingDecision {
+        titles.append(input.title.value ?? "")
+        if titles.count == 1 {
+            started.continuation.finish()
+            for await _ in resume.stream {}
+        }
+        return try await PrintingResolver(catalog: catalog).recognize(input)
+    }
+
+    func viewAllPrintings(of seed: CardPrinting, for evidence: CardEvidence) async throws -> PrintingDecision {
+        try await PrintingResolver(catalog: catalog).viewAllPrintings(of: seed, for: evidence)
+    }
+
+    func waitForStart() async { for await _ in started.stream {} }
+    func release() { resume.continuation.finish() }
+}
+
+extension ScanSessionTests {
+    @Test func slowResolutionKeepsCaptureOrderAndAChoicePausesTheQueueWithoutDroppingCards() async throws {
+        let store = try AppDatabase()
+        let resolver = HeldRecognition(catalog)
+        let service = AppServices(database: store, cards: CatalogStub(), rates: CatalogStub(), isExpensive: { true })
+        let model = ScanSessionModel(repository: store, recognizer: resolver, valuation: service.valuation)
+        await model.prepare()
+        let first = UUID()
+        let second = UUID()
+        let third = UUID()
+        let fourth = UUID()
+        let held = Task { await model.accept(reading(catalog.river), captureID: first) }
+        await resolver.waitForStart()
+        await model.accept(reading(catalog.glade), captureID: second)
+        await model.accept(reading(catalog.river), captureID: third)
+        await model.accept(reading(catalog.river), captureID: first)
+        await model.end()
+        #expect(!model.showingSummary)
+        #expect(model.pendingCount == 2)
+        #expect(!model.canConfigure)
+        await resolver.release()
+        await held.value
+        #expect(model.count == 1)
+        #expect(model.finishPrinting == catalog.glade)
+        #expect(model.pendingCount == 1)
+        await model.accept(reading(catalog.river), captureID: fourth)
+        #expect(model.pendingCount == 2)
+        await model.chooseFinish(.foil)
+        #expect(model.count == 4)
+        #expect(model.pendingCount == 0)
+        #expect(model.recent.map(\.id) == [fourth, third, second])
+        let titles = await resolver.titles
+        #expect(titles == ["River Gate", "Green Glade", "River Gate", "River Gate"])
+        await model.undo()
+        let live = try await store.copies(of: nil, includeDeleted: false)
+        #expect(Set(live.map(\.id)) == [first, second, third])
+    }
+
+    @Test func aWriteFailureWhileDeferringCanBeDismissedWithoutFilingTheCardOrBlockingScanning() async throws {
+        let queue = try DatabaseQueue()
+        let store = try AppDatabase(store: queue)
+        let model = scanner(store)
+        await model.prepare()
+        try await queue.write { db in
+            try db.execute(sql: """
+                CREATE TRIGGER blockUnresolved BEFORE INSERT ON recognitionEvents WHEN new.outcome = 'unresolved'
+                BEGIN SELECT RAISE(ABORT, 'simulated interruption'); END
+                """)
+        }
+        await model.accept(reading(catalog.glade), captureID: UUID())
+        await model.deferChoice()
+        #expect(!model.canScan)
+        #expect(model.message != nil)
+        #expect(model.unresolvedCount == 0)
+        await model.discardChoice()
+        #expect(model.canScan)
+        #expect(model.message == nil)
+        await model.accept(reading(catalog.river), captureID: UUID())
+        #expect(model.count == 1)
+        let copies = try await store.copies(of: nil, includeDeleted: true)
+        #expect(copies.map(\.printingID) == [catalog.river.id])
+    }
+
+    @Test func aDeferAndALaterCorrectionKeepOneStableEventWithoutStoringOCRText() async throws {
+        let queue = try DatabaseQueue()
+        let store = try AppDatabase(store: queue)
+        let model = scanner(store)
+        await model.prepare()
+        let capture = UUID()
+        let evidence = CardTextParser.parse([OCRLine(.title, "Invented title marker", confidence: 0.91)])
+        await model.accept(evidence, captureID: capture)
+        await model.deferChoice()
+        await model.end()
+        model.reviewNext()
+        await model.selectManually(catalog.river)
+        let result = try await queue.read { db in
+            try Row.fetchAll(db, sql: "SELECT * FROM recognitionEvents").map { row in
+                let id: UUID = try row.decode(forColumn: "id")
+                let revision: Int64 = try row.decode(forColumn: "revision")
+                let outcome: String = try row.decode(forColumn: "outcome")
+                let candidates: String = try row.decode(forColumn: "candidates")
+                return (id, revision, outcome, candidates)
+            }
+        }
+        #expect(result.count == 1)
+        let event = try #require(result.first)
+        #expect(event.0 == capture)
+        #expect(event.1 == 2)
+        #expect(event.2 == "reviewed")
+        #expect(event.3 == "[]")
+        #expect(model.recent.first?.id == capture)
+    }
+}
+
+private actor HeldSessionEnd: ScanRepository {
+    private let store: AppDatabase
+    private let started = AsyncStream<Void>.makeStream()
+    private let release = AsyncStream<Void>.makeStream()
+
+    init(store: AppDatabase) { self.store = store }
+
+    func decks(includeDeleted: Bool) async throws -> [Deck] {
+        try await store.decks(includeDeleted: includeDeleted)
+    }
+
+    func fileScan(
+        _ printing: CardPrinting, finish: CardFinish, record: ScanRecord, in session: ScanContext
+    ) async throws -> OwnedCardCopy {
+        try await store.fileScan(printing, finish: finish, record: record, in: session)
+    }
+
+    func deferScan(_ record: ScanRecord, in session: ScanContext) async throws {
+        try await store.deferScan(record, in: session)
+    }
+
+    func undoScan(_ copy: OwnedCardCopy, in sessionID: UUID) async throws {
+        try await store.undoScan(copy, in: sessionID)
+    }
+
+    func endScan(_ sessionID: UUID, at date: Date) async throws {
+        started.continuation.finish()
+        for await _ in release.stream {}
+        try await store.endScan(sessionID, at: date)
+    }
+
+    func waitForStart() async { for await _ in started.stream {} }
+    func finish() { release.continuation.finish() }
+}
+
+extension ScanSessionTests {
+    @Test func aLateCallbackDuringEndCannotLeakIntoTheNextSession() async throws {
+        let store = try AppDatabase()
+        let slow = HeldSessionEnd(store: store)
+        let service = AppServices(database: store, cards: CatalogStub(), rates: CatalogStub(), isExpensive: { true })
+        let model = ScanSessionModel(
+            repository: slow, recognizer: PrintingResolver(catalog: catalog), valuation: service.valuation
+        )
+        await model.prepare()
+        await model.accept(reading(catalog.river), captureID: UUID())
+        try #require(model.count == 1)
+        let closing = Task { await model.end() }
+        await slow.waitForStart()
+        #expect(!model.canScan)
+        await model.accept(reading(catalog.river), captureID: UUID())
+        #expect(model.pendingCount == 0)
+        await slow.finish()
+        await closing.value
+        #expect(model.showingSummary)
+        model.scanAgain()
+        let second = UUID()
+        await model.accept(reading(catalog.river), captureID: second)
+        #expect(model.recent.map(\.id) == [second])
+        let copies = try await store.copies(of: nil, includeDeleted: false)
+        #expect(copies.count == 2)
+    }
+}
