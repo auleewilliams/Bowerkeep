@@ -1083,3 +1083,64 @@ extension ScanSessionTests {
         #expect(copies.count == 3)
     }
 }
+
+extension ScanSessionTests {
+    @Test(arguments: [false, true])
+    func anAutomaticReadingCannotRetryADiscardedOrDeferredManualSave(deferSave: Bool) async throws {
+        let queue = try DatabaseQueue()
+        let store = try AppDatabase(store: queue)
+        let model = scanner(store)
+        await model.prepare()
+        try await queue.write { db in
+            try db.execute(sql: """
+                CREATE TRIGGER blockSave BEFORE INSERT ON copies
+                BEGIN SELECT RAISE(ABORT, 'simulated interruption'); END
+                """)
+        }
+        await model.manualSelection().choose(catalog.river)
+        try #require(model.unsaved?.printing.id == catalog.river.id)
+        try await queue.write { db in try db.execute(sql: "DROP TRIGGER blockSave") }
+        if deferSave {
+            await model.deferChoice()
+        } else {
+            await model.discardChoice()
+        }
+        #expect(model.canScan)
+        await model.accept(reading(catalog.river), captureID: UUID(), trigger: .automatic)
+        #expect(model.count == 0)
+        #expect(model.unresolvedCount == (deferSave ? 1 : 0))
+        let before = try await store.copies(of: nil, includeDeleted: true)
+        #expect(before.isEmpty)
+
+        // Only an explicit action may now add another copy of the held card.
+        let next = UUID()
+        await model.accept(reading(catalog.river), captureID: next, trigger: .shutter)
+        let saved = try await store.copies(of: nil, includeDeleted: true)
+        #expect(saved.map(\.id) == [next])
+        #expect(model.recent.map(\.id) == [next])
+    }
+
+    @Test func anExactFooterDistinguishesAnotherPrintingOfADeferredTitle() async throws {
+        let store = try AppDatabase()
+        let model = scanner(store)
+        await model.prepare()
+        let deferred = UUID()
+        await model.accept(reading(catalog.river, confidence: 0.8), captureID: deferred, trigger: .automatic)
+        try #require(model.review?.reason == .lowConfidence)
+        await model.deferChoice()
+        await model.accept(reading(catalog.river), captureID: UUID(), trigger: .automatic)
+        #expect(model.count == 0)
+        let other = UUID()
+        await model.accept(reading(catalog.older), captureID: other, trigger: .automatic)
+        #expect(model.recent.map(\.id) == [other])
+        #expect(model.recent.first?.printing == catalog.older)
+        #expect(model.unresolvedCount == 1)
+        await model.end()
+        model.reviewNext()
+        await model.choosePrinting(catalog.river.id)
+        let saved = try await store.copies(of: nil, includeDeleted: true)
+        #expect(saved.count == 2)
+        #expect(Set(saved.map(\.id)) == [deferred, other])
+        #expect(Set(saved.map(\.printingID)) == [catalog.river.id, catalog.older.id])
+    }
+}

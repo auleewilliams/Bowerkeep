@@ -91,11 +91,11 @@ jobs:
       # Keep unit evidence even if the simulator or UI automation stops responding.
       # These are the complete test targets of the shared Bowerkeep scheme.
       - name: Run all unit tests
-        timeout-minutes: 12
+        timeout-minutes: 18
         run: |
           set -o pipefail
           xcodebuild -xctestrun "$TEST_RUN" -destination "$DESTINATION" \
-            -parallel-testing-enabled NO \
+            -destination-timeout 180 -parallel-testing-enabled NO \
             -test-timeouts-enabled YES -only-testing:BowerkeepTests \
             -resultBundlePath UnitTests.xcresult test-without-building 2>&1 | tee unit-tests.log
           xcrun xcresulttool get test-results summary --path UnitTests.xcresult | tee unit-summary.json
@@ -103,7 +103,7 @@ jobs:
 
       - name: Preserve unit test results before UI automation
         if: always() && steps.boot.outcome == 'success'
-        timeout-minutes: 4
+        timeout-minutes: 6
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: UnitTests.xcresult
@@ -118,19 +118,25 @@ jobs:
         timeout-minutes: 40
         run: |
           set -o pipefail
+          # Recheck the selected device after unit testing. An interrupted test host
+          # can leave the simulator stopped before Xcode discovers UI destinations.
+          xcrun simctl bootstatus "${DESTINATION##*id=}" -b 2>&1 | tee -a simulator-test.log
           xcodebuild -xctestrun "$TEST_RUN" -destination "$DESTINATION" \
-            -parallel-testing-enabled NO \
+            -destination-timeout 180 -parallel-testing-enabled NO \
             -test-timeouts-enabled YES -only-testing:BowerkeepUITests \
             -resultBundlePath Bowerkeep.xcresult test-without-building 2>&1 | tee -a simulator-test.log
 
       # Save evidence before shutdown. A stalled simulator can delay even simctl.
       - name: Upload simulator test log
         if: always()
-        timeout-minutes: 3
+        timeout-minutes: 5
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: simulator-test-log
-          path: simulator-test.log
+          # Keep both logs available even if uploading a result bundle failed.
+          path: |
+            simulator-test.log
+            unit-tests.log
           if-no-files-found: error
 
       # An incomplete result bundle can stall xcresulttool. Upload the raw evidence first.
