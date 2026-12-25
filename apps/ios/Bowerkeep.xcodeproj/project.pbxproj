@@ -42,6 +42,7 @@
 		DB4B953224A77BC8CEDBEC7E /* CollectionFilters.swift in Sources */ = {isa = PBXBuildFile; fileRef = 06A6F4FE4B4391A74682054F /* CollectionFilters.swift */; };
 		B7B00546A232AD2638B85A9F /* CollectionModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4CEC992A6F5BAAA26B76C752 /* CollectionModel.swift */; };
 		4CDADDDEDB86B82466261D88 /* ArtworkTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9AB8DB1F83E92AB3A34A73D0 /* ArtworkTests.swift */; };
+		8950B4D2A889AC24788A4294 /* CatalogArtworkCache.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9278679D81F4178F1FAAB366 /* CatalogArtworkCache.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -99,6 +100,7 @@
 		06A6F4FE4B4391A74682054F /* CollectionFilters.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CollectionFilters.swift; sourceTree = "<group>"; };
 		4CEC992A6F5BAAA26B76C752 /* CollectionModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CollectionModel.swift; sourceTree = "<group>"; };
 		9AB8DB1F83E92AB3A34A73D0 /* ArtworkTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArtworkTests.swift; sourceTree = "<group>"; };
+		9278679D81F4178F1FAAB366 /* CatalogArtworkCache.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CatalogArtworkCache.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -239,6 +241,7 @@
 				EE08958875E1C1F872B0FF01 /* ServiceDay.swift */,
 				B4800E1A0EDE5D2DD20AA6AC /* FrankfurterRates.swift */,
 				0A002AF92C2F13A606D59565 /* ValuationEngine.swift */,
+				9278679D81F4178F1FAAB366 /* CatalogArtworkCache.swift */,
 			);
 			path = Networking;
 			sourceTree = "<group>";
@@ -432,6 +435,7 @@
 				FE821DE71C28D47A1B508724 /* SettingsModel.swift in Sources */,
 				DB4B953224A77BC8CEDBEC7E /* CollectionFilters.swift in Sources */,
 				B7B00546A232AD2638B85A9F /* CollectionModel.swift in Sources */,
+				8950B4D2A889AC24788A4294 /* CatalogArtworkCache.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

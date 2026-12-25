@@ -5,6 +5,8 @@ struct AppServices: Sendable {
     let repository: any CollectionRepository
     let catalog: any CardCatalog
     let valuation: any ValuationService
+    let artwork: any ArtworkProviding
+    let preferences: any SettingsRepository
 
     init(
         database: AppDatabase,
@@ -15,7 +17,9 @@ struct AppServices: Sendable {
     ) {
         let client = ScryfallClient(transport: cards)
         repository = database
+        preferences = database
         catalog = ScryfallCatalog(client: client, cache: database, now: now)
+        artwork = CatalogArtworkCache(directory: URL.cachesDirectory.appending(path: "PrintingArtwork"), client: client)
         valuation = ValuationEngine(
             store: database, client: client,
             rates: FrankfurterRates(store: database, transport: rates, now: now),

@@ -39,6 +39,11 @@ protocol CardCatalog: Sendable {
     func batch(ids: [UUID]) async throws -> CatalogResult
 }
 
+/// Only an exact catalogue printing can supply artwork. No camera data enters this service.
+protocol ArtworkProviding: Sendable {
+    func artwork(for printing: CardPrinting) async -> Data?
+}
+
 protocol CardRecognizer<Input, Resolution>: Sendable {
     associatedtype Input: Sendable
     associatedtype Resolution: Sendable

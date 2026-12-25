@@ -10,7 +10,8 @@ final class CollectionModel {
     }
 
     private let repository: any CollectionRepository
-    private let unitValue: (InventoryGroup) -> Int64?
+    private let valuation: (any ValuationService)?
+    private var market: MarketSnapshot?
     private var groups: [InventoryGroup] = []
     private var lastMove: LastMove?
     @ObservationIgnored private var refreshID = UUID()
@@ -22,18 +23,19 @@ final class CollectionModel {
     var filters = CollectionFilters()
     var threshold: Int64 = 2_000
 
-    init(
-        repository: any CollectionRepository,
-        unitValue: @escaping (InventoryGroup) -> Int64? = { _ in nil }
-    ) {
+    init(repository: any CollectionRepository, valuation: (any ValuationService)? = nil) {
         self.repository = repository
-        self.unitValue = unitValue
+        self.valuation = valuation
+    }
+
+    func value(for group: InventoryGroup) -> IndicativeValue? {
+        market?.value(for: group.printing.id, finish: group.finish)
     }
 
     var rows: [InventoryGroup] {
         guard filters != CollectionFilters() else { return groups }
         return groups.filter { group in
-            let cents = filters.quick == .highValue ? unitValue(group) : nil
+            let cents = filters.quick == .highValue ? value(for: group)?.audMinorUnits : nil
             return filters.matches(group, audMinorUnits: cents, threshold: threshold)
         }
     }
@@ -47,11 +49,15 @@ final class CollectionModel {
         do {
             let latest = try await repository.groups(matching: .init())
             let locations = try await repository.decks(includeDeleted: false)
+            let ids = Set(latest.map(\.printing.id))
+            // Missing market data must never prevent access to the inventory.
+            let snapshot = try? await valuation?.cached(for: ids)
             guard refreshID == token else { return }
             groups = latest
             decks = locations
+            market = snapshot
             copyCount = latest.reduce(0) { $0 + $1.quantity }
-            printingCount = Set(latest.map(\.printing.id)).count
+            printingCount = ids.count
             setCodes = Set(latest.map { $0.printing.setCode.uppercased() }).sorted()
             needsRefresh = false
         } catch {
