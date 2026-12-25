@@ -268,6 +268,42 @@ struct CardTextParserTests {
         #expect(card.collectorNumber.needsReview)
     }
 
+    @Test(arguments: ["042/269 • FR", "042/269·fr Sample Artist", "• FR Sample Artist",
+                      "P 0099† ★ FR Sample Artist", "TST • EN • FR Sample Artist"])
+    func markedLanguageConflictsSurviveCroppedAndJoinedFooters(_ raw: String) {
+        let title = OCRLine(.title, "Aster’s Map", confidence: 0.99)
+        let english = OCRLine(.footer, "TST • EN", confidence: 0.98)
+        let other = OCRLine(.footer, raw, confidence: 0.97)
+        let card = CardTextParser.parse([title, english, other])
+        #expect(card.language.state == .conflict)
+        #expect(card.language.confidence == nil)
+        #expect(card.language.sources.first == english)
+        #expect(card.language.sources.last == other)
+        #expect(card.language.needsReview)
+    }
+
+    @Test(arguments: ["U 0042 a/269", "R 004 2", "R 0 042", "P 0248 s•EN",
+                      "P 0099★ EN", "P 0099★EN", "P 0099★fr Sample Artist", "R 004 2/269"])
+    func splitAndAmbiguousCollectorsCannotBeTrustedEvenWithAnExactTitleAndSet(_ raw: String) {
+        let title = OCRLine(.title, "Aster’s Map", confidence: 0.99)
+        let set = OCRLine(.footer, "TST • EN", confidence: 0.99)
+        let other = OCRLine(.footer, raw, confidence: 0.99)
+        let card = CardTextParser.parse([title, set, other])
+        #expect(!card.title.needsReview)
+        #expect(card.setCode.value == "TST")
+        #expect(card.collectorNumber.needsReview)
+    }
+
+    @Test(arguments: ["R 0042 40K • EN", "R 0042 40K★EN", "R 0042 TX1 • EN"])
+    func anIndependentMarkedSetKeepsAClearCollectorIntact(_ raw: String) {
+        let source = OCRLine(.footer, raw, confidence: 0.96)
+        let card = CardTextParser.parse([source])
+        #expect(card.collectorNumber.value == "42")
+        #expect(!card.collectorNumber.needsReview)
+        #expect(card.setCode.value == (raw.contains("40K") ? "40K" : "TX1"))
+        #expect(card.language.sources == [source])
+    }
+
     @Test(arguments: ["© 1993 / 2024", "© 1993/2024", "(c) 1993 – 2001 / 2002"])
     func aBrokenDateDoesNotSupplyATrustedCopyrightYear(_ raw: String) {
         let card = CardTextParser.parse([OCRLine(.footer, raw, confidence: 1)])
