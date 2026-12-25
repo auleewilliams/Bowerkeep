@@ -462,6 +462,46 @@ struct BackupTests {
         #expect(saved.contains(added))
     }
 
+    enum RollbackDamage: CaseIterable, Sendable { case changedDeck, truncated }
+
+    @Test(arguments: RollbackDamage.allCases)
+    func aChangedRollbackStopsInstallationWhileTheOriginalWriterIsStillOpen(_ damage: RollbackDamage) async throws {
+        let files = try Files()
+        defer { files.cleanUp() }
+        try await populate(files.live)
+        try await populate(files.incoming)
+        let store = try AppDatabase(url: files.live, backupCheckpoint: { step in
+            // Simulate an install failure if we reached it with a damaged rollback.
+            if step == .afterInstall { throw Interruption.simulated }
+            guard step == .beforeInstall else { return }
+            let file = BackupFiles(live: files.live).current
+            switch damage {
+            case .changedDeck:
+                let altered = try DatabaseQueue(path: file.path)
+                defer { try? altered.close() }
+                try altered.write { db in
+                    try db.execute(sql: "UPDATE decks SET name = 'Changed rollback' WHERE deletedAt IS NULL")
+                }
+            case .truncated:
+                try Data("incomplete".utf8).write(to: file)
+            }
+        })
+        let backup: any BackupService = store
+        let inspection = try await backup.inspect(files.incoming)
+        let edit = try await store.createDeck(named: "Latest edit")
+        let original = try snapshot(files.live)
+        await #expect(throws: InventoryError.invalidRecord) { try await backup.restore(inspection) }
+        #expect(try snapshot(files.live) == original)
+        #expect(!FileManager.default.fileExists(atPath: files.live.appendingPathExtension("restore-pending").path))
+        let written = try await store.createDeck(named: "Still writable")
+        let reopened = try AppDatabase(url: files.live)
+        let another = try await reopened.createDeck(named: "After relaunch")
+        let saved = try await reopened.decks(includeDeleted: false)
+        #expect(saved.contains(edit))
+        #expect(saved.contains(written))
+        #expect(saved.contains(another))
+    }
+
     @Test func discardedInspectionsDeleteTheirPrivateCopyAndCannotBeConfirmed() async throws {
         let files = try Files()
         defer { files.cleanUp() }
