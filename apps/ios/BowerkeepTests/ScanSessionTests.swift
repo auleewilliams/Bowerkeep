@@ -1210,6 +1210,94 @@ extension ScanSessionTests {
         }
     }
 
+    @Test(arguments: ["manual", "manualSave", "incomplete", "differentCard"])
+    func deferredCameraReviewSurvivesUnrelatedDecisions(intervening: String) async throws {
+        let store = try AppDatabase()
+        let model = scanner(store)
+        await model.prepare()
+        let original = UUID()
+        let disputed = CardTextParser.parse([
+            OCRLine(.title, "River Gate", confidence: 0.98),
+            OCRLine(.footer, "TST • EN", confidence: 0.99),
+            OCRLine(.footer, "R 0047", confidence: 0.98)
+        ])
+        await model.accept(disputed, captureID: original, trigger: .automatic)
+        try #require(model.review?.reason == .noExactMatch)
+        await model.deferChoice()
+        switch intervening {
+        case "incomplete":
+            await model.accept(CardEvidence(face: .front), captureID: UUID(), trigger: .automatic)
+            try #require(model.review?.reason == .missingEvidence)
+        case "differentCard":
+            await model.accept(reading(catalog.glade), captureID: UUID(), trigger: .automatic)
+            try #require(model.finishPrinting == catalog.glade)
+        default:
+            await model.manualSelection().choose(catalog.glade)
+            try #require(model.finishPrinting == catalog.glade)
+        }
+        if intervening == "manualSave" {
+            await model.chooseFinish(.foil)
+        } else {
+            await model.deferChoice()
+        }
+        let later = UUID()
+        await model.accept(reading(catalog.river), captureID: later, trigger: .automatic)
+        #expect(model.canScan)
+        let separateCopy = intervening == "differentCard"
+        let manualCount = intervening == "manualSave" ? 1 : 0
+        #expect(model.count == manualCount + (separateCopy ? 1 : 0))
+        #expect(model.unresolvedCount == 2 - manualCount)
+        await model.end()
+        model.reviewNext()
+        try #require(model.review?.reason == .noExactMatch)
+        await model.choosePrinting(catalog.river.id)
+        #expect(model.unresolvedCount == 1 - manualCount)
+        let copies = try await store.copies(of: nil, includeDeleted: true)
+        let riverIDs = copies.filter { $0.printingID == catalog.river.id }.map(\.id)
+        let expected: Set<UUID> = separateCopy ? [original, later] : [original]
+        #expect(Set(riverIDs) == expected)
+        #expect(copies.count == expected.count + manualCount)
+        #expect(copies.allSatisfy { $0.sync.deletedAt == nil })
+    }
+
+    @Test(arguments: [0, 1, 4])
+    func shutterBeforeTheNextLiveReadingDoesNotLockOutThePreviousCard(staleFrames: Int) async throws {
+        let store = try AppDatabase()
+        let model = scanner(store)
+        await model.prepare()
+        func frame(_ name: String, _ number: String) -> CameraText {
+            CameraText(
+                title: [.init(text: name, confidence: 0.98)],
+                footer: [.init(text: "TST • EN", confidence: 0.99), .init(text: number, confidence: 0.98)]
+            )
+        }
+        let river = frame("River Gate", "R 0042")
+        let glade = frame("Green Glade", "R 0091")
+        var gate = CaptureGate()
+        let first = UUID()
+        for _ in 0..<2 { #expect(gate.observe(river, focusStable: true, exposureStable: true) == false) }
+        try #require(gate.observe(river, focusStable: true, exposureStable: true) == true)
+        gate.finish(still: river)
+        await model.accept(river.evidence, captureID: first, trigger: .automatic)
+        for _ in 0..<staleFrames { #expect(gate.observe(river, focusStable: true, exposureStable: true) == false) }
+        try #require(gate.manual() == true)
+        gate.finish(still: glade)
+        await model.accept(glade.evidence, captureID: UUID(), trigger: .shutter)
+        try #require(model.finishPrinting == catalog.glade)
+        await model.deferChoice()
+        gate.suspend()
+        for _ in 0..<4 { #expect(gate.observe(glade, focusStable: true, exposureStable: true) == false) }
+        for _ in 0..<2 { #expect(gate.observe(river, focusStable: true, exposureStable: true) == false) }
+        try #require(gate.observe(river, focusStable: true, exposureStable: true) == true)
+        gate.finish(still: river)
+        let next = UUID()
+        await model.accept(river.evidence, captureID: next, trigger: .automatic)
+        #expect(model.unresolvedCount == 1)
+        #expect(model.recent.map(\.id) == [next, first])
+        let copies = try await store.copies(of: nil, includeDeleted: true)
+        #expect(Set(copies.map(\.id)) == [first, next])
+    }
+
     @Test func aWeakMisreadFooterCannotDisplaceADeferredTitle() async throws {
         let store = try AppDatabase()
         let model = scanner(store)
