@@ -254,3 +254,44 @@ struct CollectionCSVTests {
         #expect(overflow?["aud_status"] == "missing")
     }
 }
+
+extension CollectionCSVTests {
+    @Test func scanHistoryDoesNotLeakIntoTheExportOrInflateQuantitiesAfterUndoAndMove() async throws {
+        let store = try AppDatabase()
+        let deck = try await store.createDeck(named: "Winter market")
+        let session = ScanContext(id: UUID(), destination: .deck(deck.id), condition: .played, startedAt: now)
+        let catalog = SessionCatalog()
+        let card = catalog.glade
+        func decision() -> ScanRecord {
+            ScanRecord(
+                id: UUID(), recordedAt: now, confidence: 0.95, candidates: [card.id, catalog.river.id],
+                latencyMilliseconds: 20, reviewed: true, resolvingDeferred: false
+            )
+        }
+        let kept = try await store.fileScan(card, finish: .foil, record: decision(), in: session)
+        let undone = try await store.fileScan(card, finish: .foil, record: decision(), in: session)
+        try await store.undoScan(undone, in: session.id)
+        let unresolved = decision()
+        try await store.deferScan(unresolved, in: session)
+        try await store.endScan(session.id, at: now)
+        _ = try await store.update(kept.id, .move(.collection))
+        _ = try await store.add(card, finish: .foil, condition: .played, to: .collection, quantity: 1)
+
+        let bytes = try await report(store)
+        let rows = try read(bytes)
+        let copies = try await store.copies(of: nil, includeDeleted: false)
+        #expect(copies.count == 2)
+        #expect(rows.count == 1)
+        let group = try #require(rows.first)
+        #expect(group["quantity"] == String(copies.count))
+        #expect(group["location_type"] == "collection")
+        #expect(group["finish"] == "foil")
+        #expect(group["condition"] == "played")
+        #expect(group["scryfall_id"] == card.id.uuidString.lowercased())
+        let text = String(decoding: bytes, as: UTF8.self).lowercased()
+        #expect(!text.contains(deck.name.lowercased()))
+        for id in [session.id, kept.id, undone.id, unresolved.id, catalog.river.id, deck.id] {
+            #expect(!text.contains(id.uuidString.lowercased()))
+        }
+    }
+}

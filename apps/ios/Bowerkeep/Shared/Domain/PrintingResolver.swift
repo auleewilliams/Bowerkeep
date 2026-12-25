@@ -81,9 +81,9 @@ struct PrintingResolver: PrintingRecognizing {
     }
 }
 
-private extension CardEvidence {
-    /// A nil result is possible only for one exact, supported, fresh printing.
-    func reviewReason(for exact: CatalogResult) -> PrintingReview.Reason? {
+extension CardEvidence {
+    /// Evidence can rule out automatic filing even before a catalogue lookup.
+    var evidenceIssue: PrintingReview.Reason? {
         let checks = [
             issue(title, in: .title), issue(setCode, in: .footer), issue(collectorNumber, in: .footer),
             issue(language, in: .footer, optional: true), issue(copyrightYear, in: .footer, optional: true)
@@ -91,6 +91,30 @@ private extension CardEvidence {
         if checks.contains(.conflictingEvidence) { return .conflictingEvidence }
         if checks.contains(.missingEvidence) { return .missingEvidence }
         if checks.contains(.lowConfidence) { return .lowConfidence }
+        return nil
+    }
+
+    struct Footer: Equatable, Sendable {
+        let code: String
+        let number: String
+    }
+
+    /// A weak observation may prevent a repeat. It cannot enable a capture or a save.
+    var observedFooter: Footer? {
+        guard let code = setCode.value, let number = collectorNumber.value else { return nil }
+        return Footer(code: code.lowercased(), number: number.lowercased())
+    }
+
+    /// A clear footer can distinguish two printings with the same name even
+    /// when the title was unreadable. It cannot authorize filing on its own.
+    var reliableFooter: Footer? {
+        guard issue(setCode, in: .footer) == nil, issue(collectorNumber, in: .footer) == nil else { return nil }
+        return observedFooter
+    }
+
+    /// A nil result is possible only for one exact, supported, fresh printing.
+    fileprivate func reviewReason(for exact: CatalogResult) -> PrintingReview.Reason? {
+        if let evidenceIssue { return evidenceIssue }
         guard exact.printings.count <= 1 else { return .ambiguous }
         guard !exact.isStale, exact.warning == nil else {
             return exact.warning == .notFound ? .noExactMatch : .catalogue

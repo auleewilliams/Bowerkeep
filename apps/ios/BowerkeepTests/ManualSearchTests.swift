@@ -2,7 +2,7 @@ import Foundation
 import Testing
 @testable import Bowerkeep
 
-private actor SearchStub: CardCatalog {
+private actor SearchStub: PrintingCatalog {
     private(set) var lookups: [String] = []
     private var pendingEdit: (@MainActor @Sendable () -> Void)?
     let card = CardPrinting.fixture(name: "River Gate")
@@ -28,6 +28,12 @@ private actor SearchStub: CardCatalog {
         lookups.append("\(setCode)/\(collectorNumber)")
         await applyEdit()
         return CatalogResult(printings: [card], isStale: false)
+    }
+
+    func allPrintings(of printing: CardPrinting) async throws -> CatalogResult {
+        lookups.append("editions")
+        await applyEdit()
+        return CatalogResult(printings: [card], isStale: true, warning: .unavailable)
     }
 
     func batch(ids: [UUID]) -> CatalogResult {
@@ -204,5 +210,30 @@ struct ManualSearchTests {
         #expect(model.message == nil)
         let requests = await stub.lookups
         #expect(requests == ["TST/42a"])
+    }
+}
+
+extension ManualSearchTests {
+    @Test func incompleteEditionResultsRemainSelectableAndLateOnesCannotReplaceANewSearch() async throws {
+        let stub = SearchStub()
+        let model = ManualSearchModel(catalog: stub)
+        model.query = "River Gate"
+        await model.search()
+        let seed = try #require(model.matches.first)
+        await model.viewAllPrintings(of: seed)
+        #expect(model.message == .incomplete)
+        #expect(model.matches == [seed])
+        #expect(model.stale)
+        #expect(model.canExpand(seed))
+        await stub.beforeNextResponse { model.query = "New title" }
+        await model.viewAllPrintings(of: seed)
+        #expect(model.query == "New title")
+        #expect(model.matches.isEmpty)
+        #expect(!model.searching)
+        #expect(model.message == nil)
+        #expect(!model.stale)
+        #expect(!model.canExpand(seed))
+        let queries = await stub.lookups
+        #expect(queries == ["River Gate", "editions", "editions"])
     }
 }

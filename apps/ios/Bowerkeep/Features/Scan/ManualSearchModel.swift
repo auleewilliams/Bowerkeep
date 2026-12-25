@@ -4,7 +4,7 @@ import Observation
 @MainActor @Observable
 final class ManualSearchModel {
     enum Message {
-        case noResults, invalidQuery, unavailable
+        case noResults, invalidQuery, unavailable, incomplete
     }
 
     private enum Request {
@@ -12,7 +12,8 @@ final class ManualSearchModel {
         case printing(set: String, number: String)
     }
 
-    private let catalog: any CardCatalog
+    private let catalog: any PrintingCatalog
+    private var expansionSeeds = Set<UUID>()
     @ObservationIgnored private var revision = UUID()
     var query = "" { didSet { if oldValue != query { clearResults() } } }
     var setCode = "" { didSet { if oldValue != setCode { clearResults() } } }
@@ -22,7 +23,7 @@ final class ManualSearchModel {
     private(set) var message: Message?
     private(set) var searching = false
 
-    init(catalog: any CardCatalog) {
+    init(catalog: any PrintingCatalog) {
         self.catalog = catalog
     }
 
@@ -53,8 +54,40 @@ final class ManualSearchModel {
         revision = UUID()
         searching = false
         matches = []
+        expansionSeeds.removeAll()
         message = nil
         stale = false
+    }
+
+    func canExpand(_ seed: CardPrinting) -> Bool { expansionSeeds.contains(seed.id) }
+
+    /// A name lookup can return only the newest edition on a cold cache. Expand
+    /// the chosen card explicitly and keep the original choices on interruption.
+    func viewAllPrintings(of seed: CardPrinting) async {
+        guard !searching, canExpand(seed), matches.contains(seed), !Task.isCancelled else { return }
+        let token = revision
+        searching = true
+        message = nil
+        defer {
+            if token == revision { searching = false }
+        }
+        do {
+            let result = try await catalog.allPrintings(of: seed)
+            guard token == revision, !Task.isCancelled else { return }
+            guard result.printings.contains(where: { $0.hasSameIdentity(as: seed) }) else {
+                message = .incomplete
+                return
+            }
+            matches = result.printings
+            stale = result.isStale
+            expansionSeeds = result.warning == nil ? [] : [seed.id]
+            if result.warning != nil { message = .incomplete }
+        } catch is CancellationError {
+            return
+        } catch {
+            guard token == revision, !Task.isCancelled else { return }
+            message = .incomplete
+        }
     }
 
     func search() async {
@@ -77,6 +110,12 @@ final class ManualSearchModel {
             // types the old text again. Only the original request may publish.
             guard token == revision, !Task.isCancelled else { return }
             matches = result.printings
+            if case .name = request {
+                var cards = Set<UUID>()
+                for match in matches where cards.insert(match.oracleID ?? match.id).inserted {
+                    expansionSeeds.insert(match.id)
+                }
+            }
             stale = !matches.isEmpty && result.isStale
             if matches.isEmpty { message = .noResults }
         } catch is CancellationError {
