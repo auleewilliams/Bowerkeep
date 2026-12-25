@@ -1,0 +1,162 @@
+import Foundation
+import Observation
+
+@MainActor @Observable
+final class ScanCameraModel {
+    private let permission: any CameraAuthorizing
+    let camera: any CameraSource
+    private var generation = UUID()
+    private var running = false
+    private var ready = false
+    private var layout: Viewfinder?
+    // CaptureGate remembers the most recent live title, even during focus
+    // changes. An immediate manual retry can arrive before the next frame.
+    private var lastLiveTitle = ""
+    @ObservationIgnored private var capturedLiveTitle = ""
+    @ObservationIgnored private var capturedLiveFooter: Footer = [:]
+    @ObservationIgnored private var stillFooter: Footer = [:]
+    @ObservationIgnored private var changedFooter: Footer = [:]
+    private var retryTitle: String?
+    private(set) var access: CameraAccess = .undetermined
+    private(set) var isCapturing = false
+    private(set) var stable = false
+    var unreadable: Bool {
+        guard let retryTitle else { return false }
+        return !stable || lastLiveTitle.isEmpty || lastLiveTitle == retryTitle
+    }
+    private(set) var live: CameraText?
+    private(set) var still: CameraText?
+    private(set) var captureID: UUID?
+
+    init(permission: any CameraAuthorizing, camera: any CameraSource) {
+        self.permission = permission
+        self.camera = camera
+    }
+
+    var canShoot: Bool { running && ready && !isCapturing && access.canCapture }
+
+    /// A sheet or a permission prompt can interrupt the camera while the view changes size.
+    /// Keep the latest geometry across restarts and forward it only to an active source.
+    func update(_ viewfinder: Viewfinder) {
+        layout = viewfinder
+        if viewfinder.crop(for: viewfinder.preview) == nil { ready = false }
+        if running { camera.update(viewfinder) }
+    }
+
+    func start() async {
+        stop()
+        let token = generation
+        let result = await CameraAccess.resolve(using: permission)
+        guard !Task.isCancelled, token == generation else { return }
+        access = result
+        guard access.canCapture else { return }
+        running = true
+        camera.start { [weak self] event in
+            guard let self, generation == token else { return }
+            receive(event)
+        }
+        if running, let layout { camera.update(layout) }
+    }
+
+    func shutter() {
+        guard canShoot else { return }
+        receive(.capturing)
+        camera.shutter()
+    }
+
+    func stop() {
+        generation = UUID()
+        if running { camera.stop() }
+        running = false
+        ready = false
+        stable = false
+        isCapturing = false
+        retryTitle = nil
+        lastLiveTitle = ""
+        live = nil
+        clearLock()
+    }
+
+    private func clearLock() {
+        still = nil
+        captureID = nil
+        capturedLiveTitle = ""
+        capturedLiveFooter = [:]
+        stillFooter = [:]
+        changedFooter = [:]
+    }
+
+    private enum Field { case set, collector, language }
+    private typealias Footer = [Field: String]
+
+    /// Only compare fields from a single frame. Missing lines and uncertain
+    /// repairs cannot establish that the card inside the guide has changed.
+    private func footer(of text: CameraText) -> Footer {
+        let evidence = text.evidence
+        var fields: Footer = [:]
+        if !evidence.setCode.needsReview { fields[.set] = evidence.setCode.value }
+        if !evidence.collectorNumber.needsReview {
+            fields[.collector] = evidence.collectorNumber.value?.lowercased()
+        }
+        if !evidence.language.needsReview { fields[.language] = evidence.language.value }
+        return fields
+    }
+
+    /// Keep the accurate reading while fast OCR repeats its original spelling.
+    /// One noisy line should not clear the lock. Two identical changes to the
+    /// footer can signal a different printing of a card with the same title.
+    private func matchesLock(_ still: CameraText, title: String, live: CameraText) -> Bool {
+        guard !title.isEmpty, title == capturedLiveTitle ||
+                title == CaptureGate.key(still.singleTitle?.text ?? "") else { return false }
+        let changes = footer(of: live).filter { field, value in
+            guard let original = stillFooter[field] ?? capturedLiveFooter[field] else { return false }
+            return value != original && value != capturedLiveFooter[field]
+        }
+        defer { changedFooter = changes }
+        return !changes.contains { changedFooter[$0.key] == $0.value }
+    }
+
+    private func receive(_ event: CameraEvent) {
+        switch event {
+        case .ready:
+            if let layout, layout.crop(for: layout.preview) == nil { return }
+            ready = true
+        case let .live(text, steady):
+            live = text
+            stable = steady
+            lastLiveTitle = CaptureGate.key(text.singleTitle?.text ?? "")
+            if let still, !steady || !matchesLock(still, title: lastLiveTitle, live: text) {
+                clearLock()
+            }
+        case .capturing:
+            guard !isCapturing else { return }
+            clearLock()
+            if stable, let live {
+                capturedLiveTitle = lastLiveTitle
+                capturedLiveFooter = footer(of: live)
+            }
+            isCapturing = true
+            retryTitle = nil
+        case let .recognized(text):
+            if !isCapturing { clearLock() }
+            isCapturing = false
+            live = nil
+            still = text
+            stillFooter = footer(of: text)
+            captureID = UUID()
+            // Keep the footer for review even if the title is missing or contested.
+            retryTitle = CaptureGate.key(text.singleTitle?.text ?? "").isEmpty ? lastLiveTitle : nil
+        case .unreadable:
+            isCapturing = false
+            live = nil
+            stable = false
+            // The gate suppresses another automatic capture of the same title.
+            // Keep the manual retry cue visible for as long as that card remains.
+            retryTitle = lastLiveTitle
+            clearLock()
+        case .unavailable:
+            stop()
+            access = .unavailable
+        }
+    }
+}
