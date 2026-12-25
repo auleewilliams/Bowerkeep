@@ -80,6 +80,7 @@
 		27516E4C6C8A1903E712CE07 /* CollectionScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2C2E86FE4BFC8C9AB961A280 /* CollectionScreen.swift */; };
 		C5E71BBEB1F3EA4D27D869A6 /* CopyActionSheets.swift in Sources */ = {isa = PBXBuildFile; fileRef = F4C506A9B7C61AF3DF50BB01 /* CopyActionSheets.swift */; };
 		C8A26456E949267842CF869A /* CopyDetailScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = BFF64920061ECB64E9FCBD5E /* CopyDetailScreen.swift */; };
+		28C9A94F4FFDBEFF67DB4CAD /* CollectionLifecycleTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7EE09C32F38CC9C3239B6A9B /* CollectionLifecycleTests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -175,6 +176,7 @@
 		2C2E86FE4BFC8C9AB961A280 /* CollectionScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CollectionScreen.swift; sourceTree = "<group>"; };
 		F4C506A9B7C61AF3DF50BB01 /* CopyActionSheets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CopyActionSheets.swift; sourceTree = "<group>"; };
 		BFF64920061ECB64E9FCBD5E /* CopyDetailScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CopyDetailScreen.swift; sourceTree = "<group>"; };
+		7EE09C32F38CC9C3239B6A9B /* CollectionLifecycleTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CollectionLifecycleTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -378,6 +380,7 @@
 				11308A80D37AAD89303559AE /* CollectionModelTests.swift */,
 				9AB8DB1F83E92AB3A34A73D0 /* ArtworkTests.swift */,
 				37EA15E76DDE2E649375767B /* CopyDetailModelTests.swift */,
+				7EE09C32F38CC9C3239B6A9B /* CollectionLifecycleTests.swift */,
 			);
 			path = BowerkeepTests;
 			sourceTree = "<group>";
@@ -608,6 +611,7 @@
 				169BD56DC794CC77275EF468 /* CollectionModelTests.swift in Sources */,
 				4CDADDDEDB86B82466261D88 /* ArtworkTests.swift in Sources */,
 				E4136F829F58483B405524AA /* CopyDetailModelTests.swift in Sources */,
+				28C9A94F4FFDBEFF67DB4CAD /* CollectionLifecycleTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
