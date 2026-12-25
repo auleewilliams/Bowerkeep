@@ -32,7 +32,14 @@ jobs:
       - name: Select installed Xcode and iPhone simulator
         timeout-minutes: 6
         run: |
-          export DEVELOPER_DIR="$(xcode-select -p)"
+          # The default Xcode 27.1 limits this job to the affected iOS 27.0
+          # runtime for iPhones. Prefer the installed stable 27.2 pair.
+          # https://github.com/actions/runner-images/issues/15553
+          if [[ -x /Applications/Xcode_27.2.app/Contents/Developer/usr/bin/xcodebuild ]]; then
+            export DEVELOPER_DIR=/Applications/Xcode_27.2.app/Contents/Developer
+          else
+            export DEVELOPER_DIR="$(xcode-select -p)"
+          fi
           echo "DEVELOPER_DIR=$DEVELOPER_DIR" >> "$GITHUB_ENV"
           echo "$DEVELOPER_DIR"
           xcodebuild -version
