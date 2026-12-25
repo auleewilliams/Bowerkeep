@@ -295,6 +295,51 @@ struct ScanSessionTests {
         #expect(model.unresolvedCount == 0)
     }
 
+    @Test func anInterruptedUndoIsAtomicAndCanBeRetriedWithoutDeletingAnotherCopy() async throws {
+        let queue = try DatabaseQueue()
+        let store = try AppDatabase(store: queue)
+        let model = scanner(store)
+        await model.prepare()
+        await model.accept(reading(catalog.river), captureID: UUID())
+        await model.accept(reading(catalog.river), captureID: UUID())
+        let latest = try #require(model.recent.first)
+        try await queue.write { db in
+            try db.execute(sql: """
+                CREATE TRIGGER blockUndo BEFORE UPDATE ON recognitionEvents
+                BEGIN SELECT RAISE(ABORT, 'simulated interruption'); END
+                """)
+        }
+        await model.undo()
+        #expect(model.message != nil)
+        #expect(model.count == 2)
+        #expect(model.canUndo)
+        let stillFiled = try await store.copies(of: nil, includeDeleted: false)
+        #expect(stillFiled.count == 2)
+        try await queue.write { db in try db.execute(sql: "DROP TRIGGER blockUndo") }
+        await model.undo()
+        #expect(model.count == 1)
+        let saved = try await store.copies(of: nil, includeDeleted: false)
+        #expect(saved == stillFiled.filter { $0.id != latest.copy.id })
+    }
+
+    @Test func aChoiceCannotChangeAnUnrelatedPrintingAndAReviewWithoutResultsSupportsManualSearch() async throws {
+        let store = try AppDatabase()
+        let model = scanner(store)
+        await model.prepare()
+        await model.accept(CardEvidence(face: .front), captureID: UUID())
+        #expect(model.review?.candidates.isEmpty == true)
+        await model.choosePrinting(catalog.glade.id)
+        #expect(model.count == 0)
+        await model.selectManually(catalog.glade)
+        #expect(model.finishPrinting == catalog.glade)
+        await model.chooseFinish(.nonfoil)
+        #expect(model.count == 1)
+        #expect(model.unresolvedCount == 0)
+        #expect(model.canScan)
+        let saved = try await store.copies(of: nil, includeDeleted: false)
+        #expect(saved.map(\.printingID) == [catalog.glade.id])
+    }
+
     @Test func aSheetOrTabRestartMustNotAutoCaptureTheCardStillInTheGuide() {
         var gate = CaptureGate()
         for _ in 0..<2 { #expect(!gate.observe("Glade", focusStable: true, exposureStable: true)) }

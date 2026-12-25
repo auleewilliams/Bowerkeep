@@ -53,6 +53,30 @@ struct CameraModelTests {
         footer: [.init(text: "TST • EN", confidence: 0.93)]
     )
 
+    @Test func onlyAccurateReadingsReachTheSessionEvenIfAFastFrameImmediatelyClearsTheLock() async throws {
+        let source = CameraDouble()
+        var received: [UUID: CardEvidence] = [:]
+        let model = ScanCameraModel(permission: AccessResult(access: .authorized), camera: source) { id, evidence in
+            received[id] = evidence
+        }
+        await model.start()
+        let deliver = try #require(source.callbacks.first)
+        deliver(.live(reading, stable: true))
+        deliver(.capturing)
+        #expect(received.isEmpty)
+        deliver(.recognized(reading))
+        let first = try #require(model.captureID)
+        deliver(.live(CameraText(title: [], footer: []), stable: false))
+        #expect(model.captureID == nil)
+        #expect(received[first] == reading.evidence)
+        model.shutter()
+        deliver(.recognized(reading))
+        #expect(received.count == 2)
+        model.stop()
+        deliver(.recognized(reading))
+        #expect(received.count == 2)
+    }
+
     @Test(arguments: [CameraAccess.denied, .restricted, .unavailable])
     func deniedAccessNeverStartsCapture(_ access: CameraAccess) async {
         let source = CameraDouble()

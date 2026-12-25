@@ -1,0 +1,152 @@
+import XCTest
+
+final class ScanSessionFlowTests: XCTestCase {
+    @MainActor
+    private func launch(_ arguments: [String] = []) -> XCUIApplication {
+        continueAfterFailure = false
+        executionTimeAllowance = 240
+        let app = XCUIApplication()
+        app.launchEnvironment["BOWERKEEP_UI_TEST"] = "1"
+        app.launchArguments += [
+            "-BowerkeepSimulatedScanner", "-BowerkeepTestCatalogue",
+            "-AppleLanguages", "(en)", "-AppleLocale", "en_AU"
+        ] + arguments
+        app.launch()
+        return app
+    }
+
+    @MainActor
+    func testContinuousScanFinishAndUndoThenReviewTheUnresolvedPrintingFromTheSummary() {
+        let app = launch()
+        let shutter = app.buttons["camera.shutter"]
+        let tally = app.buttons["scan.configure"]
+        check(tally, value: "0 cards filed")
+        tap(shutter)
+        check(tally, value: "1 card filed")
+        capture(app, "Scan with tally")
+
+        tap(shutter)
+        let foil = app.buttons["scan.finish.foil"]
+        check(foil, label: "A$24.00")
+        check(app.buttons["scan.finish.etched"], label: "No price")
+        capture(app, "Choose finish")
+        tap(foil)
+        check(tally, value: "2 cards filed")
+        tap(shutter)
+        let later = app.buttons["scan.later"]
+        check(app.buttons["scan.candidate.MST.12"], label: "Frost Harbour")
+        capture(app, "Printing review")
+        tap(later)
+        check(tally, value: "2 cards filed")
+        tap(app.buttons["scan.done"])
+        check(app.staticTexts["summary.count"], label: "2 cards filed")
+        check(app.staticTexts["summary.unresolved"], label: "1 unresolved")
+        check(app.staticTexts["summary.valuable"], label: "1 new")
+        check(app.staticTexts["summary.highValue.TST.91.foil"], label: "A$24.00")
+        capture(app, "Session summary")
+        tap(app.buttons["summary.review"])
+        tap(app.buttons["scan.viewAll"])
+        let alternate = app.buttons["scan.candidate.ASH.108"]
+        check(alternate, label: "Frost Harbour")
+        tap(alternate)
+        check(app.staticTexts["summary.count"], label: "3 cards filed")
+        check(app.staticTexts["summary.unresolved"], label: "0 unresolved")
+        XCTAssertTrue(app.buttons["summary.review"].exists)
+        XCTAssertFalse(app.buttons["summary.review"].isEnabled)
+        tap(app.buttons["summary.again"])
+        check(tally, value: "0 cards filed")
+        tap(shutter)
+        check(tally, value: "1 card filed")
+        tap(app.buttons["scan.undo"])
+        check(tally, value: "0 cards filed")
+        XCTAssertFalse(app.buttons["scan.undo"].isEnabled)
+    }
+
+    @MainActor
+    func testChooseADeckAndConditionThenCancelFinishAndKeepScanning() {
+        let app = launch(["-BowerkeepExampleDeck"])
+        let tally = app.buttons["scan.configure"]
+        tap(tally)
+        tap(app.buttons["scan.destination.Morning mist"])
+        tap(app.buttons["scan.condition.played"])
+        capture(app, "Scan destination")
+        tap(app.buttons["scan.apply"])
+        check(tally, value: "Morning mist")
+        check(tally, value: "Played")
+        let shutter = app.buttons["camera.shutter"]
+        tap(shutter)
+        check(tally, value: "1 card filed")
+        tap(shutter)
+        tap(app.buttons["scan.later"])
+        tap(shutter)
+        tap(app.buttons["scan.candidate.MST.12"])
+        check(tally, value: "2 cards filed")
+        tap(app.buttons["scan.undo"])
+        check(tally, value: "1 card filed")
+        tap(app.buttons["scan.done"])
+        check(app.staticTexts["summary.count"], label: "1 card filed")
+        check(app.staticTexts["summary.destination"], label: "Morning mist")
+        check(app.staticTexts["summary.destination"], label: "Played")
+        check(app.staticTexts["summary.unresolved"], label: "1 unresolved")
+        tap(app.buttons["summary.review"])
+        tap(app.buttons["scan.finish.nonfoil"])
+        check(app.staticTexts["summary.count"], label: "2 cards filed")
+        check(app.staticTexts["summary.unresolved"], label: "0 unresolved")
+    }
+
+    @MainActor
+    func testPermissionDenialStillAllowsAnExplicitChoiceAndSessionSummary() {
+        let app = launch(["-BowerkeepCameraDenied"])
+        XCTAssertTrue(app.staticTexts["Camera access is off"].waitForExistence(timeout: 15))
+        XCTAssertFalse(app.buttons["camera.shutter"].exists)
+        tap(app.buttons["camera.manualSearch"])
+        let name = app.textFields["search.query"]
+        tap(name)
+        name.typeText("River Gate")
+        tap(app.buttons["search.submit"])
+        let choice = app.buttons["search.choose.TST.42"]
+        check(choice, label: "River Gate")
+        tap(choice)
+        check(app.buttons["scan.configure"], value: "1 card filed")
+        tap(app.buttons["scan.done"])
+        check(app.staticTexts["summary.count"], label: "1 card filed")
+        check(app.staticTexts["summary.destination"], label: "Collection")
+        check(app.staticTexts["summary.destination"], label: "Near Mint")
+        check(app.staticTexts["summary.unresolved"], label: "0 unresolved")
+        tap(app.buttons["summary.again"])
+        XCTAssertTrue(app.buttons["camera.manualSearch"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["camera.shutter"].exists)
+    }
+
+    @MainActor
+    private func tap(_ element: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertTrue(element.waitForExistence(timeout: 15), "Missing \(element)", file: file, line: line)
+        let ready = expectation(for: NSPredicate(format: "hittable == true AND enabled == true"), evaluatedWith: element)
+        wait(for: [ready], timeout: 8)
+        element.tap()
+    }
+
+    @MainActor
+    private func check(_ element: XCUIElement, label: String) {
+        let match = expectation(for: NSPredicate(format: "exists == true AND label CONTAINS %@", label),
+                                evaluatedWith: element)
+        wait(for: [match], timeout: 15)
+    }
+
+    @MainActor
+    private func check(_ element: XCUIElement, value: String) {
+        let match = expectation(for: NSPredicate(format: "exists == true AND value CONTAINS %@", value),
+                                evaluatedWith: element)
+        wait(for: [match], timeout: 15)
+    }
+
+    @MainActor
+    private func capture(_ app: XCUIApplication, _ title: String) {
+        #if targetEnvironment(simulator)
+        let image = XCTAttachment(data: app.screenshot().pngRepresentation, uniformTypeIdentifier: "public.png")
+        image.name = title
+        image.lifetime = .keepAlways
+        add(image)
+        #endif
+    }
+}
