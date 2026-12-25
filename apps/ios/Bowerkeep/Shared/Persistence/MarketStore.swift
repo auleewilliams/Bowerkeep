@@ -51,6 +51,8 @@ extension AppDatabase: MarketStore {
     }
 
     /// Called in the same transaction as the catalogue identity checks and upsert.
+    /// The shared client serializes requests. Apply validated observations in write order.
+    /// A wall-clock timestamp can go backwards and is not a sequence number.
     static func savePrices(_ prices: [PriceRecord], in db: Database) throws {
         guard !prices.isEmpty else { return }
         let upsert = try db.makeStatement(sql: """
@@ -58,7 +60,6 @@ extension AppDatabase: MarketStore {
             VALUES (?, ?, ?, ?, ?, ?)
             ON CONFLICT(printingID, finish) DO UPDATE SET
                 minorUnits = excluded.minorUnits, source = excluded.source, retrievedAt = excluded.retrievedAt
-            WHERE excluded.retrievedAt >= prices.retrievedAt
             """)
         for price in prices {
             try upsert.execute(arguments: [
@@ -99,7 +100,7 @@ extension AppDatabase: MarketStore {
                 ON CONFLICT(base, quote) DO UPDATE SET
                     rate = excluded.rate, source = excluded.source,
                     effectiveAt = excluded.effectiveAt, retrievedAt = excluded.retrievedAt
-                WHERE excluded.retrievedAt >= exchangeRates.retrievedAt
+                WHERE excluded.effectiveAt >= exchangeRates.effectiveAt
                 """, arguments: [
                     decimalText, rate.source, rate.effectiveAt.timeIntervalSinceReferenceDate,
                     rate.retrievedAt.timeIntervalSinceReferenceDate

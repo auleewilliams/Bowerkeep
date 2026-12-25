@@ -84,6 +84,7 @@ struct ExchangeRate: Equatable, Sendable {
 }
 
 protocol ExchangeRateProvider: Sendable {
+    /// A successful lookup reads or updates the same daily cache used by market snapshots.
     func usdToAUD(allowExpensive: Bool) async throws -> ExchangeRate
 }
 

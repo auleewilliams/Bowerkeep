@@ -16,11 +16,13 @@ The [Frankfurter provider API](https://frankfurter.dev/#rates-by-provider) suppl
 
 Multiply USD cents by AUD per USD in decimal arithmetic. Round once to the nearest cent, with half cents rounded up. An invalid or overflowing conversion produces no AUD amount. The resulting snapshot carries the price, rate, both sources, both retrieval times and any refresh problems. Screens must label these amounts as indicative retail values. MTG Mate makes no offer through Bowerkeep.
 
-Share the [catalogue request queue](0002-catalogue-cache.md) across pricing and identification. Save supported finish prices alongside the validated printing in the same transaction. Treat both prices and rates as fresh for 24 hours from retrieval. An explicit refresh can use an expensive network and respects these cache lifetimes. Automatically check for stale data at device launch, skip expensive networks and also disallow expensive connections on the requests themselves.
+Share the [catalogue request queue](0002-catalogue-cache.md) across pricing and identification. Save supported finish prices alongside the validated printing in the same transaction. Cache both prices and rates for 24 hours from retrieval. An explicit refresh can use an expensive network and respects these cache lifetimes. Automatically check for stale data at device launch, skip expensive networks and also disallow expensive connections on the requests themselves.
+
+Use a separate age check for the ECB observation. Allow the current UTC day and five preceding days to cover a long weekend. Show older observations as stale even after a successful request. The daily request interval still applies. A device clock adjustment can make a cached retrieval time lie in the future. Refresh those inputs, apply valid quotes in transaction order and compare exchange rates by effective day. Read both inputs from one committed snapshot.
 
 ## Consequences
 
-Only distinct printings with missing or expired observations for active copies need requests. A scan can scope a refresh to candidates before adding a copy. A network failure preserves cached values and their timestamps. Completed pages survive a later outage. A valid response with no price stays visibly unpriced until the next refresh.
+Only distinct printings with missing or expired observations for active copies need requests. A scan can scope a refresh to candidates before adding a copy. A network failure preserves cached values and their timestamps. Completed pages survive a later outage. A malformed page marks its own printings and lets the next page refresh. An outage or rate limit stops further Scryfall requests. A valid response with no price stays visibly unpriced until the next refresh.
 
 ## Alternatives considered
 

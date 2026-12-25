@@ -24,6 +24,15 @@ enum MarketState: Sendable {
         guard let date else { return false }
         return (0..<86_400).contains(now.timeIntervalSince(date))
     }
+
+    static func rateState(_ rate: ExchangeRate?, at now: Date) -> Self {
+        guard let rate else { return .missing }
+        // Effective dates are UTC midnights. Allow today and five prior days for long
+        // weekends, independently of how recently the provider was contacted.
+        guard isFresh(rate.retrievedAt, at: now),
+              (0..<(6 * 86_400.0)).contains(now.timeIntervalSince(rate.effectiveAt)) else { return .stale }
+        return .current
+    }
 }
 
 enum AUDConversion {
@@ -73,11 +82,10 @@ struct MarketSnapshot: Sendable {
             if aud == nil { conversionProblem = .malformed }
         }
         let freshPrice = MarketState.isFresh(price?.retrievedAt, at: asOf)
-        let freshRate = MarketState.isFresh(rate?.retrievedAt, at: asOf)
         return IndicativeValue(
             price: price, rate: rate,
             priceState: usd == nil ? .missing : (freshPrice ? .current : .stale),
-            rateState: rate == nil ? .missing : (freshRate ? .current : .stale),
+            rateState: MarketState.rateState(rate, at: asOf),
             priceProblem: priceProblems[key], rateProblem: rateProblem ?? conversionProblem,
             audMinorUnits: aud
         )

@@ -54,19 +54,19 @@ actor ValuationEngine: ValuationService {
         let failures = try await refreshPrices(needed, allowExpensive: manual)
         try Task.checkCancellation()
         var rateProblem: MarketProblem?
-        var updatedRate: ExchangeRate?
         if needRate {
             do {
-                updatedRate = try await rates.usdToAUD(allowExpensive: manual)
+                _ = try await rates.usdToAUD(allowExpensive: manual)
             } catch let problem as MarketProblem {
                 rateProblem = problem
             }
         }
-        let latest = try await cached(for: ids)
-        return MarketSnapshot(
-            prices: latest.prices, rate: updatedRate ?? latest.rate, asOf: latest.asOf,
-            priceProblems: failures, rateProblem: rateProblem
-        )
+        // The provider writes through to the shared rate cache. Return both inputs
+        // from one committed snapshot, including when the device clock changed.
+        var latest = try await cached(for: ids)
+        latest.priceProblems = failures
+        latest.rateProblem = rateProblem
+        return latest
     }
 
     /// A manual search or scan can request finish choices before the first copy is owned.
@@ -110,11 +110,14 @@ actor ValuationEngine: ValuationService {
                 case .notFound: failure = .notFound
                 case .unavailable: failure = .unavailable
                 }
-                // Never retry through a throttle or an outage. Earlier pages are already durable.
-                for id in ids[start...] {
+                // A malformed page does not invalidate later IDs. A throttle or
+                // outage applies to the whole client, so make no further requests.
+                let stop = error == .throttled || error == .unavailable
+                let end = stop ? ids.endIndex : start + page.count
+                for id in ids[start..<end] {
                     for key in grouped[id] ?? [] { failures[key] = failure }
                 }
-                break
+                if stop { break }
             }
         }
         return failures
