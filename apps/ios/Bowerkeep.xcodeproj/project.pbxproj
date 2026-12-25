@@ -37,6 +37,7 @@
 		CCC1841CE0D204BAF116AC40 /* ValuationEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A002AF92C2F13A606D59565 /* ValuationEngine.swift */; };
 		8D3839C9D91266F0C89809EF /* AppServices.swift in Sources */ = {isa = PBXBuildFile; fileRef = 652BCB48DB8B985E405A4E4B /* AppServices.swift */; };
 		5AEA37F04E5F6A0FB2732FF5 /* CollectionCSVTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC2A1BF64B12101E4B920CCF /* CollectionCSVTests.swift */; };
+		34195C26CEB815E1C2C21C26 /* CollectionCSV.swift in Sources */ = {isa = PBXBuildFile; fileRef = F3C3256E600E3377DEB5D1EC /* CollectionCSV.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -89,6 +90,7 @@
 		0A002AF92C2F13A606D59565 /* ValuationEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ValuationEngine.swift; sourceTree = "<group>"; };
 		652BCB48DB8B985E405A4E4B /* AppServices.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppServices.swift; sourceTree = "<group>"; };
 		FC2A1BF64B12101E4B920CCF /* CollectionCSVTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CollectionCSVTests.swift; sourceTree = "<group>"; };
+		F3C3256E600E3377DEB5D1EC /* CollectionCSV.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CollectionCSV.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -198,6 +200,7 @@
 				BF101DD1C8C55A7776BF69DA /* Migrations.swift */,
 				AF6BFD62C9F627EF9AC43AF8 /* PrintingCache.swift */,
 				8F2D6989584D0C1C6197BA55 /* MarketStore.swift */,
+				F3C3256E600E3377DEB5D1EC /* CollectionCSV.swift */,
 			);
 			path = Persistence;
 			sourceTree = "<group>";
@@ -401,6 +404,7 @@
 				66BF3FC243734F90C118DAEE /* FrankfurterRates.swift in Sources */,
 				CCC1841CE0D204BAF116AC40 /* ValuationEngine.swift in Sources */,
 				8D3839C9D91266F0C89809EF /* AppServices.swift in Sources */,
+				34195C26CEB815E1C2C21C26 /* CollectionCSV.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
