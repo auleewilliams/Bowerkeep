@@ -112,10 +112,18 @@ struct CameraScreen: View {
                         .tint(guideColor)
                         .accessibilityLabel("Title confidence")
                         .accessibilityValue(confidence.map { $0.formatted(.percent) } ?? "No reading")
-                    Text(model.stable || locked ? "STEADY · FOCUS OK" : "SEEKING EDGES")
+                    // The longer focus message scales down at accessibility sizes.
+                    // Reserve a full line so this cannot move the guide or reset OCR.
+                    Text(" ")
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .hidden()
+                        .overlay(alignment: .leading) {
+                            Text(model.stable || locked ? "STEADY · FOCUS OK" : "SEEKING EDGES")
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.6)
+                        }
                         .font(.caption2.monospaced())
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.6)
                         .foregroundStyle(Paper.cream.opacity(0.76))
                 }
                 .frame(maxWidth: typeSize.isAccessibilitySize ? .infinity : 150, alignment: .leading)

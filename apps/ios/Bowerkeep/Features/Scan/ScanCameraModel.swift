@@ -9,6 +9,9 @@ final class ScanCameraModel {
     private var running = false
     private var ready = false
     private var layout: Viewfinder?
+    // CaptureGate remembers the most recent live title, even during focus
+    // changes. An immediate manual retry can arrive before the next frame.
+    private var lastLiveTitle = ""
     @ObservationIgnored private var capturedLiveTitle = ""
     @ObservationIgnored private var capturedLiveFooter: Footer = [:]
     @ObservationIgnored private var stillFooter: Footer = [:]
@@ -17,7 +20,10 @@ final class ScanCameraModel {
     private(set) var access: CameraAccess = .undetermined
     private(set) var isCapturing = false
     private(set) var stable = false
-    var unreadable: Bool { retryTitle != nil }
+    var unreadable: Bool {
+        guard let retryTitle else { return false }
+        return !stable || lastLiveTitle.isEmpty || lastLiveTitle == retryTitle
+    }
     private(set) var live: CameraText?
     private(set) var still: CameraText?
     private(set) var captureID: UUID?
@@ -66,6 +72,7 @@ final class ScanCameraModel {
         stable = false
         isCapturing = false
         retryTitle = nil
+        lastLiveTitle = ""
         live = nil
         clearLock()
     }
@@ -117,16 +124,15 @@ final class ScanCameraModel {
         case let .live(text, steady):
             live = text
             stable = steady
-            let title = CaptureGate.key(text.singleTitle?.text ?? "")
-            if let still, !steady || !matchesLock(still, title: title, live: text) {
+            lastLiveTitle = CaptureGate.key(text.singleTitle?.text ?? "")
+            if let still, !steady || !matchesLock(still, title: lastLiveTitle, live: text) {
                 clearLock()
             }
-            if let retryTitle, steady, !title.isEmpty, title != retryTitle { self.retryTitle = nil }
         case .capturing:
             guard !isCapturing else { return }
             clearLock()
             if stable, let live {
-                capturedLiveTitle = CaptureGate.key(live.singleTitle?.text ?? "")
+                capturedLiveTitle = lastLiveTitle
                 capturedLiveFooter = footer(of: live)
             }
             isCapturing = true
@@ -138,14 +144,15 @@ final class ScanCameraModel {
             still = text
             stillFooter = footer(of: text)
             captureID = UUID()
-            retryTitle = nil
+            // Keep the footer for review even if the title is missing or contested.
+            retryTitle = CaptureGate.key(text.singleTitle?.text ?? "").isEmpty ? lastLiveTitle : nil
         case .unreadable:
             isCapturing = false
             live = nil
             stable = false
             // The gate suppresses another automatic capture of the same title.
             // Keep the manual retry cue visible for as long as that card remains.
-            retryTitle = capturedLiveTitle
+            retryTitle = lastLiveTitle
             clearLock()
         case .unavailable:
             stop()
