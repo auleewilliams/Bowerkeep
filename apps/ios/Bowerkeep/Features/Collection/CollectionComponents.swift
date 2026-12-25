@@ -31,6 +31,28 @@ extension CardCondition {
 extension CardPrinting {
     var printingLabel: String { "\(setCode.uppercased()) · \(collectorNumber) · \(language.uppercased())" }
     var orderedFinishes: [CardFinish] { CardFinish.allCases.filter(finishes.contains) }
+
+    var editionDescription: String? {
+        var parts: [String] = []
+        if let releaseYear { parts.append(String(releaseYear)) }
+        if let frame, !frame.isEmpty { parts.append("Frame \(frame)") }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+
+    /// A set and collector number do not always identify a single edition.
+    func variantDescription(in variants: [CardPrinting]) -> String? {
+        guard variants.count > 1, let index = variants.firstIndex(where: { $0.id == id }) else { return nil }
+        var parts = ["Option \(index + 1) of \(variants.count)"]
+        if let editionDescription { parts.append(editionDescription) }
+        parts.append(contentsOf: orderedFinishes.map(\.label))
+        parts.append("ID \(id.uuidString.prefix(8))")
+        return parts.joined(separator: " · ")
+    }
+
+    func choiceIdentifier(disambiguate: Bool) -> String {
+        let code = "\(setCode.uppercased()).\(collectorNumber)"
+        return disambiguate ? "\(code).\(id.uuidString)" : code
+    }
 }
 
 struct CollectionPanel<Content: View>: View {

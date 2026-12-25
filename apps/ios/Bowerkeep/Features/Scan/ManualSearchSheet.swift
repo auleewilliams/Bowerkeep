@@ -154,9 +154,9 @@ struct ManualSearchSheet: View {
     }
 
     private func resultRow(_ card: CardPrinting, variants: [CardPrinting]) -> some View {
-        let detail = variantDescription(for: card, in: variants)
-        let identifier = "search.choose.\(card.setCode.uppercased()).\(card.collectorNumber)"
-        let label = "Choose \(card.name), \(card.printingLabel)" + (detail.map { ", \($0)" } ?? "")
+        let detail = card.variantDescription(in: variants)
+        let identifier = card.choiceIdentifier(disambiguate: detail != nil)
+        let label = "Choose \(card.name), \(card.setName), \(card.printingLabel)" + (detail.map { ", \($0)" } ?? "")
         return VStack(alignment: .leading, spacing: 5) {
             Text(card.name)
                 .font(.system(.body, design: .serif, weight: .semibold))
@@ -172,7 +172,7 @@ struct ManualSearchSheet: View {
                     .font(.subheadline.weight(.semibold))
                     .frame(minHeight: 44)
                     .accessibilityLabel(label)
-                    .accessibilityIdentifier(detail == nil ? identifier : "\(identifier).\(card.id.uuidString)")
+                    .accessibilityIdentifier("search.choose.\(identifier)")
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -180,15 +180,6 @@ struct ManualSearchSheet: View {
         .background(Paper.raised, in: RoundedRectangle(cornerRadius: 12))
         .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(Paper.rule).allowsHitTesting(false) }
         .accessibilityElement(children: .contain)
-    }
-
-    private func variantDescription(for card: CardPrinting, in variants: [CardPrinting]) -> String? {
-        guard variants.count > 1, let index = variants.firstIndex(where: { $0.id == card.id }) else { return nil }
-        var parts = ["Option \(index + 1) of \(variants.count)"]
-        if let year = card.releaseYear { parts.append(String(year)) }
-        if let frame = card.frame, !frame.isEmpty { parts.append("Frame \(frame)") }
-        parts.append(contentsOf: card.orderedFinishes.map(\.label))
-        return parts.joined(separator: " · ")
     }
 
     private func explanation(for message: ManualSearchModel.Message) -> String {

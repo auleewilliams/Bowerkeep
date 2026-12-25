@@ -292,6 +292,12 @@ final class CollectionFlowTests: XCTestCase {
         XCTAssertFalse(app.buttons["move.undo"].exists)
         capture(app, "Move interrupted")
         tap(app.buttons["detail.back"])
+        // Wait for the list to be back in the accessibility tree, then verify
+        // both the collection total and the exact group after the rejected move.
+        let total = app.staticTexts["collection.total"]
+        XCTAssertTrue(total.waitForExistence(timeout: 15))
+        expect(total, contains: "63 physical copies")
+        XCTAssertTrue(row.waitForExistence(timeout: 10))
         expect(row, contains: "50 copies")
     }
 

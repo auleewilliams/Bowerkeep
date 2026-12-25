@@ -20,6 +20,7 @@ struct CollectionColumnHeader: View {
 
 struct CollectionRow: View {
     let group: InventoryGroup
+    let variant: String?
     let location: String
     let value: IndicativeValue?
     let threshold: Int64
@@ -57,7 +58,7 @@ struct CollectionRow: View {
                         .minimumScaleFactor(0.80)
                     VStack(alignment: .leading, spacing: 2) {
                         name.lineLimit(1)
-                        details.lineLimit(2)
+                        details.lineLimit(variant == nil ? 2 : nil)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     Text(edition)
@@ -84,7 +85,7 @@ struct CollectionRow: View {
     }
 
     private var details: some View {
-        Text(metadata)
+        Text(variant.map { "\(metadata)\n\($0)" } ?? metadata)
             .font(.caption2.monospaced().weight(.medium))
             .foregroundStyle(Paper.muted)
     }
@@ -106,7 +107,7 @@ struct CollectionRow: View {
     private var description: String {
         let price = value?.audMinorUnits == nil
             ? "Price unavailable" : "Indicative \(CollectionText.aud(value?.audMinorUnits)) per copy"
-        return [card.name, quantity, edition, group.finish.label, group.condition.label, location,
+        return [card.name, quantity, edition, variant ?? "", group.finish.label, group.condition.label, location,
                 group.isCommander ? "Commander" : "", price, stale ? "Stale" : ""]
             .filter { !$0.isEmpty }.joined(separator: ", ")
     }

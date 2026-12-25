@@ -63,7 +63,7 @@ struct CopyDetailScreen: View {
         .background(Paper.background.ignoresSafeArea())
         .navigationBarBackButtonHidden()
         .task { await model.load() }
-        .onDisappear { model.collection.dismissUndo() }
+        .onDisappear { model.collection.dismissUndo(for: model.actionTarget) }
         .sheet(item: $moving) { copy in
             MoveCopySheet(card: model.printing, copy: copy, collection: model.collection) { destination in
                 moving = nil
@@ -135,6 +135,12 @@ struct CopyDetailScreen: View {
                     .padding(.top, 6)
                 Text(card.setName).font(.subheadline)
                 Text(card.printingLabel).font(.footnote.monospaced())
+                if let edition = model.collection.variant(for: card) ?? card.editionDescription {
+                    Text(edition)
+                        .font(.caption.monospaced())
+                        .foregroundStyle(Paper.muted)
+                        .accessibilityIdentifier("detail.edition")
+                }
                 if let copy = model.selected {
                     Text("\(copy.finish.label) · \(copy.condition.label)").font(.footnote.monospaced())
                 }

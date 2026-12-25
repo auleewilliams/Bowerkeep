@@ -35,6 +35,12 @@ private struct AddCopiesScreen: View {
             VStack(alignment: .leading, spacing: 5) {
                 Text(card.setName).font(.subheadline)
                 Text(card.printingLabel).font(.caption.monospaced()).foregroundStyle(Paper.muted)
+                if let edition = model.variant(for: card) ?? card.editionDescription {
+                    Text(edition)
+                        .font(.caption.monospaced())
+                        .foregroundStyle(Paper.muted)
+                        .accessibilityIdentifier("entry.edition")
+                }
                 Button("Change printing", action: changePrinting)
                     .font(.subheadline.weight(.semibold))
                     .frame(minHeight: 44)

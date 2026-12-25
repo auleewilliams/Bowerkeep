@@ -13,6 +13,7 @@ final class CollectionModel {
     private let valuation: (any ValuationService)?
     private var market: MarketSnapshot?
     private var groups: [InventoryGroup] = []
+    private var sharedPrintingLabels: Set<String> = []
     private var counts: [InventoryLocation: Int] = [:]
     private var deckNames: [UUID: String] = [:]
     private var lastMove: LastMove?
@@ -43,6 +44,11 @@ final class CollectionModel {
 
     var destinations: [InventoryLocation] {
         [.collection] + decks.map { .deck($0.id) }
+    }
+
+    func variant(for card: CardPrinting) -> String? {
+        guard sharedPrintingLabels.contains(card.printingLabel) else { return nil }
+        return [card.editionDescription, "ID \(card.id.uuidString.prefix(8))"].compactMap { $0 }.joined(separator: " · ")
     }
 
     func count(at location: InventoryLocation) -> Int { counts[location, default: 0] }
@@ -105,29 +111,52 @@ final class CollectionModel {
     private func refresh(
         including printingID: UUID?
     ) async throws -> (printing: CardPrinting?, copies: [OwnedCardCopy]) {
-        let token = UUID()
-        refreshID = token
+        let publisher = UUID()
+        refreshID = publisher
         do {
-            let snapshot = try await repository.inventorySnapshot(includingCopiesOf: printingID)
-            guard refreshID == token else { throw CancellationError() }
-            let latest = snapshot.groups
-            groups = latest
-            decks = snapshot.decks
-            deckNames = Self.labels(for: snapshot.decks)
-            counts = latest.reduce(into: [:]) { $0[$1.location, default: 0] += $1.quantity }
-            copyCount = latest.reduce(0) { $0 + $1.quantity }
-            printingCount = Set(latest.map(\.printing.id)).count
-            setCodes = Set(latest.map { $0.printing.setCode.uppercased() }).sorted()
-            hasSnapshot = true
-            needsRefresh = false
-            await reloadValues()
-            guard refreshID == token else { throw CancellationError() }
-            let printing = printingID.flatMap { id in latest.first { $0.printing.id == id }?.printing }
-            return (printing, snapshot.copies)
+            while true {
+                let token = refreshID
+                let snapshot = try await repository.inventorySnapshot(includingCopiesOf: printingID)
+                if refreshID == publisher {
+                    publish(snapshot.groups, decks: snapshot.decks)
+                    await reloadValues()
+                }
+                // A previous screen can finish a write while this detail is loading.
+                // Re-read the current revision without competing to publish the list.
+                guard token == refreshID else {
+                    guard printingID != nil else { throw CancellationError() }
+                    try Task.checkCancellation()
+                    continue
+                }
+                let printing = printingID.flatMap { id in snapshot.groups.first { $0.printing.id == id }?.printing }
+                return (printing, snapshot.copies)
+            }
         } catch {
-            if refreshID == token { needsRefresh = true }
+            if refreshID == publisher { needsRefresh = true }
             throw error
         }
+    }
+
+    private func publish(_ latest: [InventoryGroup], decks: [Deck]) {
+        groups = latest
+        self.decks = decks
+        deckNames = Self.labels(for: decks)
+        counts = latest.reduce(into: [:]) { $0[$1.location, default: 0] += $1.quantity }
+        copyCount = latest.reduce(0) { $0 + $1.quantity }
+        // Different groups of the same printing must not cause an edition collision.
+        // Compute once across all owned copies so filtering never changes the labels.
+        var printings = Set<UUID>()
+        var labels = Set<String>()
+        var repeated = Set<String>()
+        for group in latest where printings.insert(group.printing.id).inserted {
+            let label = group.printing.printingLabel
+            if !labels.insert(label).inserted { repeated.insert(label) }
+        }
+        printingCount = printings.count
+        sharedPrintingLabels = repeated
+        setCodes = Set(latest.map { $0.printing.setCode.uppercased() }).sorted()
+        hasSnapshot = true
+        needsRefresh = false
     }
 
     /// Read the current set after a price or rate update. Many rapid additions
@@ -174,7 +203,8 @@ final class CollectionModel {
         return changed
     }
 
-    func dismissUndo() {
+    func dismissUndo(for copy: OwnedCardCopy?) {
+        guard let copy, canUndoMove(for: copy) else { return }
         lastMove = nil
     }
 
@@ -190,7 +220,7 @@ final class CollectionModel {
         } catch let error as InventoryError {
             switch error {
             case .staleCopy, .missingCopy, .invalidLocation:
-                if lastMove == move { dismissUndo() }
+                if lastMove == move { lastMove = nil }
             default:
                 break
             }
@@ -198,7 +228,7 @@ final class CollectionModel {
         }
         // A failed transaction is retryable. A newer move may have replaced this
         // one while the repository was working, so only consume the matching undo.
-        if lastMove == move { dismissUndo() }
+        if lastMove == move { lastMove = nil }
         await refreshAfterWrite(keepingMove: true)
         return restored
     }
@@ -233,7 +263,7 @@ final class CollectionModel {
     }
 
     private func refreshAfterWrite(keepingMove: Bool = false) async {
-        if !keepingMove { dismissUndo() }
+        if !keepingMove { lastMove = nil }
         // The transaction already succeeded. A display refresh failure must prompt a reload,
         // never an invitation to repeat the write and add duplicate copies.
         try? await reload()

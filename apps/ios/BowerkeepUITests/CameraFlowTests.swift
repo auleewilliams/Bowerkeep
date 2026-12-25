@@ -69,6 +69,12 @@ final class CameraFlowTests: XCTestCase {
         XCTAssertTrue(shutter.waitForExistence(timeout: 10))
         XCTAssertTrue(shutter.isHittable)
         shutter.tap()
+        // Wait for the captured footer to replace the live preview before
+        // querying the same accessibility element for title and confidence.
+        let footer = app.descendants(matching: .any).matching(
+            NSPredicate(format: "identifier == %@ AND label CONTAINS %@", "camera.readout", "TST · 42 · EN")
+        ).firstMatch
+        XCTAssertTrue(footer.waitForExistence(timeout: 15))
         let reading = app.descendants(matching: .any).matching(identifier: "camera.readout").firstMatch
         let recognized = expectation(
             for: NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", "River Gate", "0.96"),

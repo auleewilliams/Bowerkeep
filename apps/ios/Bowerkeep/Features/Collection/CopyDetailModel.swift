@@ -55,7 +55,7 @@ final class CopyDetailModel {
 
     func select(_ id: UUID) {
         guard !busy, id != selectionID, let copy = copies.first(where: { $0.id == id }) else { return }
-        collection.dismissUndo()
+        collection.dismissUndo(for: actionTarget)
         selected = copy
         selectionID = id
         previewGroup = copy.groupID
@@ -99,7 +99,7 @@ final class CopyDetailModel {
                 actionGroup = committed.groupID
             }
         } catch InventoryError.staleCopy, InventoryError.missingCopy, InventoryError.invalidLocation {
-            collection.dismissUndo()
+            collection.dismissUndo(for: selected)
             notice = .changed
         } catch {
             notice = .failed

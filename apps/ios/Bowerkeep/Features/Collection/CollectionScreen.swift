@@ -245,17 +245,19 @@ struct CollectionScreen: View {
                     CollectionColumnHeader()
                 }
                 ForEach(groups) { group in
+                    let variant = model.variant(for: group.printing)
+                    let identifier = group.printing.choiceIdentifier(disambiguate: variant != nil)
                     Button {
                         searching = false
                         selected = group
                     } label: {
                         CollectionRow(
-                            group: group, location: model.name(of: group.location),
+                            group: group, variant: variant, location: model.name(of: group.location),
                             value: model.value(for: group), threshold: model.threshold
                         )
                     }
                     .buttonStyle(.plain)
-                    .accessibilityIdentifier("collection.row.\(group.printing.setCode.uppercased()).\(group.printing.collectorNumber)")
+                    .accessibilityIdentifier("collection.row.\(identifier)")
                 }
                 Text("Indicative AUD per copy. A dash means the price is unavailable.")
                     .font(.footnote)
