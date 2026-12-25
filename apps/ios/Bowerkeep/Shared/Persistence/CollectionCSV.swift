@@ -7,10 +7,7 @@ extension AppDatabase: CollectionCSVExporting {
         let inventory = try groups(matching: .init())
         let locations = try decks(includeDeleted: false)
         let market = try marketSnapshot(for: Set(inventory.map(\.printing.id)), at: date)
-        return try CollectionCSV.encode(
-            inventory, decks: Dictionary(uniqueKeysWithValues: locations.map { ($0.id, $0.name) }),
-            market: market
-        )
+        return try CollectionCSV.encode(inventory, decks: locations, market: market)
     }
 }
 
@@ -18,14 +15,21 @@ private enum CollectionCSV {
     static let delimiters: Set<Unicode.Scalar> = [",", "\"", "\r", "\n"]
     static let columns = [
         "quantity", "card", "set", "set_name", "collector_number", "finish", "condition",
-        "location", "location_type", "commander", "scryfall_id", "usd", "indicative_aud",
+        "location", "location_type", "deck_number", "commander", "scryfall_id", "usd", "indicative_aud",
         "price_timestamp", "price_status", "aud_status", "price_source",
         "aud_per_usd", "rate_status", "rate_source", "rate_effective", "rate_timestamp"
     ]
 
     static func encode(
-        _ inventory: [InventoryGroup], decks: [UUID: String], market: MarketSnapshot
+        _ inventory: [InventoryGroup], decks: [Deck], market: MarketSnapshot
     ) throws -> Data {
+        // Deck names can repeat. Number only the decks represented in this file,
+        // preserving the repository's stable order without disclosing private IDs.
+        let occupied = Set(inventory.compactMap { $0.location.deckID })
+        let included = decks.filter { occupied.contains($0.id) }
+        let locations = Dictionary(uniqueKeysWithValues: included.enumerated().map { offset, deck in
+            (deck.id, (name: deck.name, number: String(offset + 1)))
+        })
         let utc = ISO8601DateFormatter()
         utc.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         let rate = market.rate.map { rate in
@@ -38,21 +42,24 @@ private enum CollectionCSV {
         for group in inventory {
             let location: String
             let type: String
+            let deckNumber: String
             switch group.location {
             case .collection:
                 location = "Collection"
                 type = "collection"
+                deckNumber = ""
             case let .deck(id):
-                guard let name = decks[id] else { throw InventoryError.invalidLocation }
-                location = name
+                guard let deck = locations[id] else { throw InventoryError.invalidLocation }
+                location = deck.name
                 type = "deck"
+                deckNumber = deck.number
             }
             let card = group.printing
             let value = market.value(for: card.id, finish: group.finish)
             let audState: MarketState = value.audMinorUnits == nil ? .missing : (value.isStale ? .stale : .current)
             let fields: [String] = [
                 String(group.quantity), card.name, card.setCode, card.setName, card.collectorNumber,
-                group.finish.rawValue, group.condition.rawValue, location, type, String(group.isCommander),
+                group.finish.rawValue, group.condition.rawValue, location, type, deckNumber, String(group.isCommander),
                 card.id.uuidString.lowercased(), amount(value.price?.usdMinorUnits), amount(value.audMinorUnits),
                 value.price.map { utc.string(from: $0.retrievedAt) } ?? "",
                 status(value.priceState), status(audState), value.price?.source ?? "",

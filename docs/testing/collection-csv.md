@@ -1,6 +1,6 @@
 # Collection CSV
 
-The CSV is a snapshot for inspection and sharing. Use a verified `.bowerkeep` backup to restore a collection. The CSV omits physical copy IDs, deleted copies, device IDs, revision history and scan history.
+The CSV is a snapshot for inspection and sharing. Use a verified `.bowerkeep` backup to restore a collection. The CSV omits physical copy IDs, deck IDs, deleted copies, device IDs, revision history and scan history.
 
 Export includes the whole active inventory, even when a filter is applied on screen. Each row describes copies of one exact printing with the same finish, condition, location and commander status. Sum `quantity` to count physical copies. A commander appears separately from any ordinary copies of that printing.
 
@@ -19,6 +19,7 @@ Import the file as UTF-8, with comma separators and double-quoted fields. Choose
 | `finish` | `nonfoil`, `foil` or `etched` |
 | `condition` | `nearMint`, `played` or `damaged` |
 | `location`, `location_type` | Collection or deck name, plus `collection` or `deck` to distinguish a deck named Collection |
+| `deck_number` | Number from 1 for each nonempty deck in this file, blank for Collection. Use it to distinguish decks with identical names. Numbers can change between exports. |
 | `commander` | `true` or `false` for the copies in this row |
 | `scryfall_id` | Lowercase Scryfall UUID of the exact printing |
 | `usd`, `indicative_aud` | Per-copy USD and indicative AUD amounts for the recorded finish |

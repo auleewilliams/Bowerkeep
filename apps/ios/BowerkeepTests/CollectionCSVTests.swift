@@ -104,6 +104,7 @@ struct CollectionCSVTests {
 
     @Test func equalDeckNamesKeepSeparateGroupsWithoutExposingPrivateIdentifiers() async throws {
         let store = try AppDatabase()
+        let empty = try await store.createDeck(named: "Acorn grove")
         let first = try await store.createDeck(named: "Autumn frost")
         let second = try await store.createDeck(named: first.name)
         let card = CardPrinting.fixture()
@@ -116,7 +117,8 @@ struct CollectionCSVTests {
         let repeated = try await report(store)
         #expect(bytes == repeated)
         let csv = try #require(String(data: bytes, encoding: .utf8))
-        for deck in [first, second] {
+        #expect(!csv.contains(empty.name))
+        for deck in [empty, first, second] {
             #expect(!csv.lowercased().contains(deck.id.uuidString.lowercased()))
         }
         let rows = try read(bytes)
