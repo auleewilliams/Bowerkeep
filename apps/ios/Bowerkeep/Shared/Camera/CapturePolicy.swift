@@ -68,8 +68,8 @@ struct CaptureGate {
         self = CaptureGate()
     }
 
-    private static func key(_ title: String) -> String {
-        title.split(whereSeparator: \.isWhitespace).joined(separator: " ").lowercased()
+    static func key(_ text: String) -> String {
+        text.split(whereSeparator: \.isWhitespace).joined(separator: " ").lowercased()
     }
 }
 

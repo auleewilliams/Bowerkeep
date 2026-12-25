@@ -9,6 +9,8 @@ final class ScanCameraModel {
     private var running = false
     private var ready = false
     private var layout: Viewfinder?
+    @ObservationIgnored private var capturedLiveTitle = ""
+    @ObservationIgnored private var changedFooter: String?
     private(set) var access: CameraAccess = .undetermined
     private(set) var isCapturing = false
     private(set) var stable = false
@@ -62,8 +64,31 @@ final class ScanCameraModel {
         isCapturing = false
         unreadable = false
         live = nil
+        clearLock()
+    }
+
+    private func clearLock() {
         still = nil
         captureID = nil
+        capturedLiveTitle = ""
+        changedFooter = nil
+    }
+
+    /// Keep the accurate reading while fast OCR repeats its original spelling.
+    /// One noisy line should not clear the lock. Two identical changes to the
+    /// footer can signal a different printing of a card with the same title.
+    private func matchesLock(_ still: CameraText, title: String, live: CameraText) -> Bool {
+        guard !title.isEmpty, title == capturedLiveTitle ||
+                title == CaptureGate.key(still.singleTitle?.text ?? "") else { return false }
+        let footer = CaptureGate.key(live.footer.map(\.text).joined(separator: " "))
+        let original = CaptureGate.key(still.footer.map(\.text).joined(separator: " "))
+        guard !footer.isEmpty, footer != original else {
+            changedFooter = nil
+            return true
+        }
+        if footer == changedFooter { return false }
+        changedFooter = footer
+        return true
     }
 
     private func receive(_ event: CameraEvent) {
@@ -74,18 +99,19 @@ final class ScanCameraModel {
         case let .live(text, steady):
             live = text
             stable = steady
-            let title = text.singleTitle?.text.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            if !steady || title.isEmpty || title != still?.singleTitle?.text {
-                still = nil
-                captureID = nil
+            let title = CaptureGate.key(text.singleTitle?.text ?? "")
+            if let still, !steady || !matchesLock(still, title: title, live: text) {
+                clearLock()
             }
             if steady && !title.isEmpty { unreadable = false }
         case .capturing:
+            guard !isCapturing else { return }
+            clearLock()
+            if stable { capturedLiveTitle = CaptureGate.key(live?.singleTitle?.text ?? "") }
             isCapturing = true
             unreadable = false
-            still = nil
-            captureID = nil
         case let .recognized(text):
+            if !isCapturing { clearLock() }
             isCapturing = false
             live = nil
             still = text
@@ -95,8 +121,7 @@ final class ScanCameraModel {
             isCapturing = false
             live = nil
             stable = false
-            still = nil
-            captureID = nil
+            clearLock()
             unreadable = true
         case .unavailable:
             stop()

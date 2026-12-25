@@ -58,9 +58,8 @@ struct SimulatedCatalog: CardCatalog {
     }
 
     func exact(setCode: String, collectorNumber: String) async throws -> CatalogResult {
-        // This fictional card displays the printed number 0042 and has catalogue number 42.
         let match = printing.setCode == setCode.uppercased()
-            && (collectorNumber == printing.collectorNumber || collectorNumber == "0042")
+            && collectorNumber == printing.collectorNumber
         return CatalogResult(printings: match ? [printing] : [], isStale: false)
     }
 

@@ -78,6 +78,13 @@ final class CameraFlowTests: XCTestCase {
         XCTAssertTrue(shutter.isHittable)
         XCTAssertLessThanOrEqual(reading.frame.maxY, shutter.frame.minY)
         attachSimulatorScreen(app, "Large text scan")
+        let guide = app.descendants(matching: .any).matching(identifier: "camera.guide").firstMatch
+        XCTAssertTrue(guide.waitForExistence(timeout: 5))
+        XCTAssertEqual(guide.label, "Card guide")
+        XCTAssertGreaterThan(guide.frame.width, 0)
+        XCTAssertLessThanOrEqual(guide.frame.maxY, reading.frame.minY)
+        XCTAssertGreaterThanOrEqual(guide.frame.minY, app.buttons["camera.manualSearch"].frame.maxY)
+        XCTAssertEqual(guide.frame.height, guide.frame.width * 7 / 5, accuracy: 2)
     }
 
     @MainActor

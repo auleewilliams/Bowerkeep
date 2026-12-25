@@ -32,6 +32,11 @@ final class ManualSearchModel {
         let number = collectorNumber.trimmingCharacters(in: .whitespacesAndNewlines)
         if !title.isEmpty, code.isEmpty, number.isEmpty { return .name(title) }
         guard title.isEmpty, !code.isEmpty, !number.isEmpty else { return nil }
+        // Printed padding differs from catalogue numbers. Keep the original input
+        // in the field and preserve suffixes and non-numeric identifiers exactly.
+        if let parts = number.wholeMatch(of: #/([0-9]{1,5})([a-zA-Z★†]?)/#), let digits = Int(parts.1) {
+            return .printing(set: code.uppercased(), number: String(digits) + String(parts.2))
+        }
         return .printing(set: code.uppercased(), number: number)
     }
 
