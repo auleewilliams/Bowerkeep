@@ -39,13 +39,15 @@ private struct Reading {
 /// partial reading or a fuzzy candidate into a choice on the user's behalf.
 private struct HeldCard {
     let printingID: UUID?
-    let footer: (code: String, number: String)?
+    let footer: CardEvidence.Footer?
     let title: String?
     let face: OCRLine.Face
 
     init(_ evidence: CardEvidence, printingID: UUID?) {
         self.printingID = printingID
-        footer = evidence.reliableFooter
+        // A partial still may have only a low-confidence set and number.
+        // Keep the pair solely to suppress an automatic repeat pending review.
+        footer = evidence.reliableFooter ?? (evidence.title.value == nil ? evidence.observedFooter : nil)
         title = evidence.title.value
         face = evidence.face
     }

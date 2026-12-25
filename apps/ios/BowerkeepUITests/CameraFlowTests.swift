@@ -1,6 +1,11 @@
 import XCTest
 
 final class CameraFlowTests: XCTestCase {
+    override func setUpWithError() throws {
+        try super.setUpWithError()
+        executionTimeAllowance = 240
+    }
+
     @MainActor
     private func makeTestApp() -> XCUIApplication {
         let app = XCUIApplication()
@@ -48,14 +53,7 @@ final class CameraFlowTests: XCTestCase {
         XCTAssertTrue(app.buttons["camera.manualSearch"].isHittable)
         attachSimulatorScreen(app, "Scan guide")
         shutter.tap()
-        waitForFooter("TST · 42 · EN", in: app)
-        let reading = app.descendants(matching: .any).matching(identifier: "camera.readout").firstMatch
-        let recognized = expectation(
-            for: NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", "River Gate", "0.96"),
-            evaluatedWith: reading
-        )
-        wait(for: [recognized], timeout: 5)
-        XCTAssertTrue(reading.label.contains("TST · 42 · EN"), reading.label)
+        _ = capturedReading(in: app, title: "River Gate", footer: "TST · 42 · EN")
         XCTAssertTrue(shutter.isEnabled)
         attachSimulatorScreen(app, "Simulated reading")
     }
@@ -73,13 +71,7 @@ final class CameraFlowTests: XCTestCase {
         XCTAssertTrue(shutter.waitForExistence(timeout: 10))
         XCTAssertTrue(shutter.isHittable)
         shutter.tap()
-        waitForFooter("TST · 42 · EN", in: app)
-        let reading = app.descendants(matching: .any).matching(identifier: "camera.readout").firstMatch
-        let recognized = expectation(
-            for: NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", "River Gate", "0.96"),
-            evaluatedWith: reading
-        )
-        wait(for: [recognized], timeout: 5)
+        let reading = capturedReading(in: app, title: "River Gate", footer: "TST · 42 · EN")
         XCTAssertTrue(app.buttons["camera.manualSearch"].isHittable)
         XCTAssertTrue(shutter.isHittable)
         XCTAssertLessThanOrEqual(reading.frame.maxY, shutter.frame.minY)
@@ -107,16 +99,7 @@ final class CameraFlowTests: XCTestCase {
         let before = guide.frame
         XCTAssertGreaterThan(before.width, 0)
         app.buttons["camera.shutter"].tap()
-        waitForFooter("ABCDE · 12345a · EN", in: app)
-        let reading = app.descendants(matching: .any).matching(identifier: "camera.readout").firstMatch
-        let recognized = expectation(
-            for: NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", "Mist Beyond", "12345a"),
-            evaluatedWith: reading
-        )
-        wait(for: [recognized], timeout: 5)
-        XCTAssertTrue(reading.label.contains("Mist Beyond the Long River"), reading.label)
-        XCTAssertTrue(reading.label.contains("ABCDE · 12345a · EN"), reading.label)
-        XCTAssertTrue(reading.label.contains("0.96"), reading.label)
+        let reading = capturedReading(in: app, title: "Mist Beyond the Long River", footer: "ABCDE · 12345a · EN")
         attachSimulatorScreen(app, "Long scan readout")
         XCTAssertEqual(guide.frame, before)
         XCTAssertLessThanOrEqual(guide.frame.maxY, reading.frame.minY)
@@ -132,18 +115,25 @@ final class CameraFlowTests: XCTestCase {
 
     @MainActor
     private func close(_ app: XCUIApplication) {
+        XCUIDevice.shared.press(.home)
         app.terminate()
         XCTAssertTrue(app.wait(for: .notRunning, timeout: 15))
     }
 
     @MainActor
-    private func waitForFooter(_ text: String, in app: XCUIApplication) {
-        // Wait for the captured footer to replace the live preview before
-        // querying the same accessibility element for title and confidence.
-        let footer = app.descendants(matching: .any).matching(
-            NSPredicate(format: "identifier == %@ AND label CONTAINS %@", "camera.readout", text)
-        ).firstMatch
-        XCTAssertTrue(footer.waitForExistence(timeout: 15))
+    private func capturedReading(in app: XCUIApplication, title: String, footer: String) -> XCUIElement {
+        // Match the captured title, footer and confidence in one accessibility
+        // snapshot. Separate remote lookups can span different preview frames.
+        let reading = app.descendants(matching: .any).matching(NSPredicate(
+            format: "identifier == %@ AND label CONTAINS %@ AND label CONTAINS %@ AND label CONTAINS %@",
+            "camera.readout", title, footer, "0.96"
+        )).firstMatch
+        XCTAssertTrue(reading.waitForExistence(timeout: 15))
+        let label = reading.label
+        XCTAssertTrue(label.contains(title), label)
+        XCTAssertTrue(label.contains(footer), label)
+        XCTAssertTrue(label.contains("0.96"), label)
+        return reading
     }
 
     @MainActor

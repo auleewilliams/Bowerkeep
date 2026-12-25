@@ -94,12 +94,22 @@ extension CardEvidence {
         return nil
     }
 
+    struct Footer: Equatable, Sendable {
+        let code: String
+        let number: String
+    }
+
+    /// A weak observation may prevent a repeat. It cannot enable a capture or a save.
+    var observedFooter: Footer? {
+        guard let code = setCode.value, let number = collectorNumber.value else { return nil }
+        return Footer(code: code.lowercased(), number: number.lowercased())
+    }
+
     /// A clear footer can distinguish two printings with the same name even
     /// when the title was unreadable. It cannot authorize filing on its own.
-    var reliableFooter: (code: String, number: String)? {
-        guard issue(setCode, in: .footer) == nil, issue(collectorNumber, in: .footer) == nil,
-              let code = setCode.value, let number = collectorNumber.value else { return nil }
-        return (code.lowercased(), number.lowercased())
+    var reliableFooter: Footer? {
+        guard issue(setCode, in: .footer) == nil, issue(collectorNumber, in: .footer) == nil else { return nil }
+        return observedFooter
     }
 
     /// A nil result is possible only for one exact, supported, fresh printing.
