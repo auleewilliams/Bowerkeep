@@ -18,6 +18,7 @@ final class ScanCameraModel {
     @ObservationIgnored private var lastDelivered: StillKey?
     @ObservationIgnored private var capturedLiveTitle = ""
     @ObservationIgnored private var capturedLiveFooter: Footer = [:]
+    @ObservationIgnored private var capturedLivePair: CardEvidence.Footer?
     @ObservationIgnored private var stillFooter: Footer = [:]
     @ObservationIgnored private var changedFooter: Footer = [:]
     private var retryTitle: String?
@@ -92,6 +93,7 @@ final class ScanCameraModel {
         captureID = nil
         capturedLiveTitle = ""
         capturedLiveFooter = [:]
+        capturedLivePair = nil
         stillFooter = [:]
         changedFooter = [:]
     }
@@ -122,8 +124,7 @@ final class ScanCameraModel {
 
     /// Only compare fields from a single frame. Missing lines and uncertain
     /// repairs cannot establish that the card inside the guide has changed.
-    private func footer(of text: CameraText) -> Footer {
-        let evidence = text.evidence
+    private func footer(of evidence: CardEvidence) -> Footer {
         var fields: Footer = [:]
         if !evidence.setCode.needsReview { fields[.set] = evidence.setCode.value }
         if !evidence.collectorNumber.needsReview {
@@ -139,7 +140,7 @@ final class ScanCameraModel {
     private func matchesLock(_ still: CameraText, title: String, live: CameraText) -> Bool {
         guard !title.isEmpty, title == capturedLiveTitle ||
                 title == CaptureGate.key(still.singleTitle?.text ?? "") else { return false }
-        let changes = footer(of: live).filter { field, value in
+        let changes = footer(of: live.evidence).filter { field, value in
             guard let original = stillFooter[field] ?? capturedLiveFooter[field] else { return false }
             return value != original && value != capturedLiveFooter[field]
         }
@@ -163,8 +164,10 @@ final class ScanCameraModel {
             guard !isCapturing else { return }
             clearLock()
             if stable, let live {
+                let evidence = live.evidence
                 capturedLiveTitle = lastLiveTitle
-                capturedLiveFooter = footer(of: live)
+                capturedLiveFooter = footer(of: evidence)
+                capturedLivePair = evidence.reliableFooter
             }
             activeCaptureID = UUID()
             isCapturing = true
@@ -177,22 +180,26 @@ final class ScanCameraModel {
                 guard captureID == nil else { return }
                 clearLock()
             }
+            let trigger: ScanTrigger = id != nil && id == manualCaptureID ? .shutter : .automatic
+            let evidence = text.evidence
+            if !trigger.keepsLiveReading(capturedLivePair, for: evidence.reliableFooter) {
+                clearLock()
+            }
             activeCaptureID = nil
             isCapturing = false
             live = nil
             still = text
-            stillFooter = footer(of: text)
+            stillFooter = footer(of: evidence)
             captureID = id
             // Keep the footer for review even if the title is missing or contested.
             retryTitle = CaptureGate.key(text.singleTitle?.text ?? "").isEmpty ? lastLiveTitle : nil
             // A live frame can clear the lock before SwiftUI renders. Hand off this
             // still's evidence here instead of observing changes to the displayed text.
             if let id {
-                let evidence = text.evidence
                 let key = StillKey(evidence)
-                if id != manualCaptureID, let key, key == lastDelivered { return }
+                if trigger == .automatic, let key, key == lastDelivered { return }
                 lastDelivered = key
-                deliver(id, evidence, id == manualCaptureID ? .shutter : .automatic)
+                deliver(id, evidence, trigger)
             }
         case .unreadable:
             activeCaptureID = nil

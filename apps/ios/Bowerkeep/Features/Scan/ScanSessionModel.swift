@@ -1,8 +1,6 @@
 import Foundation
 import Observation
 
-enum ScanTrigger: Sendable { case automatic, shutter }
-
 struct FiledScan: Identifiable {
     let printing: CardPrinting
     let copy: OwnedCardCopy

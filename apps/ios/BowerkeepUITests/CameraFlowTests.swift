@@ -116,6 +116,10 @@ final class CameraFlowTests: XCTestCase {
     @MainActor
     private func close(_ app: XCUIApplication) {
         XCUIDevice.shared.press(.home)
+        // Home returns before the app has finished leaving the foreground.
+        // Let the camera stop before asking XCTest to terminate the test host.
+        let suspended = app.wait(for: .runningBackgroundSuspended, timeout: 10)
+        XCTAssertTrue(suspended || app.state == .runningBackground)
         app.terminate()
         XCTAssertTrue(app.wait(for: .notRunning, timeout: 15))
     }

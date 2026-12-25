@@ -17,6 +17,17 @@ enum CameraAccess: Sendable {
     }
 }
 
+enum ScanTrigger: Sendable {
+    case automatic, shutter
+
+    /// An automatic capture was triggered by its live reading. A shutter tap
+    /// can catch a new card before the next live frame, even on the first scan.
+    func keepsLiveReading(_ live: CardEvidence.Footer?, for still: CardEvidence.Footer?) -> Bool {
+        guard self == .shutter, let still else { return true }
+        return live == still
+    }
+}
+
 /// Decides when to take a still. Only the later recognition step can establish a printing.
 struct CaptureGate {
     private struct Delivered {
@@ -35,7 +46,8 @@ struct CaptureGate {
     private var streak = 0
     private var lastRevision: UInt64 = 0
     private var delivered = Delivered()
-    private(set) var isCapturing = false
+    private var trigger: ScanTrigger?
+    var isCapturing: Bool { trigger != nil }
 
     mutating func observe(
         _ frame: CameraText, focusStable: Bool, exposureStable: Bool, revision: UInt64 = 0
@@ -70,12 +82,16 @@ struct CaptureGate {
         let matchesPrevious = key == previous && (!held || footer == previousFooter)
         streak = matchesPrevious ? streak + 1 : 1
         guard streak == 3 else { return false }
-        return manual()
+        return begin(.automatic)
     }
 
     mutating func manual() -> Bool {
+        begin(.shutter)
+    }
+
+    private mutating func begin(_ trigger: ScanTrigger) -> Bool {
         guard !isCapturing else { return false }
-        isCapturing = true
+        self.trigger = trigger
         streak = 0
         return true
     }
@@ -88,14 +104,11 @@ struct CaptureGate {
     mutating func finish(title: String? = nil, footer: CardEvidence.Footer? = nil) {
         // Commit only after delivery. A still cancelled by another card’s review
         // must remain eligible without forgetting the last delivered card.
-        // The shutter can beat live OCR after a card swap. When the still
-        // changes printing, a live frame held by the preceding capture belongs
-        // to that capture. Do not attach its title or number to the new card.
-        let oldFrame = delivered.titles.contains(previous) && !delivered.permitsChange(to: previousFooter)
-        if oldFrame, let footer, footer != delivered.stillFooter {
-            delivered = Delivered(stillFooter: footer)
-        } else {
+        guard let trigger else { return }
+        if trigger.keepsLiveReading(previousFooter, for: footer) {
             delivered = Delivered(titles: [previous], liveFooter: previousFooter, stillFooter: footer)
+        } else {
+            delivered = Delivered(stillFooter: footer)
         }
         // Fast live OCR can keep returning the same typo after accurate OCR corrected it.
         // Suppress both readings until a new capture replaces this pair.
@@ -103,7 +116,7 @@ struct CaptureGate {
             let key = Self.key(title)
             if !key.isEmpty { delivered.titles.insert(key) }
         }
-        isCapturing = false
+        self.trigger = nil
     }
 
     mutating func reset() {
