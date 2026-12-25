@@ -337,6 +337,28 @@ struct BackupTests {
         #expect(unchanged == [current])
     }
 
+    @Test func aJournalLeftByTheUnconfirmedReplacementCannotBlockRecoveryAtLaunch() async throws {
+        let files = try Files()
+        defer { files.cleanUp() }
+        try await populate(files.live)
+        let original = try snapshot(files.live)
+        // Freeze the pre-restore database in the same location used by install().
+        let pending = files.live.appendingPathExtension("restore-pending")
+        try FileManager.default.moveItem(at: files.live, to: pending)
+        try await populate(files.live)
+        // The process stopped during the replacement writer check and left an incomplete journal.
+        let journal = URL(fileURLWithPath: files.live.path + "-journal")
+        try Data(repeating: 0, count: 512).write(to: journal)
+        let recovered = try AppDatabase(url: files.live)
+        #expect(try snapshot(files.live) == original)
+        #expect(!FileManager.default.fileExists(atPath: pending.path))
+        #expect(!FileManager.default.fileExists(atPath: journal.path))
+        let deck = try await recovered.createDeck(named: "Reopened")
+        let reopened = try AppDatabase(url: files.live)
+        let live = try await reopened.decks(includeDeleted: false)
+        #expect(live.contains(deck))
+    }
+
     @Test func aReadOnlyDocumentProducesAWritableCollectionWithoutModifyingTheSource() async throws {
         let files = try Files()
         defer { files.cleanUp() }
