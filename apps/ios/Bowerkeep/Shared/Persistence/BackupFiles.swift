@@ -23,6 +23,7 @@ struct BackupFiles: Sendable {
     var current: URL { staging.appending(path: "current.sqlite") }
     private var pending: URL { live.appendingPathExtension("restore-pending") }
     private var rollback: URL { live.appendingPathExtension("rollback") }
+    private static let sidecarSuffixes = ["-wal", "-shm", "-journal"]
 
     func removeStaging() {
         try? FileManager.default.removeItem(at: staging)
@@ -67,10 +68,10 @@ struct BackupFiles: Sendable {
         return try PendingImport(inspection: inspection, contents: migrated, digest: Self.digest(of: candidate))
     }
 
-    private static func requireRegularFile(_ url: URL) throws {
+    private static func requireRegularFile(_ url: URL, allowEmpty: Bool = false) throws {
         let properties = try url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey])
         guard properties.isRegularFile == true, properties.isSymbolicLink != true,
-              let size = properties.fileSize, size > 0 else { throw InventoryError.invalidRecord }
+              let size = properties.fileSize, allowEmpty || size > 0 else { throw InventoryError.invalidRecord }
     }
 
     static func digest(of file: URL) throws -> Data {
@@ -99,7 +100,18 @@ struct BackupFiles: Sendable {
         guard FileManager.default.fileExists(atPath: pending.path) else { return }
         try Self.requireStandalone(pending)
         _ = try BackupContents.read(pending)
-        // Even a missing or unreadable candidate must be replaceable.
+        // install() required a standalone original and closed writers. Sidecars
+        // created since then belong to the unconfirmed replacement. Never let
+        // SQLite replay one of those journals against the recovered collection.
+        let manager = FileManager.default
+        for suffix in Self.sidecarSuffixes {
+            let file = URL(fileURLWithPath: live.path + suffix)
+            guard manager.fileExists(atPath: file.path) else { continue }
+            try Self.requireRegularFile(file, allowEmpty: true)
+            try manager.createDirectory(at: staging, withIntermediateDirectories: true)
+            try Self.move(file, to: staging.appending(path: "interrupted" + suffix))
+        }
+        // A second interruption leaves pending intact until this final rename.
         try Self.requireNoSidecars(live)
         try Self.move(pending, to: live)
     }
@@ -110,7 +122,7 @@ struct BackupFiles: Sendable {
     }
 
     private static func requireNoSidecars(_ file: URL) throws {
-        for suffix in ["-wal", "-shm", "-journal"] {
+        for suffix in sidecarSuffixes {
             guard !FileManager.default.fileExists(atPath: file.path + suffix) else {
                 throw InventoryError.invalidRecord
             }

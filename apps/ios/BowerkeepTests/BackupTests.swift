@@ -359,6 +359,49 @@ struct BackupTests {
         #expect(live.contains(deck))
     }
 
+    @Test func recoveryNeverMovesAnOrdinaryJournalWithoutAVerifiedRollback() async throws {
+        let files = try Files()
+        defer { files.cleanUp() }
+        try await populate(files.live)
+        let original = try Data(contentsOf: files.live)
+        let journal = URL(fileURLWithPath: files.live.path + "-journal")
+        let bytes = Data(repeating: 7, count: 512)
+        try bytes.write(to: journal)
+        let recovery = BackupFiles(live: files.live)
+        try recovery.recoverIfNeeded()
+        #expect(try Data(contentsOf: journal) == bytes)
+        #expect(try Data(contentsOf: files.live) == original)
+
+        let pending = files.live.appendingPathExtension("restore-pending")
+        let incomplete = Data("interrupted write".utf8)
+        try incomplete.write(to: pending)
+        #expect(throws: (any Error).self) { try recovery.recoverIfNeeded() }
+        #expect(try Data(contentsOf: journal) == bytes)
+        #expect(try Data(contentsOf: files.live) == original)
+        #expect(try Data(contentsOf: pending) == incomplete)
+    }
+
+    @Test func recoveryCanResumeAfterAReplacementSidecarHasAlreadyBeenMoved() async throws {
+        let files = try Files()
+        defer { files.cleanUp() }
+        let manager = FileManager.default
+        let pending = files.live.appendingPathExtension("restore-pending")
+        try await populate(pending)
+        let original = try snapshot(pending)
+        try await populate(files.live)
+        let stage = files.live.appendingPathExtension("restore-stage")
+        try manager.createDirectory(at: stage, withIntermediateDirectories: false)
+        try Data(repeating: 1, count: 64).write(to: stage.appending(path: "interrupted-wal"))
+        let empty = URL(fileURLWithPath: files.live.path + "-shm")
+        try Data().write(to: empty)
+        let recovered = try AppDatabase(url: files.live)
+        #expect(try snapshot(files.live) == original)
+        #expect(!manager.fileExists(atPath: empty.path))
+        #expect(!manager.fileExists(atPath: stage.path))
+        let copies = try await recovered.copies(of: nil, includeDeleted: false)
+        #expect(copies.count == 2)
+    }
+
     @Test func aReadOnlyDocumentProducesAWritableCollectionWithoutModifyingTheSource() async throws {
         let files = try Files()
         defer { files.cleanUp() }

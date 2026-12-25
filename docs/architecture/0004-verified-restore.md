@@ -21,6 +21,8 @@ On confirmation the database actor performs the following steps without suspendi
 3. Reopen and verify the replacement. Exercise the writer with a zero-row update and compare the installed bytes with the digest from inspection. Rename the pending file to the retained rollback path as the final commit. Adopt the restored database's origin device identity.
 4. If installation fails, recover the pending file and reopen the original collection. Launch also checks for the pending file before opening or creating any database. A process interruption before confirmation completes therefore recovers the old collection.
 
+Recovery first checks that the pending snapshot stands alone and passes the same verification as a backup. Both writers are closed. Only then can it move a journal left by the unconfirmed replacement into private staging. This prevents SQLite from replaying it against the original collection. The pending snapshot remains in place until its atomic rename, so another interruption can resume recovery. With no pending snapshot, SQLite handles ordinary launch recovery itself. An invalid pending snapshot leaves the live files untouched.
+
 ## Consequences
 
 The live database and the staging area share a filesystem. The single-writer design uses SQLite's default delete journal and requires closed standalone files before replacement. A future change to WAL or a pool of readers must revisit this protocol. The app needs temporary space for the incoming database and the rollback snapshot. One previous collection remains private after a successful restore. A digest detects changes to the inspected snapshot and provides no proof of who authored an imported file.
