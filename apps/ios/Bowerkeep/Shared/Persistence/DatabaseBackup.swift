@@ -7,7 +7,8 @@ extension AppDatabase: BackupService {
         let output = directory.appending(path: "Bowerkeep-\(UUID().uuidString).bowerkeep")
         do {
             let snapshot = try writeSnapshot(to: output, phase: .writingExport)
-            preparedExport = (output, BackupReceipt(createdAt: .now, copies: snapshot.copies))
+            let receipt = BackupReceipt(createdAt: .now, copies: snapshot.copies)
+            preparedExports[output] = (collectionGeneration, receipt)
             return output
         } catch {
             try? FileManager.default.removeItem(at: output)
@@ -16,12 +17,11 @@ extension AppDatabase: BackupService {
     }
 
     func finishSharing(_ url: URL, completed: Bool) throws -> BackupReceipt? {
-        // Only a URL produced by this writer is ours to remove. A late share
-        // callback must never touch an import, the live database or a newer file.
-        guard let export = preparedExport, export.url == url else { return nil }
-        preparedExport = nil
-        defer { try? FileManager.default.removeItem(at: export.url) }
-        guard completed else { return nil }
+        // Each system share owns one temporary document. A callback after
+        // restore can release its file but cannot change the imported settings.
+        guard let export = preparedExports.removeValue(forKey: url) else { return nil }
+        defer { try? FileManager.default.removeItem(at: url) }
+        guard completed, export.generation == collectionGeneration else { return nil }
         let value = String(decoding: try JSONEncoder().encode(export.receipt), as: UTF8.self)
         try store.write { db in
             try db.execute(sql: """
@@ -105,7 +105,7 @@ extension AppDatabase: BackupService {
                 try Task.checkCancellation()
                 try files.confirm()
                 useReopenedStore(replacement, deviceID: contents.deviceID)
-                preparedExport = nil
+                collectionGeneration = UUID()
             } catch {
                 try replacement.close()
                 throw error
