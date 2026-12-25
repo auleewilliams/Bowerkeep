@@ -92,6 +92,7 @@
 		C8A26456E949267842CF869A /* CopyDetailScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = BFF64920061ECB64E9FCBD5E /* CopyDetailScreen.swift */; };
 		28C9A94F4FFDBEFF67DB4CAD /* CollectionLifecycleTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7EE09C32F38CC9C3239B6A9B /* CollectionLifecycleTests.swift */; };
 		403C3C9EAD9D2FB7E6B8CF7A /* DeckModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C51658F325B55053E14D0CFE /* DeckModelTests.swift */; };
+		FCA35A088138660AD0984B3A /* DeckFlowTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5E643F9C662204562A52B0D3 /* DeckFlowTests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -199,6 +200,7 @@
 		BFF64920061ECB64E9FCBD5E /* CopyDetailScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CopyDetailScreen.swift; sourceTree = "<group>"; };
 		7EE09C32F38CC9C3239B6A9B /* CollectionLifecycleTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CollectionLifecycleTests.swift; sourceTree = "<group>"; };
 		C51658F325B55053E14D0CFE /* DeckModelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeckModelTests.swift; sourceTree = "<group>"; };
+		5E643F9C662204562A52B0D3 /* DeckFlowTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeckFlowTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -424,6 +426,7 @@
 				549A35FB18B7A4C7337833A7 /* CameraFlowTests.swift */,
 				A83C5088FD668238E36AD825 /* ScanSessionFlowTests.swift */,
 				0B8E02BA4CC90799A055B416 /* CollectionFlowTests.swift */,
+				5E643F9C662204562A52B0D3 /* DeckFlowTests.swift */,
 			);
 			path = BowerkeepUITests;
 			sourceTree = "<group>";
@@ -666,6 +669,7 @@
 				0443782A02764150B81984BB /* CameraFlowTests.swift in Sources */,
 				F78577DE4930685C7D35FF70 /* ScanSessionFlowTests.swift in Sources */,
 				7932FDCA2018B9F806133B04 /* CollectionFlowTests.swift in Sources */,
+				FCA35A088138660AD0984B3A /* DeckFlowTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

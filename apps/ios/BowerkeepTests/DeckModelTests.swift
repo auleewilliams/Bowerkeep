@@ -177,4 +177,115 @@ struct DeckModelTests {
         #expect(allDecks.first { $0.id == deck.id }?.sync.deletedAt != nil)
         await #expect(throws: InventoryError.invalidLocation) { try await model.rename(deck, to: "Gone") }
     }
+
+    @Test func deckTotalsUseEachFinishAndCallOutStaleMissingAndUnrepresentableValues() async throws {
+        let store = try AppDatabase()
+        let deck = try await store.createDeck(named: "Winter")
+        let card = CardPrinting.fixture()
+        let now = Date.now
+        let price = PriceRecord(
+            printingID: card.id, finish: .foil, usdMinorUnits: 501,
+            retrievedAt: now.addingTimeInterval(-90_000), source: "Example"
+        )
+        try await store.cachePrintings([card], alias: nil, at: now, prices: [price])
+        try await store.cacheRate(ExchangeRate(audPerUSD: 1.5, effectiveAt: now, retrievedAt: now, source: "Sample"))
+        let cards = CatalogStub()
+        let rates = CatalogStub()
+        let services = AppServices(database: store, cards: cards, rates: rates, isExpensive: { false })
+        let model = DeckModel(repository: store, valuation: services.valuation)
+        _ = try await store.add(card, finish: .nonfoil, condition: .damaged, to: .deck(deck.id), quantity: 1)
+        await model.reload()
+        #expect(model.deck(deck.id)?.total.cents == nil)
+        _ = try await store.add(card, finish: .foil, condition: .played, to: .deck(deck.id), quantity: 2)
+        _ = try await store.add(card, finish: .foil, condition: .played, to: .collection, quantity: 2)
+        await model.reload()
+        let total = try #require(model.deck(deck.id)?.total)
+        #expect(total.cents == 1_504)
+        #expect(total.unpriced == 1)
+        #expect(total.stale)
+        let large = PriceRecord(
+            printingID: card.id, finish: .foil, usdMinorUnits: Int64.max / 2, retrievedAt: now, source: "Example"
+        )
+        try await store.cachePrintings([card], alias: nil, at: now, prices: [large])
+        await model.reloadValues()
+        #expect(model.deck(deck.id)?.total.cents == nil)
+        #expect(model.deck(deck.id)?.total.overflow == true)
+        let requests = await cards.requests
+        let conversions = await rates.requests
+        #expect(requests.isEmpty && conversions.isEmpty)
+    }
+
+    @Test func openDeckPicksUpLateScansAndUndoAndDeletingTheDestinationStartsFresh() async throws {
+        let store = try AppDatabase()
+        let catalog = SessionCatalog()
+        let services = AppServices(database: store, cards: CatalogStub(), rates: CatalogStub(), isExpensive: { true })
+        let scan = ScanSessionModel(
+            repository: store, recognizer: PrintingResolver(catalog: catalog), valuation: services.valuation
+        )
+        let model = DeckModel(repository: store, valuation: services.valuation)
+        let deck = try await model.create("River Song")
+        await scan.prepare()
+        scan.configure(destination: .deck(deck.id), condition: .played)
+        scan.inventoryObserver = model
+        await scan.selectManually(catalog.river)
+        let first = try #require(model.deck(deck.id)?.cards.first)
+        #expect(first.copy.condition == .played && first.copy.location == .deck(deck.id))
+        await scan.undo()
+        #expect(model.deck(deck.id)?.cards.isEmpty == true)
+        await scan.selectManually(catalog.river)
+        let kept = try #require(model.deck(deck.id)?.cards.first)
+        try await model.delete(deck, scan: scan)
+        #expect(model.available.map(\.id) == [kept.id])
+        #expect(scan.destination == .collection)
+        #expect(scan.canConfigure && !scan.canUndo && scan.count == 0)
+        #expect(scan.decks.isEmpty)
+        await scan.selectManually(catalog.river)
+        #expect(model.available.count == 2)
+        #expect(model.available.allSatisfy { $0.copy.location == .collection })
+    }
+
+    @Test func deletingAnotherDeckDoesNotInterruptPendingReviewOrRetargetDeferredCards() async throws {
+        let store = try AppDatabase()
+        let catalog = SessionCatalog()
+        let services = AppServices(database: store, cards: CatalogStub(), rates: CatalogStub(), isExpensive: { true })
+        let scan = ScanSessionModel(
+            repository: store, recognizer: PrintingResolver(catalog: catalog), valuation: services.valuation
+        )
+        let model = DeckModel(repository: store)
+        let deck = try await model.create("Quiet")
+        let other = try await model.create("Quiet")
+        await scan.prepare()
+        scan.configure(destination: .deck(deck.id), condition: .damaged)
+        await scan.selectManually(catalog.glade)
+        await #expect(throws: DeckError.pendingScan) { try await model.delete(deck, scan: scan) }
+        try await model.delete(other, scan: scan)
+        #expect(scan.destinationName == deck.name)
+        #expect(scan.needsChoice)
+        await scan.deferChoice()
+        await #expect(throws: DeckError.pendingScan) { try await model.delete(deck, scan: scan) }
+        #expect(scan.unresolvedCount == 1 && scan.destination == .deck(deck.id))
+        await scan.end()
+        scan.reviewNext()
+        await scan.chooseFinish(.etched)
+        await model.reload()
+        #expect(model.deck(deck.id)?.cards.first?.copy.finish == .etched)
+        #expect(model.available.isEmpty)
+    }
+
+    @Test func tenThousandCopiesRemainSelectableByIndividualID() async throws {
+        let store = try AppDatabase()
+        let deck = try await store.createDeck(named: "Rain")
+        let card = CardPrinting.fixture()
+        _ = try await store.add(card, finish: .foil, condition: .played, to: .deck(deck.id), quantity: 100)
+        _ = try await store.add(card, finish: .foil, condition: .played, to: .collection, quantity: 9_900)
+        let model = DeckModel(repository: store)
+        let start = ContinuousClock.now
+        await model.reload()
+        let duration = start.duration(to: .now)
+        print("PERF 10,000-copy deck and available-copy snapshot \(duration)")
+        let list = try #require(model.deck(deck.id))
+        #expect(list.cards.count == 100 && list.duplicates.first?.quantity == 100)
+        #expect(model.available.count == 9_900)
+        #expect(Set((list.cards + model.available).map(\.id)).count == 10_000)
+    }
 }

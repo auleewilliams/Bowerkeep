@@ -1,0 +1,167 @@
+import XCTest
+
+final class DeckFlowTests: XCTestCase {
+    @MainActor
+    private func launch(_ fixture: String, extra: [String] = []) -> XCUIApplication {
+        continueAfterFailure = false
+        executionTimeAllowance = 240
+        let app = XCUIApplication()
+        app.launchEnvironment["BOWERKEEP_UI_TEST"] = "1"
+        app.launchArguments += [
+            "-BowerkeepSimulatedScanner", "-BowerkeepTestCatalogue", fixture,
+            "-AppleLanguages", "(en)", "-AppleLocale", "en_AU"
+        ] + extra
+        app.launch()
+        return app
+    }
+
+    @MainActor
+    func testScanToNamedDeckThenMoveThatPhysicalCopyBack() {
+        let app = launch("-BowerkeepExampleDeck")
+        let tally = app.buttons["scan.configure"]
+        tap(tally)
+        tap(app.buttons["scan.destination.Morning mist"])
+        tap(app.buttons["scan.condition.played"])
+        tap(app.buttons["scan.apply"])
+        check(tally, value: "Morning mist")
+        tap(app.buttons["camera.shutter"])
+        check(tally, value: "1 card filed")
+        tap(app.buttons["tab.decks"])
+        let row = app.buttons["deck.open.Morning mist"]
+        check(row, label: "1 physical card")
+        tap(row)
+        let card = app.buttons["deck.card.TST.42"]
+        check(card, label: "River Gate")
+        check(card, label: "Played")
+        check(app.staticTexts["deck.warning"], label: "99 short of 100")
+        tap(card)
+        tap(app.buttons["deck.return"])
+        check(app.staticTexts["deck.count"], label: "0 physical cards")
+        XCTAssertFalse(card.exists)
+        tap(app.buttons["tab.collection"])
+        check(app.staticTexts["collection.total"], label: "1 physical copy")
+    }
+
+    @MainActor
+    func testMoveSpecificCopiesAndMarkMultipleCommandersDespiteWarningsThenDelete() {
+        let app = launch("-BowerkeepExampleCollection")
+        tap(app.buttons["tab.decks"])
+        let deck = app.buttons["deck.open.Morning mist"]
+        check(deck, label: "2 physical cards")
+        capture(app, "Decks")
+        tap(deck)
+        check(app.staticTexts["deck.value"], label: "A$56.70")
+        tap(app.buttons["deck.card.MST.69"])
+        capture(app, "Deck copy")
+        tap(app.buttons["deck.commander"])
+        check(app.staticTexts["deck.commanders"], label: "1 commander")
+        tap(app.buttons["deck.card.MST.38"])
+        tap(app.buttons["deck.commander"])
+        check(app.staticTexts["deck.commanders"], label: "2 commanders")
+        for index in 0..<2 {
+            tap(app.buttons["deck.allocate"])
+            let loose = app.buttons.matching(identifier: "deck.loose.TST.42")
+            check(loose.firstMatch, label: "Near Mint")
+            XCTAssertEqual(loose.count, 2 - index)
+            if index == 0 { capture(app, "Choose a physical copy") }
+            tap(loose.firstMatch)
+            tap(app.buttons["deck.confirmMove"])
+            check(app.staticTexts["deck.count"], label: "\(index + 3) physical cards")
+        }
+        check(app.staticTexts["deck.warning"], label: "96 short of 100")
+        check(app.staticTexts["deck.warning"], label: "River Gate ×2")
+        check(app.staticTexts["deck.value"], label: "A$72.90")
+        check(app.buttons["deck.card.MST.69"], label: "Commander")
+        capture(app, "Commander deck")
+        tap(app.buttons["deck.card.MST.69"])
+        tap(app.buttons["deck.commander"])
+        check(app.staticTexts["deck.commanders"], label: "1 commander")
+        tap(app.buttons["deck.delete"])
+        check(app.buttons["deck.confirmDelete"], label: "Delete deck")
+        capture(app, "Delete deck")
+        tap(app.buttons["deck.confirmDelete"])
+        check(app.staticTexts["deck.empty"], label: "No decks")
+        XCTAssertFalse(deck.exists)
+        tap(app.buttons["tab.collection"])
+        check(app.staticTexts["collection.total"], label: "15 physical copies")
+    }
+
+    @MainActor
+    func testCreateAndRenameDeckAndFindItByNewNameInScan() {
+        let app = launch("-BowerkeepExampleDeck")
+        tap(app.buttons["tab.decks"])
+        tap(app.buttons["deck.new"])
+        let name = app.textFields["deck.name"]
+        tap(name)
+        name.typeText("River")
+        tap(app.buttons["deck.save"])
+        check(app.staticTexts["deck.title"], label: "River")
+        tap(app.buttons["deck.rename"])
+        tap(name)
+        name.typeText(" Song")
+        tap(app.buttons["deck.save"])
+        check(app.staticTexts["deck.title"], label: "River Song")
+        tap(app.buttons["deck.back"])
+        check(app.buttons["deck.open.River Song"], label: "0 physical cards")
+        tap(app.buttons["tab.scan"])
+        tap(app.buttons["scan.configure"])
+        check(app.buttons["scan.destination.River Song"], label: "River Song")
+        XCTAssertFalse(app.buttons["scan.destination.River"].exists)
+    }
+
+    @MainActor
+    func testLargestTextKeepsDeckNamesStatsAndIndividualCopiesReadable() {
+        let app = launch("-BowerkeepExampleCollection", extra: [
+            "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"
+        ])
+        tap(app.buttons["tab.decks"])
+        let deck = app.buttons["deck.open.Morning mist"]
+        check(deck, label: "Morning mist")
+        XCTAssertGreaterThanOrEqual(deck.frame.height, 44)
+        tap(deck)
+        check(app.staticTexts["deck.count"], label: "2 physical cards")
+        check(app.staticTexts["deck.commanders"], label: "0 commanders")
+        app.swipeUp()
+        let card = app.buttons["deck.card.MST.38"]
+        check(card, label: "Cloudfall")
+        check(card, label: "Foil")
+        check(card, label: "Played")
+        XCTAssertGreaterThanOrEqual(card.frame.height, 44)
+    }
+
+    @MainActor
+    private func tap(_ element: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
+        guard element.waitForExistence(timeout: 15) else {
+            capture(XCUIApplication(), "Control missing at line \(line)")
+            XCTFail("Expected control at line \(line)", file: file, line: line)
+            return
+        }
+        XCTAssertTrue(element.isEnabled || element.wait(for: \.isEnabled, toEqual: true, timeout: 10),
+                      file: file, line: line)
+        element.tap()
+    }
+
+    @MainActor
+    private func check(_ element: XCUIElement, label: String) {
+        let match = expectation(for: NSPredicate(format: "exists == true AND label CONTAINS %@", label),
+                                evaluatedWith: element)
+        wait(for: [match], timeout: 15)
+    }
+
+    @MainActor
+    private func check(_ element: XCUIElement, value: String) {
+        let match = expectation(for: NSPredicate(format: "exists == true AND value CONTAINS %@", value),
+                                evaluatedWith: element)
+        wait(for: [match], timeout: 15)
+    }
+
+    @MainActor
+    private func capture(_ app: XCUIApplication, _ title: String) {
+        #if targetEnvironment(simulator)
+        let attachment = XCTAttachment(data: app.screenshot().pngRepresentation, uniformTypeIdentifier: "public.png")
+        attachment.name = title
+        attachment.lifetime = .keepAlways
+        add(attachment)
+        #endif
+    }
+}
