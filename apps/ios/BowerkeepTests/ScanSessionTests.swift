@@ -829,3 +829,61 @@ extension ScanSessionTests {
         #expect(Set(stored.map(\.id)) == (filedFirst ? Set([first, next]) : Set([next])))
     }
 }
+
+extension ScanSessionTests {
+    @Test func retryingPreparationClearsOnlyTheDestinationReadError() async throws {
+        let queue = try DatabaseQueue()
+        let store = try AppDatabase(store: queue)
+        let deck = try await store.createDeck(named: "Morning mist")
+        let model = scanner(store)
+        try await queue.write { db in try db.execute(sql: "ALTER TABLE decks RENAME TO unavailableDecks") }
+        await model.prepare()
+        #expect(!model.prepared)
+        #expect(model.message != nil)
+        try await queue.write { db in try db.execute(sql: "ALTER TABLE unavailableDecks RENAME TO decks") }
+        await model.prepare()
+        #expect(model.canConfigure)
+        #expect(model.decks == [deck])
+        #expect(model.message == nil)
+        try await queue.write { db in
+            try db.execute(sql: """
+                CREATE TRIGGER blockFile BEFORE INSERT ON copies
+                BEGIN SELECT RAISE(ABORT, 'simulated interruption'); END
+                """)
+        }
+        await model.accept(reading(catalog.river), captureID: UUID())
+        let saveError = try #require(model.message)
+        await model.prepare()
+        #expect(model.message == saveError)
+        #expect(model.unsaved?.printing == catalog.river)
+    }
+
+    @Test(arguments: ["idle", "review", "queued"])
+    func anOldManualSearchCannotChooseTwiceOrAnswerTheNextReview(_ scenario: String) async throws {
+        let store = try AppDatabase()
+        let model = scanner(store)
+        await model.prepare()
+        let first = UUID()
+        let second = UUID()
+        if scenario != "idle" {
+            await model.accept(CardEvidence(face: .front), captureID: first)
+            try #require(model.review?.candidates.isEmpty == true)
+        }
+        if scenario == "queued" { await model.accept(CardEvidence(face: .front), captureID: second) }
+        let choose = model.selectManually
+        await choose(catalog.river)
+        await choose(catalog.older)
+        #expect(model.count == 1)
+        #expect(model.recent.map(\.printing) == [catalog.river])
+        if scenario != "idle" { #expect(model.recent.first?.id == first) }
+        if scenario == "queued" {
+            #expect(model.review?.candidates.isEmpty == true)
+            await model.selectManually(catalog.other)
+            #expect(model.recent.first?.id == second)
+            #expect(model.recent.first?.printing == catalog.other)
+        }
+        let saved = try await store.copies(of: nil, includeDeleted: false)
+        #expect(saved.count == (scenario == "queued" ? 2 : 1))
+        #expect(!saved.contains { $0.printingID == catalog.older.id })
+    }
+}

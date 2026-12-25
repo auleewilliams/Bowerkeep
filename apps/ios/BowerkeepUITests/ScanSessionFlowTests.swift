@@ -120,6 +120,27 @@ final class ScanSessionFlowTests: XCTestCase {
     }
 
     @MainActor
+    func testNameSearchCanFindAnOlderPrintingWithoutInferringItFromTheFirstResult() {
+        let app = launch(["-BowerkeepCameraDenied"])
+        tap(app.buttons["camera.manualSearch"])
+        let name = app.textFields["search.query"]
+        tap(name)
+        name.typeText("Frost Harbour")
+        tap(app.buttons["search.submit"])
+        let older = app.buttons["search.choose.ASH.108"]
+        check(app.buttons["search.choose.MST.12"], label: "Frost Harbour")
+        XCTAssertFalse(older.exists)
+        tap(app.buttons["search.viewAll.MST.12"])
+        check(older, label: "Ash and Snow")
+        if !older.isHittable { app.swipeUp() }
+        tap(older)
+        check(app.buttons["scan.configure"], value: "1 card filed")
+        tap(app.buttons["scan.done"])
+        check(app.staticTexts["summary.count"], label: "1 card filed")
+        check(app.staticTexts["summary.unresolved"], label: "0 unresolved")
+    }
+
+    @MainActor
     private func tap(_ element: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
         XCTAssertTrue(element.waitForExistence(timeout: 15), "Missing \(element)", file: file, line: line)
         let ready = expectation(for: NSPredicate(format: "hittable == true AND enabled == true"), evaluatedWith: element)

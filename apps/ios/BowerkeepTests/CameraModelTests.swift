@@ -387,3 +387,59 @@ extension CameraModelTests {
         #expect(delivered == [first, second])
     }
 }
+
+extension CameraModelTests {
+    @Test(arguments: [false, true])
+    func aNewLiveTypoCannotFileTheSameAccurateReadingTwice(firstWasManual: Bool) async throws {
+        let source = CameraDouble()
+        var received: [(UUID, CardEvidence)] = []
+        let model = ScanCameraModel(permission: AccessResult(access: .authorized), camera: source) { id, evidence in
+            received.append((id, evidence))
+        }
+        let original = CameraText(
+            title: reading.title,
+            footer: [.init(text: "R 0042", confidence: 0.95), .init(text: "TST • EN", confidence: 0.95)]
+        )
+        await model.start()
+        let initial = try #require(source.callbacks.last)
+        if firstWasManual {
+            model.shutter()
+        } else {
+            for _ in 0..<3 { initial(.live(original, stable: true)) }
+        }
+        initial(.capturing)
+        initial(.recognized(original))
+        try #require(received.count == 1)
+        let first = received[0].0
+        model.stop()
+        await model.start()
+        let send = try #require(source.callbacks.last)
+        let typo = CameraText(title: [.init(text: "Rlver Gate", confidence: 0.93)], footer: original.footer)
+        for _ in 0..<3 { send(.live(typo, stable: true)) }
+        send(.capturing)
+        let repeated = CameraText(
+            title: [.init(text: "RIVER GATE", confidence: 0.91)],
+            footer: [.init(text: "TST • EN", confidence: 0.88), .init(text: "R 42", confidence: 0.92)]
+        )
+        send(.recognized(repeated))
+        #expect(received.map { $0.0 } == [first])
+        #expect(model.canShoot)
+        #expect(model.still == repeated)
+
+        model.shutter()
+        send(.capturing)
+        send(.recognized(original))
+        #expect(received.count == 2)
+        #expect(received.last?.0 != first)
+        let different = CameraText(
+            title: reading.title,
+            footer: [.init(text: "R 0091", confidence: 0.95), .init(text: "GLD • EN", confidence: 0.98)]
+        )
+        send(.live(CameraText(title: [.init(text: "River Gafe", confidence: 0.96)], footer: []), stable: true))
+        send(.capturing)
+        send(.recognized(different))
+        #expect(received.count == 3)
+        #expect(received.last?.1 == different.evidence)
+        #expect(Set(received.map { $0.0 }).count == 3)
+    }
+}
