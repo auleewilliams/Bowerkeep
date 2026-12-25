@@ -250,6 +250,67 @@ struct CameraModelTests {
         #expect(model.still == reading)
     }
 
+    @Test func anUnstableShutterAndAnImmediateRetryKeepTheSuppressedTitle() async throws {
+        let source = CameraDouble()
+        let model = ScanCameraModel(permission: AccessResult(access: .authorized), camera: source)
+        await model.start()
+        let callback = try #require(source.callbacks.first)
+        callback(.live(reading, stable: false))
+        for _ in 0..<2 {
+            model.shutter()
+            #expect(!model.unreadable)
+            callback(.capturing)
+            callback(.unreadable)
+            #expect(model.unreadable)
+        }
+        #expect(source.shutters == 2)
+        callback(.live(reading, stable: true))
+        #expect(model.unreadable)
+        #expect(model.canShoot)
+    }
+
+    @Test func oneNoisyObservationCannotPermanentlyHideARetryForTheSuppressedCard() async throws {
+        let source = CameraDouble()
+        let model = ScanCameraModel(permission: AccessResult(access: .authorized), camera: source)
+        await model.start()
+        let callback = try #require(source.callbacks.first)
+        callback(.live(reading, stable: true))
+        callback(.capturing)
+        callback(.unreadable)
+        let other = CameraText(title: [.init(text: "Pale Moss", confidence: 0.92)], footer: [])
+        callback(.live(other, stable: true))
+        #expect(!model.unreadable)
+        callback(.live(reading, stable: true))
+        #expect(model.unreadable)
+        model.shutter()
+        callback(.recognized(reading))
+        callback(.live(reading, stable: true))
+        #expect(!model.unreadable)
+    }
+
+    @Test(arguments: [[], [" "], ["River Gate", "Pale Moss"]])
+    func unconfirmedTitlesOfferRetryWithoutDroppingFooterEvidence(_ titles: [String]) async throws {
+        let source = CameraDouble()
+        let model = ScanCameraModel(permission: AccessResult(access: .authorized), camera: source)
+        await model.start()
+        let callback = try #require(source.callbacks.first)
+        let partial = CameraText(title: titles.map { .init(text: $0, confidence: 0.95) }, footer: reading.footer)
+        callback(.live(reading, stable: true))
+        callback(.capturing)
+        callback(.recognized(partial))
+        let id = try #require(model.captureID)
+        #expect(model.unreadable)
+        #expect(model.still == partial)
+        callback(.live(reading, stable: true))
+        #expect(model.unreadable)
+        #expect(model.captureID == id)
+        #expect(model.still?.evidence.setCode.value == "TST")
+        #expect(model.canShoot)
+        model.stop()
+        #expect(!model.unreadable)
+        #expect(model.still == nil)
+    }
+
     @Test func aConsistentlyDifferentFooterInvalidatesThePreviousLockEvenWithTheSameTitle() async throws {
         let source = CameraDouble()
         let model = ScanCameraModel(permission: AccessResult(access: .authorized), camera: source)
