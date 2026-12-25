@@ -1,0 +1,316 @@
+import Foundation
+import GRDB
+import Testing
+@testable import Bowerkeep
+
+/// Scripted printings, with the production parser, resolver and in-memory inventory.
+private struct SessionCatalog: PrintingCatalog {
+    let river = CardPrinting.fixture(name: "River Gate", number: "42", finishes: [.nonfoil])
+    let glade = CardPrinting.fixture(name: "Green Glade", number: "91", finishes: [.nonfoil, .foil, .etched])
+    let other = CardPrinting.fixture(name: "River Gate", setCode: "RIV", number: "9", finishes: [.foil])
+    let older = CardPrinting.fixture(name: "River Gate", setCode: "MST", number: "12", finishes: [.nonfoil])
+
+    func exact(setCode: String, collectorNumber: String) async throws -> CatalogResult {
+        let cards = [river, glade, other, older]
+        return CatalogResult(printings: cards.filter {
+            $0.setCode == setCode && $0.collectorNumber == collectorNumber
+        }, isStale: false)
+    }
+
+    func fuzzy(name: String) async throws -> CatalogResult {
+        CatalogResult(printings: name == river.name ? [river, other] : [], isStale: false)
+    }
+
+    func allPrintings(of printing: CardPrinting) async throws -> CatalogResult {
+        CatalogResult(printings: [river, other, older], isStale: false)
+    }
+
+    func batch(ids: [UUID]) async throws -> CatalogResult {
+        Issue.record("Resolving the printing must not batch unrelated cards")
+        return CatalogResult(printings: [], isStale: false)
+    }
+}
+
+@Suite(.timeLimit(.minutes(2)))
+@MainActor
+struct ScanSessionTests {
+    private let catalog = SessionCatalog()
+
+    private func reading(_ card: CardPrinting, footer: Bool = true, confidence: Double = 0.96) -> CardEvidence {
+        var lines = [OCRLine(.title, card.name, confidence: confidence)]
+        if footer {
+            lines.append(OCRLine(.footer, "R 00" + card.collectorNumber, confidence: 0.95))
+            lines.append(OCRLine(.footer, card.setCode + " • EN", confidence: 0.99))
+        }
+        return CardTextParser.parse(lines)
+    }
+
+    private func scanner(_ store: AppDatabase, confirm: @escaping @MainActor () -> Void = {}) -> ScanSessionModel {
+        let service = AppServices(database: store, cards: CatalogStub(), rates: CatalogStub(), isExpensive: { true })
+        return ScanSessionModel(
+            repository: store, recognizer: PrintingResolver(catalog: catalog),
+            valuation: service.valuation, confirm: confirm
+        )
+    }
+
+    @Test func repeatingACallbackNeverDuplicatesACopyAndManualRecaptureGetsANewIdentity() async throws {
+        let queue = try DatabaseQueue()
+        let store = try AppDatabase(store: queue)
+        var confirmations = 0
+        let model = scanner(store) { confirmations += 1 }
+        await model.prepare()
+        #expect(model.destination == .collection)
+        #expect(model.condition == .nearMint)
+        let id = UUID()
+        let exact = reading(catalog.river)
+        await model.accept(exact, captureID: id)
+        await model.accept(exact, captureID: id)
+        #expect(model.count == 1)
+        #expect(model.canScan)
+        #expect(model.canUndo)
+        #expect(confirmations == 1)
+        let original = try #require(model.recent.first)
+        #expect(original.printing == catalog.river)
+        #expect(original.copy.location == .collection)
+        #expect(original.copy.condition == .nearMint)
+        for _ in 0..<3 { await model.accept(exact, captureID: UUID()) }
+        await model.accept(exact, captureID: id)
+        #expect(model.count == 4)
+        #expect(confirmations == 4)
+        #expect(model.recent.count == 3)
+        #expect(!model.recent.contains { $0.copy.id == original.copy.id })
+        let latest = try #require(model.recent.first)
+        let live = try await store.copies(of: nil, includeDeleted: false)
+        #expect(Set(live.map(\.id)).count == 4)
+        #expect(live.allSatisfy { $0.printingID == catalog.river.id && $0.finish == .nonfoil })
+        await model.undo()
+        #expect(!model.canUndo)
+        #expect(model.count == 3)
+        #expect(model.recent.last?.copy == original.copy)
+        await model.undo()
+        let history = try await store.copies(of: nil, includeDeleted: true)
+        #expect(history.count == 4)
+        #expect(history.filter { $0.sync.deletedAt != nil }.map(\.id) == [latest.copy.id])
+        #expect(confirmations == 4)
+        await model.end()
+        #expect(model.showingSummary)
+        #expect(!model.canScan)
+        await model.accept(exact, captureID: UUID())
+        #expect(model.count == 3)
+        let outcomes = try await queue.read { db in
+            try String.fetchAll(db, sql: "SELECT outcome FROM recognitionEvents ORDER BY outcome")
+        }
+        #expect(outcomes == ["automatic", "automatic", "automatic", "cancelled"])
+        let sessions = try await queue.read { db in
+            try Int.fetchOne(db, sql: "SELECT count(*) FROM scanSessions WHERE endedAt >= startedAt")
+        }
+        #expect(sessions == 1)
+        model.scanAgain()
+        #expect(model.canScan)
+        #expect(!model.canUndo)
+        #expect(model.count == 0)
+        #expect(model.unresolvedCount == 0)
+        #expect(model.recent.isEmpty)
+        let remaining = try await store.copies(of: nil, includeDeleted: false)
+        #expect(remaining.count == 3)
+    }
+
+    @Test func destinationAndConditionAreBoundToTheSessionAndADeletedDeckNeverFallsBackSilently() async throws {
+        let store = try AppDatabase()
+        let deck = try await store.createDeck(named: "Morning mist")
+        let model = scanner(store)
+        await model.prepare()
+        #expect(model.decks == [deck])
+        model.configure(destination: .deck(deck.id), condition: .played)
+        await model.accept(reading(catalog.river), captureID: UUID())
+        model.configure(destination: .collection, condition: .damaged)
+        #expect(model.destination == .deck(deck.id))
+        #expect(model.condition == .played)
+        let first = try #require(model.recent.first)
+        #expect(first.copy.location == .deck(deck.id))
+        #expect(first.copy.condition == .played)
+        try await store.deleteDeck(deck.id)
+        await model.accept(reading(catalog.river), captureID: UUID())
+        #expect(model.count == 1)
+        #expect(model.message != nil)
+        let copies = try await store.copies(of: nil, includeDeleted: true)
+        #expect(copies.count == 1)
+        #expect(copies.first?.id == first.copy.id)
+        #expect(copies.first?.location == .collection)
+        await model.undo()
+        let retained = try await store.copies(of: nil, includeDeleted: false)
+        #expect(retained == copies)
+        #expect(model.message != nil)
+    }
+
+    @Test func anAmbiguousCaptureRequiresAnExplicitCandidateAndCanExpandToAllEditions() async throws {
+        let store = try AppDatabase()
+        let model = scanner(store)
+        await model.prepare()
+        let evidence = reading(catalog.river, footer: false)
+        await model.accept(evidence, captureID: UUID())
+        #expect(!model.canScan)
+        #expect(model.review?.reason == .missingEvidence)
+        #expect(model.review?.candidates.count == 2)
+        #expect(model.count == 0)
+        await model.choosePrinting(catalog.older.id)
+        #expect(model.count == 0)
+        #expect(model.review != nil)
+        await model.viewAllPrintings(of: catalog.river.id)
+        #expect(model.review?.reason == .manual)
+        #expect(model.review?.candidates.count == 3)
+        #expect(model.count == 0)
+        await model.choosePrinting(catalog.older.id)
+        await model.choosePrinting(catalog.older.id)
+        #expect(model.canScan)
+        #expect(model.review == nil)
+        #expect(model.count == 1)
+        #expect(model.recent.first?.printing == catalog.older)
+        #expect(model.unresolvedCount == 0)
+        await model.accept(reading(catalog.river, confidence: 0.84), captureID: UUID())
+        #expect(model.review?.reason == .lowConfidence)
+        #expect(model.count == 1)
+        await model.choosePrinting(catalog.river.id)
+        #expect(model.count == 2)
+        let all = try await store.copies(of: nil, includeDeleted: false)
+        #expect(Set(all.map(\.printingID)) == [catalog.older.id, catalog.river.id])
+    }
+
+    @Test func selectingOrDeferringAFinishResumesAndTheSummaryCanReopenAnUnresolvedCard() async throws {
+        let queue = try DatabaseQueue()
+        let store = try AppDatabase(store: queue)
+        let model = scanner(store)
+        await model.prepare()
+        await model.accept(reading(catalog.glade), captureID: UUID())
+        #expect(!model.canScan)
+        #expect(model.finishPrinting == catalog.glade)
+        #expect(model.finishes == [.nonfoil, .foil, .etched])
+        #expect(model.count == 0)
+        await model.deferChoice()
+        #expect(model.canScan)
+        #expect(model.unresolvedCount == 1)
+        #expect(model.count == 0)
+        await model.accept(reading(catalog.glade), captureID: UUID())
+        await model.chooseFinish(.etched)
+        await model.chooseFinish(.foil)
+        #expect(model.recent.first?.copy.finish == .etched)
+        #expect(model.count == 1)
+        #expect(model.canScan)
+        await model.accept(reading(catalog.river, footer: false), captureID: UUID())
+        await model.deferChoice()
+        #expect(model.canScan)
+        #expect(model.unresolvedCount == 2)
+        await model.end()
+        #expect(model.showingSummary)
+        model.reviewNext()
+        #expect(model.finishPrinting == catalog.glade)
+        await model.chooseFinish(.foil)
+        #expect(model.showingSummary)
+        #expect(model.unresolvedCount == 1)
+        #expect(model.count == 2)
+        model.reviewNext()
+        #expect(model.review?.reason == .missingEvidence)
+        await model.deferChoice()
+        #expect(model.unresolvedCount == 1)
+        #expect(model.showingSummary)
+        model.reviewNext()
+        await model.choosePrinting(catalog.other.id)
+        #expect(model.unresolvedCount == 0)
+        #expect(model.count == 3)
+        #expect(model.showingSummary)
+        let all = try await store.copies(of: nil, includeDeleted: false)
+        #expect(all.count == 3)
+        #expect(Set(all.map(\.finish)) == [.foil, .etched])
+        let events = try await queue.read { db in
+            try String.fetchAll(db, sql: "SELECT outcome FROM recognitionEvents")
+        }
+        #expect(events.count == 3)
+        #expect(events.allSatisfy { $0 == "reviewed" })
+    }
+
+    @Test func aManualSelectionAlsoRequiresAnAvailableFinishAndNeverInheritsThePreviousOne() async throws {
+        let store = try AppDatabase()
+        let model = scanner(store)
+        await model.prepare()
+        await model.selectManually(catalog.glade)
+        #expect(model.count == 0)
+        #expect(model.finishPrinting == catalog.glade)
+        await model.chooseFinish(.foil)
+        #expect(model.count == 1)
+        await model.selectManually(catalog.river)
+        #expect(model.count == 2)
+        #expect(model.recent.map(\.copy.finish) == [.nonfoil, .foil])
+        #expect(model.canScan)
+        #expect(model.unresolvedCount == 0)
+    }
+
+    @Test func anEventFailureRollsBackInventoryAndCannotProduceAFalseConfirmation() async throws {
+        let queue = try DatabaseQueue()
+        let store = try AppDatabase(store: queue)
+        let model = scanner(store) { Issue.record("Confirmed a failed add") }
+        await model.prepare()
+        try await queue.write { db in
+            try db.execute(sql: """
+                CREATE TRIGGER blockRecognition BEFORE INSERT ON recognitionEvents
+                BEGIN SELECT RAISE(ABORT, 'simulated interruption'); END
+                """)
+        }
+        await model.accept(reading(catalog.river), captureID: UUID())
+        #expect(model.count == 0)
+        #expect(!model.canUndo)
+        #expect(model.message != nil)
+        let copies = try await store.copies(of: nil, includeDeleted: true)
+        #expect(copies.isEmpty)
+        let count = try await queue.read { db in try Int.fetchOne(db, sql: "SELECT count(*) FROM scanSessions") }
+        #expect(count == 0)
+    }
+
+    @Test func highValueUsesTheActualFinishAtTheInclusivePerCopyThresholdAndUndoRemovesIt() async throws {
+        let store = try AppDatabase()
+        let date = Date.now
+        let card = catalog.glade
+        try await store.cachePrintings([card], alias: nil, at: date, prices: [
+            PriceRecord(printingID: card.id, finish: .nonfoil, usdMinorUnits: 1_999, retrievedAt: date, source: "Fixture"),
+            PriceRecord(printingID: card.id, finish: .foil, usdMinorUnits: 2_000, retrievedAt: date, source: "Fixture"),
+            PriceRecord(printingID: card.id, finish: .etched, usdMinorUnits: nil, retrievedAt: date, source: "Fixture")
+        ])
+        try await store.cacheRate(ExchangeRate(audPerUSD: 1, effectiveAt: date, retrievedAt: date, source: "Sample"))
+        let model = scanner(store)
+        await model.prepare()
+        for finish in [CardFinish.nonfoil, .etched, .nonfoil, .foil] {
+            await model.accept(reading(card), captureID: UUID())
+            #expect(model.value(for: card, finish: .etched)?.audMinorUnits == nil)
+            #expect(model.value(for: card, finish: .foil)?.audMinorUnits == 2_000)
+            await model.chooseFinish(finish)
+        }
+        #expect(model.count == 4)
+        #expect(model.highValue.map(\.copy.finish) == [.foil])
+        await model.undo()
+        #expect(model.highValue.isEmpty)
+        await model.accept(reading(card), captureID: UUID())
+        await model.chooseFinish(.foil)
+        await model.end()
+        #expect(model.count == 4)
+        #expect(model.highValue.map(\.copy.finish) == [.foil])
+        #expect(model.unresolvedCount == 0)
+    }
+
+    @Test func aSheetOrTabRestartMustNotAutoCaptureTheCardStillInTheGuide() {
+        var gate = CaptureGate()
+        for _ in 0..<2 { #expect(!gate.observe("Glade", focusStable: true, exposureStable: true)) }
+        #expect(gate.observe("Glade", focusStable: true, exposureStable: true))
+        gate.finish(title: "Green Glade")
+        gate.suspend()
+        for title in ["Glade", "Green Glade"] {
+            for _ in 0..<4 { #expect(!gate.observe(title, focusStable: true, exposureStable: true)) }
+        }
+        #expect(gate.manual())
+        gate.finish(title: "Green Glade")
+        #expect(!gate.observe("River Gate", focusStable: true, exposureStable: true))
+        #expect(!gate.observe("River Gate", focusStable: true, exposureStable: true))
+        gate.suspend()
+        #expect(!gate.observe("River Gate", focusStable: true, exposureStable: true))
+        #expect(!gate.observe("River Gate", focusStable: true, exposureStable: true))
+        #expect(gate.observe("River Gate", focusStable: true, exposureStable: true))
+    }
+}
