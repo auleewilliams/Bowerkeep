@@ -13,7 +13,7 @@ struct ContentView: View {
 
     private enum Startup {
         case opening
-        case ready(ScanCameraModel, ScanSessionModel, AppServices)
+        case ready(ScanCameraModel, ScanSessionModel, CollectionModel, AppServices)
         case failed
     }
 
@@ -25,27 +25,40 @@ struct ContentView: View {
                     do {
                         let services = try await openServices()
                         guard !Task.isCancelled else { return }
+                        let collection = CollectionModel(repository: services.repository, valuation: services.valuation)
                         let session = ScanSessionModel(
                             repository: services.repository, recognizer: PrintingResolver(catalog: services.catalog),
-                            valuation: services.valuation
+                            valuation: services.valuation, preferences: services.preferences
                         ) {
                             UINotificationFeedbackGenerator().notificationOccurred(.success)
                             AudioServicesPlaySystemSound(1104)
                         }
-                        startup = .ready(makeCamera(session), session, services)
+                        startup = .ready(makeCamera(session), session, collection, services)
                     } catch {
                         if !Task.isCancelled { startup = .failed }
                     }
                 }
-        case let .ready(model, session, services):
-            // The scanner and optional price refresh share the same writer and request queue.
-            CameraFlow(model: model, session: session, catalog: services.catalog, artwork: services.artwork)
-                .task {
-                    #if !targetEnvironment(simulator)
-                    guard !DeviceAuthorization.isTestLaunch(ProcessInfo.processInfo.environment) else { return }
-                    await services.refreshOnLaunch()
-                    #endif
-                }
+        case let .ready(model, session, collection, services):
+            // Tabs share the same SQLite writer, catalogue and request queue.
+            LibraryTabs {
+                CameraFlow(model: model, session: session, catalog: services.catalog, artwork: services.artwork)
+                    .preference(key: LibraryTabsHidden.self, value: session.showingSummary)
+            } collection: {
+                CollectionScreen(
+                    model: collection, catalog: services.catalog,
+                    artwork: services.artwork, preferences: services.preferences
+                )
+                // A still or rate request can outlive the camera tab. Subscribe only
+                // while browsing so ordinary scans never reload the whole collection.
+                .onAppear { session.inventoryObserver = collection }
+                .onDisappear { session.inventoryObserver = nil }
+            }
+            .task {
+                #if !targetEnvironment(simulator)
+                guard !DeviceAuthorization.isTestLaunch(ProcessInfo.processInfo.environment) else { return }
+                await services.refreshOnLaunch(updating: collection)
+                #endif
+            }
         case .failed:
             ContentUnavailableView {
                 Label("Couldn’t open your collection", systemImage: "externaldrive.badge.exclamationmark")

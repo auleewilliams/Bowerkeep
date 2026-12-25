@@ -1352,3 +1352,288 @@ extension ScanSessionTests {
         #expect(Set(saved.map(\.printingID)) == [catalog.river.id, catalog.older.id])
     }
 }
+
+extension ScanSessionTests {
+    @Test func settingsOnlyChangeANewSessionOrAnUntouchedDefault() async throws {
+        let store = try AppDatabase()
+        let service = AppServices(database: store, cards: CatalogStub(), rates: CatalogStub(), isExpensive: { true })
+        let settings = SettingsModel(preferences: service.preferences)
+        let session = ScanSessionModel(
+            repository: store, recognizer: PrintingResolver(catalog: catalog), valuation: service.valuation,
+            preferences: service.preferences
+        )
+        try await settings.setDefaultCondition(.played)
+        await session.prepare()
+        #expect(session.condition == .played)
+        try await settings.setDefaultCondition(.damaged)
+        await session.prepare()
+        #expect(session.condition == .damaged)
+        session.configure(destination: .collection, condition: .nearMint)
+        try await settings.setDefaultCondition(.played)
+        await session.prepare()
+        #expect(session.condition == .nearMint)
+        await session.accept(reading(catalog.river), captureID: UUID())
+        try await settings.setDefaultCondition(.damaged)
+        await session.prepare()
+        #expect(session.condition == .nearMint)
+        #expect(session.recent.first?.copy.condition == .nearMint)
+        await session.undo()
+        await session.prepare()
+        #expect(session.condition == .nearMint)
+        await session.end()
+        session.scanAgain()
+        #expect(session.condition == .damaged)
+        await session.accept(reading(catalog.river), captureID: UUID())
+        #expect(session.recent.first?.copy.condition == .damaged)
+        let saved = try await store.copies(of: catalog.river.id, includeDeleted: false)
+        #expect(saved.map(\.condition) == [.damaged])
+    }
+
+    @Test func repeatedDeckLabelsInScanIdentifyTheSamePhysicalLocationsAsCollection() async throws {
+        let store = try AppDatabase()
+        let a = try await store.createDeck(named: "Morning mist")
+        let b = try await store.createDeck(named: "Morning mist")
+        let c = try await store.createDeck(named: "Collection")
+        let d = try await store.createDeck(named: "Morning mist (deck 1)")
+        let collection = CollectionModel(repository: store)
+        try await collection.reload()
+        let model = scanner(store)
+        await model.prepare()
+        var labels = Set(["Collection"])
+        for deck in [a, b, c, d] {
+            model.configure(destination: .deck(deck.id), condition: .nearMint)
+            #expect(model.destinationName == collection.name(of: .deck(deck.id)))
+            labels.insert(model.destinationName)
+        }
+        #expect(labels.count == 5)
+        model.configure(destination: .deck(b.id), condition: .nearMint)
+        await model.accept(reading(catalog.river), captureID: UUID())
+        let copies = try await store.copies(of: nil, includeDeleted: false)
+        #expect(copies.map(\.location) == [.deck(b.id)])
+    }
+
+    @Test func firstCaptureRetainsItsConditionWhenSettingsChangeDuringRecognition() async throws {
+        let store = try AppDatabase()
+        let service = AppServices(database: store, cards: CatalogStub(), rates: CatalogStub(), isExpensive: { true })
+        let resolver = HeldRecognition(catalog)
+        let session = ScanSessionModel(
+            repository: store, recognizer: resolver, valuation: service.valuation,
+            preferences: service.preferences
+        )
+        try await service.preferences.setDefaultCondition(.played)
+        await session.prepare()
+        #expect(session.condition == .played)
+        let first = Task { await session.accept(reading(catalog.river), captureID: UUID()) }
+        await resolver.waitForStart()
+        try await service.preferences.setDefaultCondition(.damaged)
+        await session.prepare()
+        #expect(session.condition == .played)
+        await resolver.release()
+        await first.value
+        #expect(session.recent.first?.copy.condition == .played)
+        await session.end()
+        session.scanAgain()
+        #expect(session.condition == .damaged)
+    }
+
+    @Test func openingCollectionDuringRecognitionKeepsTheListAndOpenDetailInSyncThroughUndo() async throws {
+        let store = try AppDatabase()
+        let original = try await store.add(
+            catalog.river, finish: .nonfoil, condition: .nearMint, to: .collection, quantity: 1
+        )
+        let service = AppServices(database: store, cards: CatalogStub(), rates: CatalogStub(), isExpensive: { true })
+        let resolver = HeldRecognition(catalog)
+        let scan = ScanSessionModel(repository: store, recognizer: resolver, valuation: service.valuation)
+        await scan.prepare()
+        let captureID = UUID()
+        let capture = Task { await scan.accept(reading(catalog.river), captureID: captureID) }
+        await resolver.waitForStart()
+
+        let library = CollectionModel(repository: store, valuation: service.valuation)
+        scan.inventoryObserver = library
+        try await library.reload()
+        library.filters.search = "River"
+        let group = try #require(library.rows.first)
+        let detail = CopyDetailModel(collection: library, group: group)
+        await detail.load()
+        #expect(detail.copies == original)
+        #expect(library.copyCount == 1)
+        await resolver.release()
+        await capture.value
+        #expect(scan.recent.map(\.id) == [captureID])
+        #expect(library.copyCount == 2)
+        #expect(library.visibleCount == 2)
+        #expect(library.rows.map(\.quantity) == [2])
+        #expect(Set(detail.copies.map(\.id)) == Set(original.map(\.id) + [captureID]))
+        #expect(detail.actionTarget == original.first)
+        // The inverse change must also reach a detail that selected the scanned copy.
+        detail.select(captureID)
+        #expect(detail.actionTarget?.id == captureID)
+        await scan.undo()
+        #expect(scan.count == 0)
+        #expect(library.filters.search == "River")
+        #expect(library.copyCount == 1)
+        #expect(library.visibleCount == 1)
+        #expect(detail.copies == original)
+        #expect(detail.actionTarget == original.first)
+        let live = try await store.copies(of: nil, includeDeleted: false)
+        #expect(live == original)
+    }
+
+    @Test func scanUndoAfterACollectionMoveCannotRemoveOrDuplicateTheMovedCopy() async throws {
+        let store = try AppDatabase()
+        let deck = try await store.createDeck(named: "Morning mist")
+        let session = scanner(store)
+        await session.prepare()
+        await session.accept(reading(catalog.river), captureID: UUID())
+        let filed = try #require(session.recent.first)
+        let library = CollectionModel(repository: store)
+        try await library.reload()
+        let moved = try await library.move(filed.copy, to: .deck(deck.id))
+        await session.prepare()
+        await session.undo()
+        #expect(!session.canUndo)
+        #expect(session.failedUndos.map(\.id) == [filed.id])
+        #expect(session.message != nil)
+        let copies = try await store.copies(of: nil, includeDeleted: true)
+        #expect(copies == [moved])
+        #expect(moved.id == filed.id)
+        #expect(moved.location == .deck(deck.id))
+        #expect(library.copyCount == 1)
+        #expect(library.count(at: .collection) == 0)
+        #expect(library.count(at: .deck(deck.id)) == 1)
+    }
+}
+
+private actor ScanDefaults: SettingsRepository {
+    private var condition = CardCondition.nearMint
+    private var seenRead = false
+    private let started = AsyncStream<Void>.makeStream()
+    private let release = AsyncStream<Void>.makeStream()
+
+    func setDefaultCondition(_ value: CardCondition) { condition = value }
+
+    func defaultCondition() async -> CardCondition {
+        guard !seenRead else { return condition }
+        seenRead = true
+        let original = condition
+        started.continuation.finish()
+        for await _ in release.stream {}
+        return original
+    }
+
+    func waitForRead() async { for await _ in started.stream {} }
+    func complete() { release.continuation.finish() }
+    func finishedPreparation() { started.continuation.finish() }
+}
+
+extension ScanSessionTests {
+    @Test func returningToScanBeforeTheLastPreparationFinishesUsesTheLatestSettings() async throws {
+        let store = try AppDatabase()
+        let service = AppServices(database: store, cards: CatalogStub(), rates: CatalogStub(), isExpensive: { true })
+        let defaults = ScanDefaults()
+        let session = ScanSessionModel(
+            repository: store, recognizer: PrintingResolver(catalog: catalog), valuation: service.valuation,
+            preferences: defaults
+        )
+        await defaults.setDefaultCondition(.played)
+        let first = Task {
+            await session.prepare()
+            await defaults.finishedPreparation()
+        }
+        await defaults.waitForRead()
+        guard !session.canScan else {
+            await defaults.complete()
+            await first.value
+            Issue.record("Opened the camera before reading the saved default")
+            return
+        }
+        await defaults.setDefaultCondition(.damaged)
+        await session.prepare()
+        #expect(session.canScan)
+        #expect(session.condition == .damaged)
+        await defaults.complete()
+        await first.value
+        #expect(session.condition == .damaged)
+        await session.accept(reading(catalog.river), captureID: UUID())
+        #expect(session.recent.first?.copy.condition == .damaged)
+    }
+
+    @Test func unreadableDefaultMustNotSilentlyFileANearMintCopy() async throws {
+        let queue = try DatabaseQueue()
+        let store = try AppDatabase(store: queue)
+        let service = AppServices(database: store, cards: CatalogStub(), rates: CatalogStub(), isExpensive: { true })
+        let session = ScanSessionModel(
+            repository: store, recognizer: PrintingResolver(catalog: catalog), valuation: service.valuation,
+            preferences: service.preferences
+        )
+        try await queue.write { db in
+            try db.execute(sql: "INSERT INTO settings (key, value) VALUES ('defaultCondition', 'unknown')")
+        }
+        await session.prepare()
+        #expect(!session.canScan)
+        #expect(session.message != nil)
+        await session.accept(reading(catalog.river), captureID: UUID())
+        let stored = try await store.copies(of: nil, includeDeleted: true)
+        #expect(stored.isEmpty)
+        try await store.setDefaultCondition(.damaged)
+        await session.prepare()
+        #expect(session.canScan)
+        #expect(session.message == nil)
+        #expect(session.condition == .damaged)
+    }
+}
+
+extension ScanSessionTests {
+    @Test func changingPreferencesDuringFinishSelectionCannotReclassifyThePendingCard() async throws {
+        let store = try AppDatabase()
+        let service = AppServices(database: store, cards: CatalogStub(), rates: CatalogStub(), isExpensive: { true })
+        let session = ScanSessionModel(
+            repository: store, recognizer: PrintingResolver(catalog: catalog), valuation: service.valuation,
+            preferences: service.preferences
+        )
+        try await store.setDefaultCondition(.played)
+        await session.prepare()
+        await session.accept(reading(catalog.glade), captureID: UUID())
+        try #require(session.finishPrinting == catalog.glade)
+        try await store.setDefaultCondition(.damaged)
+        await session.prepare()
+        #expect(session.condition == .played)
+        await session.chooseFinish(.foil)
+        #expect(session.recent.first?.copy.condition == .played)
+        await session.end()
+        session.scanAgain()
+        #expect(session.condition == .damaged)
+    }
+
+    @Test func anUnreadableNewDefaultDoesNotStrandTheCurrentSessionOrCarryAnOldDefaultForward() async throws {
+        let queue = try DatabaseQueue()
+        let store = try AppDatabase(store: queue)
+        let service = AppServices(database: store, cards: CatalogStub(), rates: CatalogStub(), isExpensive: { true })
+        let session = ScanSessionModel(
+            repository: store, recognizer: PrintingResolver(catalog: catalog), valuation: service.valuation,
+            preferences: service.preferences
+        )
+        try await store.setDefaultCondition(.played)
+        await session.prepare()
+        await session.accept(reading(catalog.river), captureID: UUID())
+        try await queue.write { db in
+            try db.execute(sql: "UPDATE settings SET value = 'invalid' WHERE key = 'defaultCondition'")
+        }
+        await session.prepare()
+        #expect(session.canUndo)
+        #expect(session.condition == .played)
+        await session.end()
+        #expect(session.showingSummary)
+        session.scanAgain()
+        #expect(!session.canScan)
+        #expect(session.message != nil)
+        try await store.setDefaultCondition(.damaged)
+        await session.prepare()
+        #expect(session.condition == .damaged)
+        #expect(session.message == nil)
+        #expect(session.canScan)
+        let existing = try await store.copies(of: nil, includeDeleted: false)
+        #expect(existing.map(\.condition) == [.played])
+    }
+}

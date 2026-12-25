@@ -129,38 +129,4 @@ struct SimulatedCatalog: PrintingCatalog {
         CatalogResult(printings: cards.filter { $0.oracleID == printing.oracleID }, isStale: false)
     }
 }
-
-enum ExampleCollection {
-    private struct Offline: HTTPTransport {
-        func send(_ request: URLRequest) async throws -> HTTPResponse {
-            throw URLError(.notConnectedToInternet)
-        }
-    }
-
-    static func open(arguments: [String]) async throws -> AppServices {
-        let store = try AppDatabase()
-        let catalog = SimulatedCatalog(includeCompeting: arguments.contains("-BowerkeepCompetingScans"))
-        let now = Date.now
-        let quotes = CardFinish.allCases.map { finish in
-            PriceRecord(
-                printingID: catalog.glade.id, finish: finish,
-                usdMinorUnits: finish == .etched ? nil : (finish == .foil ? 1_600 : 300),
-                retrievedAt: now, source: "Sample market"
-            )
-        }
-        try await store.cachePrintings(catalog.cards, alias: nil, at: now, prices: quotes)
-        try await store.cacheRate(ExchangeRate(
-            audPerUSD: 1.5, effectiveAt: now, retrievedAt: now, source: "Sample"
-        ))
-        if arguments.contains("-BowerkeepExampleDeck") {
-            _ = try await store.createDeck(named: "Morning mist")
-        }
-        if arguments.contains("-BowerkeepCompetingDecks") {
-            for name in ["Collection", "Morning mist", "Morning mist"] {
-                _ = try await store.createDeck(named: name)
-            }
-        }
-        return AppServices(database: store, cards: Offline(), rates: Offline(), isExpensive: { true }, catalog: catalog)
-    }
-}
 #endif
