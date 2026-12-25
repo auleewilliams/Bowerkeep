@@ -75,6 +75,13 @@ struct ValuationTests {
     }
 
     @Test(arguments: [
+        #"{"base":"USD","quote":"AUD","date":"2024-01-01","rate":1.5}"#,
+        #"{"base":"AUD","quote":"USD","date":"2024-01-02","rate":1.5}"#,
+        #"{"base":"USD","quote":"EUR","date":"2024-01-02","rate":1.5}"#,
+        #"{"base":"USD","quote":"AUD","date":"2024-01-02","rate":0}"#,
+        #"{"base":"USD","quote":"AUD","date":"2024-01-02","rate":-1}"#,
+        #"{"base":"USD","quote":"AUD","date":"2024-01-02","rate":"1.5x"}"#,
+        #"{"base":"USD","quote":"AUD","date":"2024-01-02","rate":null}"#,
         #"{"base":"AUD","quote":"USD","date":"2024-01-01","rate":1.5}"#,
         #"{"base":"USD","quote":"EUR","date":"2024-01-01","rate":1.5}"#,
         #"{"base":"USD","quote":"AUD","date":"2024-02-31","rate":1.5}"#,
@@ -92,6 +99,61 @@ struct ValuationTests {
         await #expect(throws: MarketProblem.malformed) { try await expired.usdToAUD() }
         let stored = try await store.cachedRate()
         #expect(stored == original)
+    }
+
+    @Test func retrievingAnOldObservationDoesNotMakeItCurrentOrBypassTheDailyCache() async throws {
+        let store = try AppDatabase()
+        let id = UUID()
+        try await own(store, id)
+        let stale = rateJSON.replacingOccurrences(of: "2024-01-02", with: "2020-01-02")
+        let rates = CatalogStub([CatalogStub.reply(stale), CatalogStub.reply(stale)])
+        let cards = CatalogStub([CatalogStub.list([card(id)]), CatalogStub.list([card(id)])])
+        for offset: TimeInterval in [0, 3_600, 86_400] {
+            let result = try await engine(store, cards: cards, rates: rates, after: offset).refresh(.manual)
+            let value = result.value(for: id, finish: .foil)
+            #expect(value.rateState == .stale)
+            #expect(value.priceState == .current)
+            #expect(value.audMinorUnits == 195)
+            #expect(value.isStale)
+        }
+        let requests = await rates.requests.count
+        #expect(requests == 2)
+    }
+
+    @Test func aLongHolidayAllowsFivePreviousUTCDaysBeforeAnObservationIsStale() async throws {
+        let store = try AppDatabase()
+        let stub = CatalogStub([CatalogStub.reply(rateJSON)])
+        let fiveDays = 5.0 * 86_400
+        let rate = try await provider(store, stub, after: fiveDays).usdToAUD()
+        let id = UUID()
+        let before = try await store.marketSnapshot(for: [id], at: rate.retrievedAt)
+        #expect(before.value(for: id, finish: .nonfoil).rateState == .current)
+        let nextDay = try await store.marketSnapshot(for: [id], at: rate.retrievedAt.addingTimeInterval(43_200))
+        #expect(nextDay.value(for: id, finish: .nonfoil).rateState == .stale)
+    }
+
+    @Test func aClockCorrectionRefreshesBothInputsAndReturnsWhatWasPersisted() async throws {
+        let store = try AppDatabase()
+        let id = UUID()
+        try await own(store, id)
+        let cards = CatalogStub([CatalogStub.list([card(id)]), CatalogStub.list([card(id, foil: #""2.00""#)])])
+        let rates = CatalogStub([CatalogStub.reply(rateJSON), CatalogStub.reply(rateJSON.replacingOccurrences(of: "1.5", with: "1.6"))])
+        _ = try await engine(store, cards: cards, rates: rates).refresh(.manual)
+        let corrected = engine(store, cards: cards, rates: rates, after: -3_600)
+        let refreshed = try await corrected.refresh(.manual)
+        let durable = try await corrected.cached()
+        let again = try await corrected.refresh(.automatic)
+        for snapshot in [refreshed, durable, again] {
+            let value = snapshot.value(for: id, finish: .foil)
+            #expect(value.audMinorUnits == 320)
+            #expect(value.price?.retrievedAt == noon.addingTimeInterval(-3_600))
+            #expect(value.rate?.retrievedAt == noon.addingTimeInterval(-3_600))
+            #expect(!value.isStale)
+        }
+        let priceCount = await cards.requests.count
+        let rateCount = await rates.requests.count
+        #expect(priceCount == 2)
+        #expect(rateCount == 2)
     }
 
     @Test func catalogueAndValuationShareAllSupportedFinishesWithoutAnExtraRequest() async throws {
@@ -258,6 +320,31 @@ struct ValuationTests {
         #expect(value.rateState == .missing)
         #expect(value.rateProblem == .unavailable)
         #expect(value.audMinorUnits == nil)
+    }
+
+    @Test(arguments: [200, 429, 503])
+    func onlyAServiceWideFailureStopsLaterPricePages(_ status: Int) async throws {
+        let store = try AppDatabase()
+        let ids = (0..<76).map { _ in UUID() }.sorted { $0.uuidString < $1.uuidString }
+        for id in ids { try await own(store, id) }
+        let cards = CatalogStub([CatalogStub.reply("{}", status: status), CatalogStub.list([card(ids[75])])])
+        let rates = CatalogStub([CatalogStub.reply(rateJSON)])
+        let result = try await engine(store, cards: cards, rates: rates).refresh(.manual)
+        let requests = await cards.requests
+        let first = result.value(for: ids[0], finish: .foil)
+        let last = result.value(for: ids[75], finish: .foil)
+        if status == 200 {
+            #expect(first.priceProblem == .malformed)
+            #expect(last.priceProblem == nil)
+            #expect(last.audMinorUnits == 195)
+            #expect(try requestedIDs(requests) == ids)
+        } else {
+            let failure: MarketProblem = status == 429 ? .throttled : .unavailable
+            #expect(first.priceProblem == failure)
+            #expect(last.priceProblem == failure)
+            #expect(last.audMinorUnits == nil)
+            #expect(requests.count == 1)
+        }
     }
 
     @Test func automaticRefreshOnlyRequestsStaleIDsAndReusesAFreshRate() async throws {
