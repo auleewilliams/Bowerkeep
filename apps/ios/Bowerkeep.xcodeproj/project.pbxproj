@@ -28,6 +28,14 @@
 		039F650C8960ED7089E62FC3 /* CatalogCache.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A6A9207DDDE0423CBFDD335 /* CatalogCache.swift */; };
 		39F1AF3C697DD3E918AE5E58 /* ScryfallCatalog.swift in Sources */ = {isa = PBXBuildFile; fileRef = 52F9D15D30CE859B2F6DBBA8 /* ScryfallCatalog.swift */; };
 		409450E3A615899DC4CE0A04 /* PrintingCache.swift in Sources */ = {isa = PBXBuildFile; fileRef = AF6BFD62C9F627EF9AC43AF8 /* PrintingCache.swift */; };
+		CAB224D260E5647DBDF06685 /* ValuationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = ACD35A2A0C456FEF352CD1E0 /* ValuationTests.swift */; };
+		9BFC4CCE76497147547D984C /* Valuation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0D9935CAAEB28BD6FE9AB052 /* Valuation.swift */; };
+		AD82F2AD70534E15F9D1FED3 /* MarketStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8F2D6989584D0C1C6197BA55 /* MarketStore.swift */; };
+		654BCDEDB16B9EF189291319 /* ScryfallPrices.swift in Sources */ = {isa = PBXBuildFile; fileRef = E4E91B549D82E66215F00777 /* ScryfallPrices.swift */; };
+		9D267BDEE5078E02F1C1DDC6 /* ServiceDay.swift in Sources */ = {isa = PBXBuildFile; fileRef = EE08958875E1C1F872B0FF01 /* ServiceDay.swift */; };
+		66BF3FC243734F90C118DAEE /* FrankfurterRates.swift in Sources */ = {isa = PBXBuildFile; fileRef = B4800E1A0EDE5D2DD20AA6AC /* FrankfurterRates.swift */; };
+		CCC1841CE0D204BAF116AC40 /* ValuationEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A002AF92C2F13A606D59565 /* ValuationEngine.swift */; };
+		8D3839C9D91266F0C89809EF /* AppServices.swift in Sources */ = {isa = PBXBuildFile; fileRef = 652BCB48DB8B985E405A4E4B /* AppServices.swift */; };
 		D7691E9FC493B1E4FD16A2D1 /* BackupTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BC90F59E72B2EBB5F4ABCF0D /* BackupTests.swift */; };
 		CBC3F2858615CE2FCC040A02 /* BackupValidation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4D586574B8C96F18F6DA0ED8 /* BackupValidation.swift */; };
 		E5A5BB197BA59FA7FDB6D5B9 /* BackupFiles.swift in Sources */ = {isa = PBXBuildFile; fileRef = E160CD14A88C55B423EDB28E /* BackupFiles.swift */; };
@@ -75,6 +83,14 @@
 		7A6A9207DDDE0423CBFDD335 /* CatalogCache.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CatalogCache.swift; sourceTree = "<group>"; };
 		52F9D15D30CE859B2F6DBBA8 /* ScryfallCatalog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScryfallCatalog.swift; sourceTree = "<group>"; };
 		AF6BFD62C9F627EF9AC43AF8 /* PrintingCache.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PrintingCache.swift; sourceTree = "<group>"; };
+		ACD35A2A0C456FEF352CD1E0 /* ValuationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ValuationTests.swift; sourceTree = "<group>"; };
+		0D9935CAAEB28BD6FE9AB052 /* Valuation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Valuation.swift; sourceTree = "<group>"; };
+		8F2D6989584D0C1C6197BA55 /* MarketStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MarketStore.swift; sourceTree = "<group>"; };
+		E4E91B549D82E66215F00777 /* ScryfallPrices.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScryfallPrices.swift; sourceTree = "<group>"; };
+		EE08958875E1C1F872B0FF01 /* ServiceDay.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ServiceDay.swift; sourceTree = "<group>"; };
+		B4800E1A0EDE5D2DD20AA6AC /* FrankfurterRates.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FrankfurterRates.swift; sourceTree = "<group>"; };
+		0A002AF92C2F13A606D59565 /* ValuationEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ValuationEngine.swift; sourceTree = "<group>"; };
+		652BCB48DB8B985E405A4E4B /* AppServices.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppServices.swift; sourceTree = "<group>"; };
 		BC90F59E72B2EBB5F4ABCF0D /* BackupTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackupTests.swift; sourceTree = "<group>"; };
 		4D586574B8C96F18F6DA0ED8 /* BackupValidation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackupValidation.swift; sourceTree = "<group>"; };
 		E160CD14A88C55B423EDB28E /* BackupFiles.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackupFiles.swift; sourceTree = "<group>"; };
@@ -135,6 +151,7 @@
 				C10000000000000000000004 /* Features */,
 				C1000000000000000000000A /* Shared */,
 				B10000000000000000000003 /* Assets.xcassets */,
+				652BCB48DB8B985E405A4E4B /* AppServices.swift */,
 			);
 			path = Bowerkeep;
 			sourceTree = "<group>";
@@ -173,6 +190,7 @@
 				ACE267D2B4145F82A82EDC19 /* Inventory.swift */,
 				F102C4250BB3CDE2828FD947 /* Services.swift */,
 				7A6A9207DDDE0423CBFDD335 /* CatalogCache.swift */,
+				0D9935CAAEB28BD6FE9AB052 /* Valuation.swift */,
 			);
 			path = Domain;
 			sourceTree = "<group>";
@@ -185,6 +203,7 @@
 				74BDCD327526D3AC494A9892 /* PhysicalCopies.swift */,
 				BF101DD1C8C55A7776BF69DA /* Migrations.swift */,
 				AF6BFD62C9F627EF9AC43AF8 /* PrintingCache.swift */,
+				8F2D6989584D0C1C6197BA55 /* MarketStore.swift */,
 				4D586574B8C96F18F6DA0ED8 /* BackupValidation.swift */,
 				E160CD14A88C55B423EDB28E /* BackupFiles.swift */,
 				B4498EB3AA8F3824EF0520FF /* DatabaseBackup.swift */,
@@ -199,6 +218,10 @@
 				68B3626D433BE47F1E7A9A9A /* ScryfallCard.swift */,
 				715AA19C8147239342BD1D60 /* ScryfallClient.swift */,
 				52F9D15D30CE859B2F6DBBA8 /* ScryfallCatalog.swift */,
+				E4E91B549D82E66215F00777 /* ScryfallPrices.swift */,
+				EE08958875E1C1F872B0FF01 /* ServiceDay.swift */,
+				B4800E1A0EDE5D2DD20AA6AC /* FrankfurterRates.swift */,
+				0A002AF92C2F13A606D59565 /* ValuationEngine.swift */,
 			);
 			path = Networking;
 			sourceTree = "<group>";
@@ -211,6 +234,7 @@
 				07C4C12E33AEF5762F661DB4 /* PersistenceTests.swift */,
 				250FEBD936699E0DCA7EC213 /* ScryfallClientTests.swift */,
 				DFC8E7A42511ED86B7C1327D /* CatalogCacheTests.swift */,
+				ACD35A2A0C456FEF352CD1E0 /* ValuationTests.swift */,
 				BC90F59E72B2EBB5F4ABCF0D /* BackupTests.swift */,
 			);
 			path = BowerkeepTests;
@@ -379,6 +403,13 @@
 				039F650C8960ED7089E62FC3 /* CatalogCache.swift in Sources */,
 				39F1AF3C697DD3E918AE5E58 /* ScryfallCatalog.swift in Sources */,
 				409450E3A615899DC4CE0A04 /* PrintingCache.swift in Sources */,
+				9BFC4CCE76497147547D984C /* Valuation.swift in Sources */,
+				AD82F2AD70534E15F9D1FED3 /* MarketStore.swift in Sources */,
+				654BCDEDB16B9EF189291319 /* ScryfallPrices.swift in Sources */,
+				9D267BDEE5078E02F1C1DDC6 /* ServiceDay.swift in Sources */,
+				66BF3FC243734F90C118DAEE /* FrankfurterRates.swift in Sources */,
+				CCC1841CE0D204BAF116AC40 /* ValuationEngine.swift in Sources */,
+				8D3839C9D91266F0C89809EF /* AppServices.swift in Sources */,
 				CBC3F2858615CE2FCC040A02 /* BackupValidation.swift in Sources */,
 				E5A5BB197BA59FA7FDB6D5B9 /* BackupFiles.swift in Sources */,
 				E2BCC6FC0E68C9DB53257BF7 /* DatabaseBackup.swift in Sources */,
@@ -393,6 +424,7 @@
 				146903D3024A7702185D6816 /* PersistenceTests.swift in Sources */,
 				919C49491BB392A6F44B7D7B /* ScryfallClientTests.swift in Sources */,
 				F05CAC785D5AAC5924B738A9 /* CatalogCacheTests.swift in Sources */,
+				CAB224D260E5647DBDF06685 /* ValuationTests.swift in Sources */,
 				D7691E9FC493B1E4FD16A2D1 /* BackupTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

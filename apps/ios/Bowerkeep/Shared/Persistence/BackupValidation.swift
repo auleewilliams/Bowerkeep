@@ -70,14 +70,9 @@ struct BackupContents: Equatable, Sendable {
         while let value = try candidates.next() {
             _ = try decoder.decode([UUID].self, from: Data(value.utf8))
         }
-        let rates = try String.fetchCursor(db, sql: "SELECT rate FROM exchangeRates")
-        while let value = try rates.next() {
-            // Decimal(string:) alone accepts trailing nonnumeric characters.
-            guard value.wholeMatch(of: #/[0-9]+(?:\.[0-9]+)?/#) != nil,
-                  let rate = Decimal(string: value, locale: Locale(identifier: "en_US_POSIX")),
-                  rate > 0 else {
-                throw InventoryError.invalidRecord
-            }
+        let rates = try Row.fetchCursor(db, sql: "SELECT * FROM exchangeRates")
+        while let row = try rates.next() {
+            _ = try AppDatabase.decodeRate(row)
         }
         // Check sync invariants explicitly even if SQLite accepted a file written
         // with constraint checking disabled.

@@ -1,0 +1,37 @@
+import Foundation
+
+/// The device composition root shares one SQLite writer and one Scryfall request queue.
+struct AppServices: Sendable {
+    let repository: any CollectionRepository
+    let catalog: any CardCatalog
+    let valuation: any ValuationService
+
+    init(
+        database: AppDatabase,
+        cards: any HTTPTransport = URLSessionTransport(),
+        rates: any HTTPTransport = URLSessionTransport(),
+        isExpensive: @escaping @Sendable () async -> Bool = NetworkCost.isExpensive,
+        now: @escaping @Sendable () -> Date = { .now }
+    ) {
+        let client = ScryfallClient(transport: cards)
+        repository = database
+        catalog = ScryfallCatalog(client: client, cache: database, now: now)
+        valuation = ValuationEngine(
+            store: database, client: client,
+            rates: FrankfurterRates(store: database, transport: rates, now: now),
+            isExpensive: isExpensive, now: now
+        )
+    }
+
+    static func open() async throws -> Self {
+        let folder = try FileManager.default.url(
+            for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true
+        )
+        return try Self(database: AppDatabase(url: folder.appending(path: "Bowerkeep.sqlite")))
+    }
+
+    /// Launch is best effort. Collection access never depends on a successful refresh.
+    func refreshOnLaunch() async {
+        _ = try? await valuation.refresh(.automatic)
+    }
+}
