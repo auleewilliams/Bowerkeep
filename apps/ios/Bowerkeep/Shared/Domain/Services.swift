@@ -37,6 +37,10 @@ protocol CardCatalog: Sendable {
     func batch(ids: [UUID]) async throws -> CatalogResult
 }
 
+protocol PrintingCatalog: CardCatalog {
+    func allPrintings(of printing: CardPrinting) async throws -> CatalogResult
+}
+
 protocol CardRecognizer<Input, Resolution>: Sendable {
     associatedtype Input: Sendable
     associatedtype Resolution: Sendable

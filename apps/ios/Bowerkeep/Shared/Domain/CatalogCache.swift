@@ -3,6 +3,8 @@ import Foundation
 enum CatalogQuery: Sendable {
     case exact(setCode: String, collectorNumber: String)
     case fuzzy(String)
+    case editions(CardPrinting)
+    case knownEditions(CardPrinting)
     case ids([UUID])
 }
 
@@ -20,5 +22,8 @@ protocol CatalogCache: Sendable {
     func cachedPrintings(for query: CatalogQuery) async throws -> [CachedPrinting]
     func cachePrintings(
         _ printings: [CardPrinting], alias: String?, at date: Date, prices: [PriceRecord]
+    ) async throws
+    func cacheEditionSearch(
+        _ printings: [CardPrinting], for seed: CardPrinting, at date: Date, prices: [PriceRecord]
     ) async throws
 }

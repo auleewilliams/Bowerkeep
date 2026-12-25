@@ -1,6 +1,6 @@
 import Foundation
 
-struct ScryfallCatalog: CardCatalog {
+struct ScryfallCatalog: PrintingCatalog {
     let client: ScryfallClient
     let cache: any CatalogCache
     var now: @Sendable () -> Date = { .now }
@@ -21,6 +21,40 @@ struct ScryfallCatalog: CardCatalog {
         let alias = title.lowercased().precomposedStringWithCanonicalMapping
         let hits = try await cache.cachedPrintings(for: .fuzzy(alias))
         return try await lookup(hits, alias: alias) { try await client.fuzzy(name: title) }
+    }
+
+    func allPrintings(of printing: CardPrinting) async throws -> CatalogResult {
+        try Task.checkCancellation()
+        guard printing.isSelectable else { throw CatalogError.invalidQuery }
+        let hits = try await cache.cachedPrintings(for: .editions(printing))
+        let date = now()
+        let previous = hits.map(\.printing)
+        if previous.contains(where: { $0.hasSameIdentity(as: printing) }),
+           hits.allSatisfy({ $0.isFresh(at: date) }) {
+            // A later exact or batch lookup can reveal another edition before expiry.
+            let known = try await cache.cachedPrintings(for: .knownEditions(printing))
+            if Set(known.map(\.printing.id)) == Set(previous.map(\.id)) {
+                return CatalogResult(printings: known.map(\.printing), isStale: false)
+            }
+        }
+
+        do {
+            let response = try await client.editions(of: printing)
+            try Task.checkCancellation()
+            let results = try response.map { try $0.printing() }
+            let retrieved = now()
+            try await cache.cacheEditionSearch(
+                results, for: printing, at: retrieved, prices: response.flatMap { $0.priceRecords(at: retrieved) }
+            )
+            return CatalogResult(printings: results, isStale: false)
+        } catch let error as CatalogError {
+            // A named result can still be reviewed offline. Never mark a partial
+            // set of individually cached printings as a complete search.
+            let known = try await cache.cachedPrintings(for: .knownEditions(printing))
+            var available = known.map(\.printing)
+            if !available.contains(where: { $0.id == printing.id }) { available.append(printing) }
+            return CatalogResult(printings: available, isStale: true, warning: error)
+        }
     }
 
     private func lookup(
@@ -47,15 +81,17 @@ struct ScryfallCatalog: CardCatalog {
             try await cache.cachePrintings(
                 [printing], alias: alias, at: retrieved, prices: card.priceRecords(at: retrieved)
             )
-            if let alias {
-                // Apply the same canonical-title precedence and ordering as an offline lookup.
-                let named = try await cache.cachedPrintings(for: .fuzzy(alias))
-                return CatalogResult(
-                    printings: named.map(\.printing),
-                    isStale: named.contains { !$0.isFresh(at: retrieved) }
-                )
+            // Other lookups can populate the cache during HTTP. Re-read the whole
+            // match set so a second exact identity cannot be silently discarded.
+            let query: CatalogQuery = alias.map { .fuzzy($0) }
+                ?? .exact(setCode: printing.setCode, collectorNumber: printing.collectorNumber)
+            let current = try await cache.cachedPrintings(for: query)
+            if alias == nil, !current.contains(where: { $0.printing == printing }) {
+                throw CatalogError.malformed
             }
-            return CatalogResult(printings: [printing], isStale: false)
+            return CatalogResult(
+                printings: current.map(\.printing), isStale: current.contains { !$0.isFresh(at: retrieved) }
+            )
         } catch let error as CatalogError {
             guard !previous.isEmpty || error == .notFound else { throw error }
             return CatalogResult(printings: previous, isStale: !previous.isEmpty, warning: error)
