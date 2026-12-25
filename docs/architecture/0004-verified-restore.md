@@ -12,6 +12,8 @@ A collection includes physical copies, deck membership, deleted records, recogni
 
 The database actor uses the SQLite backup API through GRDB to create a single `.bowerkeep` file. It checks the result before exposing the temporary URL for sharing. The backup contains the application's private SQLite data, including stable identifiers. Treat exported files as private. Scan photographs never enter the database.
 
+Settings records the time and active copy count from the verified snapshot only when the system reports that sharing completed. Cancelling a share preserves the previous receipt. The app removes only the temporary file it prepared for that share. The receipt lives in the existing settings table. Restoring a collection also restores its settings, including any receipt from before that snapshot was created.
+
 Inspection copies a selected regular file into a private staging directory. Only this private copy receives owner read and write permissions. It validates the BOWK application identifier, schema version, schema objects and ordered migration history against the app's migrations. SQLite integrity and foreign key checks run alongside checks for readable printing metadata, valid finishes, active deck membership, positive revisions, candidate identifiers, decimal exchange rates and origin device identity. Migrations apply only to this staged copy. The confirmation shows the original schema version and the counts of active copies and decks. A one-use inspection identifier and a digest bind confirmation to those staged bytes. A new inspection or cancellation discards the previous candidate.
 
 On confirmation the database actor performs the following steps without suspending.

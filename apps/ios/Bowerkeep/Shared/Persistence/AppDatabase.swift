@@ -11,6 +11,7 @@ actor AppDatabase: CollectionRepository {
     let backupFiles: BackupFiles?
     let backupCheckpoint: @Sendable (BackupCheckpoint) throws -> Void
     var pendingImport: PendingImport?
+    var preparedExport: (url: URL, receipt: BackupReceipt)?
 
     init(
         url: URL, deviceID: UUID = UUID(),

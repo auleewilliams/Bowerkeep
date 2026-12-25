@@ -41,6 +41,7 @@
 		E5A5BB197BA59FA7FDB6D5B9 /* BackupFiles.swift in Sources */ = {isa = PBXBuildFile; fileRef = E160CD14A88C55B423EDB28E /* BackupFiles.swift */; };
 		E2BCC6FC0E68C9DB53257BF7 /* DatabaseBackup.swift in Sources */ = {isa = PBXBuildFile; fileRef = B4498EB3AA8F3824EF0520FF /* DatabaseBackup.swift */; };
 		91C93974104AB358A9DFA8C0 /* BackupModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = EF9F25B27C6D56A0959B3B2E /* BackupModelTests.swift */; };
+		BF829210B4FBD790AAB1FB8B /* BackupModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = ED873237B49298989A2E1C7D /* BackupModel.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -97,6 +98,7 @@
 		E160CD14A88C55B423EDB28E /* BackupFiles.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackupFiles.swift; sourceTree = "<group>"; };
 		B4498EB3AA8F3824EF0520FF /* DatabaseBackup.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DatabaseBackup.swift; sourceTree = "<group>"; };
 		EF9F25B27C6D56A0959B3B2E /* BackupModelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackupModelTests.swift; sourceTree = "<group>"; };
+		ED873237B49298989A2E1C7D /* BackupModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackupModel.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -174,7 +176,14 @@
 		C10000000000000000000006 /* Collection */ = {isa = PBXGroup; children = (); path = Collection; sourceTree = "<group>"; };
 		C10000000000000000000007 /* Decks */ = {isa = PBXGroup; children = (); path = Decks; sourceTree = "<group>"; };
 		C10000000000000000000008 /* Value */ = {isa = PBXGroup; children = (); path = Value; sourceTree = "<group>"; };
-		C10000000000000000000009 /* Settings */ = {isa = PBXGroup; children = (); path = Settings; sourceTree = "<group>"; };
+		C10000000000000000000009 /* Settings */ = {
+			isa = PBXGroup;
+			children = (
+				ED873237B49298989A2E1C7D /* BackupModel.swift */,
+			);
+			path = Settings;
+			sourceTree = "<group>";
+		};
 		C1000000000000000000000A /* Shared */ = {
 			isa = PBXGroup;
 			children = (
@@ -416,6 +425,7 @@
 				CBC3F2858615CE2FCC040A02 /* BackupValidation.swift in Sources */,
 				E5A5BB197BA59FA7FDB6D5B9 /* BackupFiles.swift in Sources */,
 				E2BCC6FC0E68C9DB53257BF7 /* DatabaseBackup.swift in Sources */,
+				BF829210B4FBD790AAB1FB8B /* BackupModel.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

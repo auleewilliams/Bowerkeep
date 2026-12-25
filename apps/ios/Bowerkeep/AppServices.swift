@@ -5,6 +5,7 @@ struct AppServices: Sendable {
     let repository: any CollectionRepository
     let catalog: any CardCatalog
     let valuation: any ValuationService
+    let backup: any BackupService
 
     init(
         database: AppDatabase,
@@ -15,6 +16,7 @@ struct AppServices: Sendable {
     ) {
         let client = ScryfallClient(transport: cards)
         repository = database
+        backup = database
         catalog = ScryfallCatalog(client: client, cache: database, now: now)
         valuation = ValuationEngine(
             store: database, client: client,

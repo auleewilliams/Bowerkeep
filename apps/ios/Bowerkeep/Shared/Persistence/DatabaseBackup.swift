@@ -6,11 +6,39 @@ extension AppDatabase: BackupService {
         let directory = backupFiles?.exportDirectory ?? FileManager.default.temporaryDirectory
         let output = directory.appending(path: "Bowerkeep-\(UUID().uuidString).bowerkeep")
         do {
-            try writeSnapshot(to: output, phase: .writingExport)
+            let snapshot = try writeSnapshot(to: output, phase: .writingExport)
+            preparedExport = (output, BackupReceipt(createdAt: .now, copies: snapshot.copies))
             return output
         } catch {
             try? FileManager.default.removeItem(at: output)
             throw error
+        }
+    }
+
+    func finishSharing(_ url: URL, completed: Bool) throws -> BackupReceipt? {
+        // Only a URL produced by this writer is ours to remove. A late share
+        // callback must never touch an import, the live database or a newer file.
+        guard let export = preparedExport, export.url == url else { return nil }
+        preparedExport = nil
+        defer { try? FileManager.default.removeItem(at: export.url) }
+        guard completed else { return nil }
+        let value = String(decoding: try JSONEncoder().encode(export.receipt), as: UTF8.self)
+        try store.write { db in
+            try db.execute(sql: """
+                INSERT INTO settings (key, value) VALUES ('lastBackup', ?)
+                ON CONFLICT(key) DO UPDATE SET value = excluded.value
+                """, arguments: [value])
+        }
+        return export.receipt
+    }
+
+    func lastBackup() throws -> BackupReceipt? {
+        try store.read { db in
+            guard let value = try String.fetchOne(db, sql: "SELECT value FROM settings WHERE key = 'lastBackup'")
+            else { return nil }
+            let receipt = try JSONDecoder().decode(BackupReceipt.self, from: Data(value.utf8))
+            guard receipt.copies >= 0 else { throw InventoryError.invalidRecord }
+            return receipt
         }
     }
 
@@ -47,7 +75,7 @@ extension AppDatabase: BackupService {
               try BackupContents.read(files.candidate) == snapshot.contents else {
             throw InventoryError.invalidRecord
         }
-        try writeSnapshot(to: files.current, phase: .writingRollback)
+        _ = try writeSnapshot(to: files.current, phase: .writingRollback)
         let rollbackDigest = try BackupFiles.digest(of: files.current)
         try backupCheckpoint(.beforeInstall)
         // Even a structurally valid rollback could have lost an edit. Keep the
@@ -77,6 +105,7 @@ extension AppDatabase: BackupService {
                 try Task.checkCancellation()
                 try files.confirm()
                 useReopenedStore(replacement, deviceID: contents.deviceID)
+                preparedExport = nil
             } catch {
                 try replacement.close()
                 throw error
@@ -91,7 +120,7 @@ extension AppDatabase: BackupService {
         }
     }
 
-    private func writeSnapshot(to url: URL, phase: BackupCheckpoint) throws {
+    private func writeSnapshot(to url: URL, phase: BackupCheckpoint) throws -> BackupContents {
         try Task.checkCancellation()
         let output = try DatabaseQueue(path: url.path)
         defer { try? output.close() }
@@ -106,7 +135,8 @@ extension AppDatabase: BackupService {
         // progress callback errors. Check again before publishing even a small file.
         try checkpoint(phase)
         try Task.checkCancellation()
-        _ = try BackupContents.verify(output)
+        let contents = try BackupContents.verify(output)
         try Task.checkCancellation()
+        return contents
     }
 }
