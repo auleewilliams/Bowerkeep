@@ -47,8 +47,20 @@ final class CopyDetailModel {
 
     func load() async {
         guard !busy else { return }
-        busy = true
+        collection.visibleDetail = self
         notice = nil
+        await refreshAfterExternalChange()
+    }
+
+    func close() {
+        guard collection.visibleDetail === self else { return }
+        collection.visibleDetail = nil
+        collection.dismissUndo(for: actionTarget)
+    }
+
+    func refreshAfterExternalChange() async {
+        guard !busy else { return }
+        busy = true
         defer { busy = false }
         await refresh()
     }
@@ -103,7 +115,6 @@ final class CopyDetailModel {
             notice = .changed
         } catch {
             notice = .failed
-            return
         }
         await refresh()
     }

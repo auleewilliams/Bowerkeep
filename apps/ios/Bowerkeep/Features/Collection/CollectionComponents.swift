@@ -39,6 +39,10 @@ extension CardPrinting {
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 
+    var confirmedEdition: String {
+        [editionDescription, "ID \(id.uuidString.prefix(8))"].compactMap { $0 }.joined(separator: " · ")
+    }
+
     /// A set and collector number do not always identify a single edition.
     func variantDescription(in variants: [CardPrinting]) -> String? {
         guard variants.count > 1, let index = variants.firstIndex(where: { $0.id == id }) else { return nil }

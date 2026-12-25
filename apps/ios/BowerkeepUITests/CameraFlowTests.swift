@@ -14,6 +14,7 @@ final class CameraFlowTests: XCTestCase {
         let app = makeTestApp()
         app.launchArguments += ["-BowerkeepCameraDenied", "-BowerkeepTestCatalogue"]
         app.launch()
+        defer { close(app) }
         let denied = app.staticTexts["Camera access is off"]
         XCTAssertTrue(denied.waitForExistence(timeout: 10))
         XCTAssertFalse(app.buttons["camera.shutter"].exists && app.buttons["camera.shutter"].isEnabled)
@@ -39,6 +40,7 @@ final class CameraFlowTests: XCTestCase {
         let app = makeTestApp()
         app.launchArguments += ["-BowerkeepSimulatedScanner", "-BowerkeepTestCatalogue"]
         app.launch()
+        defer { close(app) }
         let shutter = app.buttons["camera.shutter"]
         XCTAssertTrue(shutter.waitForExistence(timeout: 10))
         XCTAssertTrue(shutter.isHittable)
@@ -46,6 +48,7 @@ final class CameraFlowTests: XCTestCase {
         XCTAssertTrue(app.buttons["camera.manualSearch"].isHittable)
         attachSimulatorScreen(app, "Scan guide")
         shutter.tap()
+        waitForFooter("TST · 42 · EN", in: app)
         let reading = app.descendants(matching: .any).matching(identifier: "camera.readout").firstMatch
         let recognized = expectation(
             for: NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", "River Gate", "0.96"),
@@ -65,16 +68,12 @@ final class CameraFlowTests: XCTestCase {
             "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"
         ]
         app.launch()
+        defer { close(app) }
         let shutter = app.buttons["camera.shutter"]
         XCTAssertTrue(shutter.waitForExistence(timeout: 10))
         XCTAssertTrue(shutter.isHittable)
         shutter.tap()
-        // Wait for the captured footer to replace the live preview before
-        // querying the same accessibility element for title and confidence.
-        let footer = app.descendants(matching: .any).matching(
-            NSPredicate(format: "identifier == %@ AND label CONTAINS %@", "camera.readout", "TST · 42 · EN")
-        ).firstMatch
-        XCTAssertTrue(footer.waitForExistence(timeout: 15))
+        waitForFooter("TST · 42 · EN", in: app)
         let reading = app.descendants(matching: .any).matching(identifier: "camera.readout").firstMatch
         let recognized = expectation(
             for: NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", "River Gate", "0.96"),
@@ -102,11 +101,13 @@ final class CameraFlowTests: XCTestCase {
             "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"
         ]
         app.launch()
+        defer { close(app) }
         let guide = app.descendants(matching: .any).matching(identifier: "camera.guide").firstMatch
         XCTAssertTrue(guide.waitForExistence(timeout: 10))
         let before = guide.frame
         XCTAssertGreaterThan(before.width, 0)
         app.buttons["camera.shutter"].tap()
+        waitForFooter("ABCDE · 12345a · EN", in: app)
         let reading = app.descendants(matching: .any).matching(identifier: "camera.readout").firstMatch
         let recognized = expectation(
             for: NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", "Mist Beyond", "12345a"),
@@ -117,6 +118,22 @@ final class CameraFlowTests: XCTestCase {
         XCTAssertEqual(guide.frame, before)
         XCTAssertLessThanOrEqual(guide.frame.maxY, reading.frame.minY)
         XCTAssertLessThanOrEqual(reading.frame.maxY, app.buttons["camera.shutter"].frame.minY)
+    }
+
+    @MainActor
+    private func close(_ app: XCUIApplication) {
+        app.terminate()
+        XCTAssertTrue(app.wait(for: .notRunning, timeout: 15))
+    }
+
+    @MainActor
+    private func waitForFooter(_ text: String, in app: XCUIApplication) {
+        // Wait for the captured footer to replace the live preview before
+        // querying the same accessibility element for title and confidence.
+        let footer = app.descendants(matching: .any).matching(
+            NSPredicate(format: "identifier == %@ AND label CONTAINS %@", "camera.readout", text)
+        ).firstMatch
+        XCTAssertTrue(footer.waitForExistence(timeout: 15))
     }
 
     @MainActor

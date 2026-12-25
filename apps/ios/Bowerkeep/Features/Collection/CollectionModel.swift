@@ -17,6 +17,9 @@ final class CollectionModel {
     private var counts: [InventoryLocation: Int] = [:]
     private var deckNames: [UUID: String] = [:]
     private var lastMove: LastMove?
+    @ObservationIgnored private var writeOrder = 0
+    @ObservationIgnored private var lastSuccessfulOrder = 0
+    @ObservationIgnored weak var visibleDetail: CopyDetailModel?
     @ObservationIgnored private var refreshID = UUID()
     @ObservationIgnored private var priceRequest = UUID()
     @ObservationIgnored private(set) var latestPriceUpdate: Task<Void, Never>?
@@ -48,7 +51,7 @@ final class CollectionModel {
 
     func variant(for card: CardPrinting) -> String? {
         guard sharedPrintingLabels.contains(card.printingLabel) else { return nil }
-        return [card.editionDescription, "ID \(card.id.uuidString.prefix(8))"].compactMap { $0 }.joined(separator: " · ")
+        return card.confirmedEdition
     }
 
     func count(at location: InventoryLocation) -> Int { counts[location, default: 0] }
@@ -174,12 +177,13 @@ final class CollectionModel {
         _ printing: CardPrinting, finish: CardFinish, condition: CardCondition,
         to location: InventoryLocation, quantity: Int
     ) async throws -> [OwnedCardCopy] {
+        let order = beginWrite()
         let added = try await write {
             try await repository.add(
                 printing, finish: finish, condition: condition, to: location, quantity: quantity
             )
         }
-        await refreshAfterWrite()
+        await finishWrite(order, printingID: printing.id)
         if let valuation {
             latestPriceUpdate = Task { [weak self] in
                 _ = try? await valuation.refresh(.automatic, for: [printing.id])
@@ -190,16 +194,18 @@ final class CollectionModel {
     }
 
     func edit(_ copy: OwnedCardCopy, finish: CardFinish, condition: CardCondition) async throws -> OwnedCardCopy {
+        let order = beginWrite()
         let changed = try await update(copy, .edit(finish: finish, condition: condition))
-        await refreshAfterWrite()
+        await finishWrite(order, printingID: copy.printingID)
         return changed
     }
 
     func move(_ copy: OwnedCardCopy, to destination: InventoryLocation) async throws -> OwnedCardCopy {
+        let order = beginWrite()
         let changed = try await update(copy, .move(destination))
         guard changed.sync.revision != copy.sync.revision else { return changed }
-        lastMove = LastMove(original: copy, revision: changed.sync.revision)
-        await refreshAfterWrite(keepingMove: true)
+        let move = LastMove(original: copy, revision: changed.sync.revision)
+        await finishWrite(order, printingID: copy.printingID, move: move)
         return changed
     }
 
@@ -229,13 +235,14 @@ final class CollectionModel {
         // A failed transaction is retryable. A newer move may have replaced this
         // one while the repository was working, so only consume the matching undo.
         if lastMove == move { lastMove = nil }
-        await refreshAfterWrite(keepingMove: true)
+        await refreshAfterWrite(to: copy.printingID)
         return restored
     }
 
     func delete(_ copy: OwnedCardCopy) async throws {
+        let order = beginWrite()
         _ = try await update(copy, .delete)
-        await refreshAfterWrite()
+        await finishWrite(order, printingID: copy.printingID)
     }
 
     private func update(
@@ -262,10 +269,29 @@ final class CollectionModel {
         }
     }
 
-    private func refreshAfterWrite(keepingMove: Bool = false) async {
-        if !keepingMove { lastMove = nil }
-        // The transaction already succeeded. A display refresh failure must prompt a reload,
-        // never an invitation to repeat the write and add duplicate copies.
-        try? await reload()
+    private func beginWrite() -> Int {
+        writeOrder += 1
+        return writeOrder
+    }
+
+    private func finishWrite(_ order: Int, printingID: UUID, move: LastMove? = nil) async {
+        // A slow write on a previous screen cannot replace a later successful move.
+        // Failures leave the last successful action available for Undo.
+        if order > lastSuccessfulOrder {
+            lastSuccessfulOrder = order
+            lastMove = move
+        }
+        await refreshAfterWrite(to: printingID)
+    }
+
+    private func refreshAfterWrite(to printingID: UUID) async {
+        // A detail snapshot also refreshes the list. In-flight actions and loads
+        // already read the latest revision before enabling their controls again.
+        if let detail = visibleDetail, detail.printing.id == printingID, !detail.busy {
+            await detail.refreshAfterExternalChange()
+        } else {
+            // A failed read must never invite the user to repeat a committed write.
+            try? await reload()
+        }
     }
 }
