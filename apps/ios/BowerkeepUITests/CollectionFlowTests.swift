@@ -21,11 +21,27 @@ final class CollectionFlowTests: XCTestCase {
             populated ? "-BowerkeepExampleCollection" : "-BowerkeepExampleDeck"
         ]
         app.launch()
+        // launch() otherwise tries to terminate the previous test's foreground
+        // process, even when that test stopped partway through navigation.
+        addTeardownBlock { @MainActor in
+            Self.close(app)
+        }
         let tab = app.buttons["tab.collection"]
         let collection = try XCTUnwrap(tab.waitForExistence(timeout: 10) ? tab : nil, "Missing Collection tab")
         XCTAssertEqual(collection.label, "Collection")
         collection.tap()
         return app
+    }
+
+    @MainActor
+    private static func close(_ app: XCUIApplication) {
+        if app.state == .runningForeground {
+            XCUIDevice.shared.press(.home)
+            let suspended = app.wait(for: .runningBackgroundSuspended, timeout: 10)
+            XCTAssertTrue(suspended || app.state == .runningBackground)
+        }
+        if app.state != .notRunning { app.terminate() }
+        XCTAssertTrue(app.wait(for: .notRunning, timeout: 15))
     }
 
     @MainActor
@@ -186,21 +202,35 @@ final class CollectionFlowTests: XCTestCase {
         capture(app, "Similar copies")
         XCTAssertNotEqual(a.label, b.label)
         XCTAssertNotEqual(a.identifier, b.identifier)
-        let old = a.label.contains("1999") ? a : b
-        let new = a.label.contains("1999") ? b : a
-        for (row, year, frame) in [(old, "1999", "Frame 1997"), (new, "2026", "Frame 2015")] {
+        // The list is rebuilt after dismissing detail. Resolve each printing
+        // by its original ID, independent of its position in the new list.
+        let aIsOld = a.label.contains("1999")
+        let old = (aIsOld ? a : b).identifier
+        let new = (aIsOld ? b : a).identifier
+        for (identifier, year, frame) in [(old, "1999", "Frame 1997"), (new, "2026", "Frame 2015")] {
+            let row = app.buttons[identifier]
+            XCTAssertTrue(row.waitForExistence(timeout: 10))
             expect(row, contains: year)
-            XCTAssertTrue(row.label.contains(frame))
-            XCTAssertTrue(row.label.contains("Non-foil"))
-            XCTAssertTrue(row.label.contains("1 copy"))
+            let label = row.label
+            XCTAssertTrue(label.contains(frame))
+            XCTAssertTrue(label.contains("Non-foil"))
+            XCTAssertTrue(label.contains("1 copy"))
+            let id = try XCTUnwrap(identifier.split(separator: ".").last)
+            let shortID = "ID \(id.prefix(8))"
+            XCTAssertTrue(label.contains(shortID))
             tap(row)
             expect(app.staticTexts["detail.edition"], contains: year)
             expect(app.staticTexts["detail.edition"], contains: frame)
+            expect(app.staticTexts["detail.edition"], contains: shortID)
             let move = app.buttons["detail.move"]
             let ready = expectation(for: NSPredicate(format: "exists == true AND hittable == true"), evaluatedWith: move)
             wait(for: [ready], timeout: 10)
             XCTAssertTrue(move.isHittable)
             tap(app.buttons["detail.back"])
+            XCTAssertTrue(app.buttons["tab.collection"].waitForExistence(timeout: 15))
+            XCTAssertTrue(app.buttons["tab.collection"].isSelected)
+            XCTAssertTrue(rows.element(boundBy: 1).waitForExistence(timeout: 10))
+            XCTAssertEqual(rows.count, 2)
         }
         expect(app.staticTexts["collection.total"], contains: "2 physical copies")
     }
@@ -382,20 +412,23 @@ final class CollectionFlowTests: XCTestCase {
             let app = try launch(populated: true, arguments: ["-BowerkeepFixedRateDay"], zone: zone)
             tap(app.buttons["collection.row.TST.42"].firstMatch)
             expect(app.staticTexts["detail.rate"], contains: "2024-01-02")
-            app.terminate()
+            Self.close(app)
         }
     }
 
     @MainActor
     private func tap(_ element: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
-        guard element.waitForExistence(timeout: 10) else {
+        guard element.exists || element.waitForExistence(timeout: 10) else {
             capture(XCUIApplication(), "Missing control at line \(line)")
             XCTFail("Expected control did not appear at line \(line)", file: file, line: line)
             return
         }
         // The collection and manual entry controls appear before their local
         // data loads. Offscreen controls can still scroll into view on tap.
-        XCTAssertTrue(element.wait(for: \.isEnabled, toEqual: true, timeout: 10), file: file, line: line)
+        XCTAssertTrue(
+            element.isEnabled || element.wait(for: \.isEnabled, toEqual: true, timeout: 10),
+            file: file, line: line
+        )
         element.tap()
     }
 
