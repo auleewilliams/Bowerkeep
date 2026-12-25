@@ -6,11 +6,17 @@ protocol CollectionRepository: Sendable {
         to location: InventoryLocation, quantity: Int
     ) async throws -> [OwnedCardCopy]
     func update(_ id: UUID, _ change: CopyChange) async throws -> OwnedCardCopy
+    func update(_ id: UUID, _ change: CopyChange, matchingRevision: Int64?) async throws -> OwnedCardCopy
     func copies(of printingID: UUID?, includeDeleted: Bool) async throws -> [OwnedCardCopy]
     func groups(matching query: InventoryQuery) async throws -> [InventoryGroup]
     func createDeck(named name: String) async throws -> Deck
     func decks(includeDeleted: Bool) async throws -> [Deck]
     func deleteDeck(_ id: UUID) async throws
+}
+
+protocol SettingsRepository: Sendable {
+    func defaultCondition() async throws -> CardCondition
+    func setDefaultCondition(_ condition: CardCondition) async throws
 }
 
 enum CatalogError: Error, Equatable {

@@ -29,6 +29,10 @@
 		39F1AF3C697DD3E918AE5E58 /* ScryfallCatalog.swift in Sources */ = {isa = PBXBuildFile; fileRef = 52F9D15D30CE859B2F6DBBA8 /* ScryfallCatalog.swift */; };
 		409450E3A615899DC4CE0A04 /* PrintingCache.swift in Sources */ = {isa = PBXBuildFile; fileRef = AF6BFD62C9F627EF9AC43AF8 /* PrintingCache.swift */; };
 		169BD56DC794CC77275EF468 /* CollectionModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 11308A80D37AAD89303559AE /* CollectionModelTests.swift */; };
+		31CD1AC58281C489B175BF0A /* ScanningPreferences.swift in Sources */ = {isa = PBXBuildFile; fileRef = 977083CF98C4AC9654DC1CE9 /* ScanningPreferences.swift */; };
+		FE821DE71C28D47A1B508724 /* SettingsModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E3FFFDF522A8C8DFBDBA674 /* SettingsModel.swift */; };
+		DB4B953224A77BC8CEDBEC7E /* CollectionFilters.swift in Sources */ = {isa = PBXBuildFile; fileRef = 06A6F4FE4B4391A74682054F /* CollectionFilters.swift */; };
+		B7B00546A232AD2638B85A9F /* CollectionModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4CEC992A6F5BAAA26B76C752 /* CollectionModel.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -73,6 +77,10 @@
 		52F9D15D30CE859B2F6DBBA8 /* ScryfallCatalog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScryfallCatalog.swift; sourceTree = "<group>"; };
 		AF6BFD62C9F627EF9AC43AF8 /* PrintingCache.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PrintingCache.swift; sourceTree = "<group>"; };
 		11308A80D37AAD89303559AE /* CollectionModelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CollectionModelTests.swift; sourceTree = "<group>"; };
+		977083CF98C4AC9654DC1CE9 /* ScanningPreferences.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScanningPreferences.swift; sourceTree = "<group>"; };
+		7E3FFFDF522A8C8DFBDBA674 /* SettingsModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsModel.swift; sourceTree = "<group>"; };
+		06A6F4FE4B4391A74682054F /* CollectionFilters.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CollectionFilters.swift; sourceTree = "<group>"; };
+		4CEC992A6F5BAAA26B76C752 /* CollectionModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CollectionModel.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -146,10 +154,25 @@
 			sourceTree = "<group>";
 		};
 		C10000000000000000000005 /* Scan */ = {isa = PBXGroup; children = (); path = Scan; sourceTree = "<group>"; };
-		C10000000000000000000006 /* Collection */ = {isa = PBXGroup; children = (); path = Collection; sourceTree = "<group>"; };
+		C10000000000000000000006 /* Collection */ = {
+			isa = PBXGroup;
+			children = (
+				06A6F4FE4B4391A74682054F /* CollectionFilters.swift */,
+				4CEC992A6F5BAAA26B76C752 /* CollectionModel.swift */,
+			);
+			path = Collection;
+			sourceTree = "<group>";
+		};
 		C10000000000000000000007 /* Decks */ = {isa = PBXGroup; children = (); path = Decks; sourceTree = "<group>"; };
 		C10000000000000000000008 /* Value */ = {isa = PBXGroup; children = (); path = Value; sourceTree = "<group>"; };
-		C10000000000000000000009 /* Settings */ = {isa = PBXGroup; children = (); path = Settings; sourceTree = "<group>"; };
+		C10000000000000000000009 /* Settings */ = {
+			isa = PBXGroup;
+			children = (
+				7E3FFFDF522A8C8DFBDBA674 /* SettingsModel.swift */,
+			);
+			path = Settings;
+			sourceTree = "<group>";
+		};
 		C1000000000000000000000A /* Shared */ = {
 			isa = PBXGroup;
 			children = (
@@ -179,6 +202,7 @@
 				74BDCD327526D3AC494A9892 /* PhysicalCopies.swift */,
 				BF101DD1C8C55A7776BF69DA /* Migrations.swift */,
 				AF6BFD62C9F627EF9AC43AF8 /* PrintingCache.swift */,
+				977083CF98C4AC9654DC1CE9 /* ScanningPreferences.swift */,
 			);
 			path = Persistence;
 			sourceTree = "<group>";
@@ -370,6 +394,10 @@
 				039F650C8960ED7089E62FC3 /* CatalogCache.swift in Sources */,
 				39F1AF3C697DD3E918AE5E58 /* ScryfallCatalog.swift in Sources */,
 				409450E3A615899DC4CE0A04 /* PrintingCache.swift in Sources */,
+				31CD1AC58281C489B175BF0A /* ScanningPreferences.swift in Sources */,
+				FE821DE71C28D47A1B508724 /* SettingsModel.swift in Sources */,
+				DB4B953224A77BC8CEDBEC7E /* CollectionFilters.swift in Sources */,
+				B7B00546A232AD2638B85A9F /* CollectionModel.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

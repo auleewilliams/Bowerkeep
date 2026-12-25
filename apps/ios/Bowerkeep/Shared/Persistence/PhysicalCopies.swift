@@ -41,9 +41,16 @@ extension AppDatabase {
     }
 
     func update(_ id: UUID, _ change: CopyChange) throws -> OwnedCardCopy {
+        try update(id, change, matchingRevision: nil)
+    }
+
+    func update(_ id: UUID, _ change: CopyChange, matchingRevision: Int64?) throws -> OwnedCardCopy {
         try store.write { db in
             let original = try Self.copy(id, in: db)
             guard original.sync.deletedAt == nil else { throw InventoryError.missingCopy }
+            if let matchingRevision, original.sync.revision != matchingRevision {
+                throw InventoryError.staleCopy
+            }
             let now = max(Date.now, original.sync.modifiedAt).timeIntervalSinceReferenceDate
             var location = original.location
             var commander = original.isCommander
@@ -56,6 +63,13 @@ extension AppDatabase {
                 if let deckID = destination.deckID { _ = try Self.liveDeck(deckID, in: db) }
                 if destination != location { commander = false }
                 location = destination
+            case let .undoMove(destination, wasCommander):
+                // The original deck may have been removed or the copy edited while the toast was visible.
+                guard matchingRevision != nil else { throw InventoryError.staleCopy }
+                guard !wasCommander || destination.deckID != nil else { throw InventoryError.invalidLocation }
+                if let deckID = destination.deckID { _ = try Self.liveDeck(deckID, in: db) }
+                location = destination
+                commander = wasCommander
             case let .edit(newFinish, newCondition):
                 let card = try InventoryRows.printing(id: original.printingID, in: db)
                 guard card.finishes.contains(newFinish) else { throw InventoryError.unsupportedFinish }

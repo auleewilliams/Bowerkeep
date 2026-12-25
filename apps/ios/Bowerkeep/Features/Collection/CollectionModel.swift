@@ -1,0 +1,120 @@
+import Foundation
+import Observation
+
+/// Grouped rows drive browsing. A detail action always carries one physical copy and its revision.
+@MainActor @Observable
+final class CollectionModel {
+    private struct LastMove {
+        let original: OwnedCardCopy
+        let revision: Int64
+    }
+
+    private let repository: any CollectionRepository
+    private let unitValue: (InventoryGroup) -> Int64?
+    private var groups: [InventoryGroup] = []
+    private var lastMove: LastMove?
+    @ObservationIgnored private var refreshID = UUID()
+    private(set) var decks: [Deck] = []
+    private(set) var copyCount = 0
+    private(set) var printingCount = 0
+    private(set) var setCodes: [String] = []
+    private(set) var needsRefresh = false
+    var filters = CollectionFilters()
+    var threshold: Int64 = 2_000
+
+    init(
+        repository: any CollectionRepository,
+        unitValue: @escaping (InventoryGroup) -> Int64? = { _ in nil }
+    ) {
+        self.repository = repository
+        self.unitValue = unitValue
+    }
+
+    var rows: [InventoryGroup] {
+        guard filters != CollectionFilters() else { return groups }
+        return groups.filter { group in
+            let cents = filters.quick == .highValue ? unitValue(group) : nil
+            return filters.matches(group, audMinorUnits: cents, threshold: threshold)
+        }
+    }
+
+    var visibleCount: Int { rows.reduce(0) { $0 + $1.quantity } }
+    var canUndoMove: Bool { lastMove != nil }
+
+    func reload() async throws {
+        let token = UUID()
+        refreshID = token
+        do {
+            let latest = try await repository.groups(matching: .init())
+            let locations = try await repository.decks(includeDeleted: false)
+            guard refreshID == token else { return }
+            groups = latest
+            decks = locations
+            copyCount = latest.reduce(0) { $0 + $1.quantity }
+            printingCount = Set(latest.map(\.printing.id)).count
+            setCodes = Set(latest.map { $0.printing.setCode.uppercased() }).sorted()
+            needsRefresh = false
+        } catch {
+            guard refreshID == token else { return }
+            needsRefresh = true
+            throw error
+        }
+    }
+
+    func copies(of printingID: UUID) async throws -> [OwnedCardCopy] {
+        try await repository.copies(of: printingID, includeDeleted: false)
+    }
+
+    func add(
+        _ printing: CardPrinting, finish: CardFinish, condition: CardCondition,
+        to location: InventoryLocation, quantity: Int
+    ) async throws -> [OwnedCardCopy] {
+        let added = try await repository.add(
+            printing, finish: finish, condition: condition, to: location, quantity: quantity
+        )
+        await refreshAfterWrite()
+        return added
+    }
+
+    func edit(_ copy: OwnedCardCopy, finish: CardFinish, condition: CardCondition) async throws -> OwnedCardCopy {
+        let changed = try await repository.update(
+            copy.id, .edit(finish: finish, condition: condition), matchingRevision: copy.sync.revision
+        )
+        await refreshAfterWrite()
+        return changed
+    }
+
+    func move(_ copy: OwnedCardCopy, to destination: InventoryLocation) async throws -> OwnedCardCopy {
+        guard destination != copy.location else { return copy }
+        let changed = try await repository.update(copy.id, .move(destination), matchingRevision: copy.sync.revision)
+        lastMove = LastMove(original: copy, revision: changed.sync.revision)
+        await refreshAfterWrite(keepingMove: true)
+        return changed
+    }
+
+    func dismissUndo() {
+        lastMove = nil
+    }
+
+    func undoMove() async throws {
+        guard let lastMove else { return }
+        dismissUndo()
+        let copy = lastMove.original
+        _ = try await repository.update(
+            copy.id, .undoMove(to: copy.location, commander: copy.isCommander), matchingRevision: lastMove.revision
+        )
+        await refreshAfterWrite()
+    }
+
+    func delete(_ copy: OwnedCardCopy) async throws {
+        _ = try await repository.update(copy.id, .delete, matchingRevision: copy.sync.revision)
+        await refreshAfterWrite()
+    }
+
+    private func refreshAfterWrite(keepingMove: Bool = false) async {
+        if !keepingMove { dismissUndo() }
+        // The transaction already succeeded. A display refresh failure must prompt a reload,
+        // never an invitation to repeat the write and add duplicate copies.
+        try? await reload()
+    }
+}

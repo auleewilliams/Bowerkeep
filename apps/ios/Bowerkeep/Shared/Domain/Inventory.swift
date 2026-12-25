@@ -67,6 +67,7 @@ struct Deck: Identifiable, Hashable, Sendable {
 
 enum CopyChange: Sendable {
     case move(InventoryLocation)
+    case undoMove(to: InventoryLocation, commander: Bool)
     case edit(finish: CardFinish, condition: CardCondition)
     case commander(Bool)
     case delete
@@ -77,6 +78,7 @@ enum InventoryError: Error, Equatable {
     case invalidQuantity
     case invalidDeckName
     case missingCopy
+    case staleCopy
     case unsupportedFinish
     case invalidPrinting
     case invalidRecord
