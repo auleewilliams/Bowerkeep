@@ -368,6 +368,59 @@ struct CollectionModelTests {
         #expect(model.decks.map(\.id) == [deck.id])
     }
 
+    @Test(arguments: ["move", "edit", "undo"])
+    func aMissedDetailRefreshCannotRearmTheGroupFromBeforeTheWrite(change: String) async throws {
+        let store = try AppDatabase()
+        let deck = try await store.createDeck(named: "Fog bank")
+        let card = CardPrinting.fixture()
+        let added = try await store.add(card, finish: .nonfoil, condition: .played, to: .collection, quantity: 1)
+        let original = try #require(added.first)
+        let other = try await store.add(
+            card, finish: .nonfoil, condition: .played,
+            to: change == "undo" ? .deck(deck.id) : .collection, quantity: 1
+        )
+        let repository = SplitReadRepository(store: store, deckID: deck.id)
+        let model = CollectionModel(repository: repository)
+        try await model.reload()
+        let group = try #require(model.rows.first { $0.location == .collection })
+        let detail = CopyDetailModel(collection: model, group: group)
+        await detail.load()
+        detail.select(original.id)
+        if change == "undo" {
+            await detail.move(to: .deck(deck.id))
+            #expect(detail.canUndoMove)
+        }
+
+        await repository.failNextDetailRead()
+        switch change {
+        case "move": await detail.move(to: .deck(deck.id))
+        case "edit": await detail.edit(finish: .foil, condition: .damaged)
+        default: await detail.undoMove()
+        }
+        #expect(detail.notice == .reload)
+        #expect(detail.actionTarget == nil)
+        let committed = try await store.copies(of: card.id, includeDeleted: false)
+        let updated = try #require(committed.first { $0.id == original.id })
+        #expect(updated.sync.revision == original.sync.revision + (change == "undo" ? 2 : 1))
+        let expectedLocation: InventoryLocation = change == "move" ? .deck(deck.id) : .collection
+        let expectedFinish: CardFinish = change == "edit" ? .foil : .nonfoil
+        #expect(updated.location == expectedLocation)
+        #expect(updated.finish == expectedFinish)
+        _ = try await store.update(original.id, .delete)
+
+        await detail.load()
+        #expect(detail.copies == other)
+        #expect(detail.actionTarget == nil)
+        #expect(!detail.canUndoMove)
+        await detail.delete()
+        let retained = try await store.copies(of: card.id, includeDeleted: false)
+        #expect(retained == other)
+        #expect(model.copyCount == 1)
+        let remaining = try #require(other.first)
+        detail.select(remaining.id)
+        #expect(detail.actionTarget == remaining)
+    }
+
     @Test func delayedInitialSettingsLoadCannotOverwriteANewerPreference() async throws {
         let preferences = DelayedPreferences()
         let model = SettingsModel(preferences: preferences)
@@ -413,6 +466,9 @@ private actor SplitReadRepository: CollectionRepository {
     private let store: AppDatabase
     private let deckID: UUID
     private(set) var splitReads = 0
+    private var failDetail = false
+
+    func failNextDetailRead() { failDetail = true }
 
     init(store: AppDatabase, deckID: UUID) {
         self.store = store
@@ -422,7 +478,11 @@ private actor SplitReadRepository: CollectionRepository {
     func inventorySnapshot(
         includingCopiesOf printingID: UUID?
     ) async throws -> (groups: [InventoryGroup], decks: [Deck], copies: [OwnedCardCopy]) {
-        try await store.inventorySnapshot(includingCopiesOf: printingID)
+        if printingID != nil, failDetail {
+            failDetail = false
+            throw InventoryError.invalidRecord
+        }
+        return try await store.inventorySnapshot(includingCopiesOf: printingID)
     }
 
     func groups(matching query: InventoryQuery) async throws -> [InventoryGroup] {
@@ -443,8 +503,9 @@ private actor SplitReadRepository: CollectionRepository {
     ) throws -> [OwnedCardCopy] { throw InventoryError.invalidRecord }
 
     func update(_ id: UUID, _ change: CopyChange) throws -> OwnedCardCopy { throw InventoryError.invalidRecord }
-    func update(_ id: UUID, _ change: CopyChange, matchingRevision: Int64?) throws -> OwnedCardCopy {
-        throw InventoryError.invalidRecord
+    func update(_ id: UUID, _ change: CopyChange, matchingRevision: Int64?) async throws -> OwnedCardCopy {
+        guard let matchingRevision else { throw InventoryError.staleCopy }
+        return try await store.update(id, change, matchingRevision: matchingRevision)
     }
 
     func copies(of printingID: UUID?, includeDeleted: Bool) throws -> [OwnedCardCopy] {

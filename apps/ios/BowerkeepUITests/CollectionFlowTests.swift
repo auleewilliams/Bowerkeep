@@ -102,6 +102,39 @@ final class CollectionFlowTests: XCTestCase {
     }
 
     @MainActor
+    func testManualAdditionDistinguishesPrintingsSharingACollectorNumber() throws {
+        let app = try launch(arguments: ["-BowerkeepSimilarPrintings"])
+        tap(app.buttons["collection.add"])
+        let field = app.textFields["search.query"]
+        tap(field)
+        field.typeText("Quiet Arch")
+        tap(app.buttons["search.submit"])
+        let choices = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'search.choose.WLD.74'"))
+        XCTAssertTrue(choices.element(boundBy: 1).waitForExistence(timeout: 5))
+        XCTAssertEqual(choices.count, 2)
+        capture(app, "Similar printings")
+        let first = choices.element(boundBy: 0)
+        let second = choices.element(boundBy: 1)
+        XCTAssertNotEqual(first.identifier, second.identifier)
+        XCTAssertNotEqual(first.label, second.label)
+        let old = first.label.contains("1999") ? first : second
+        let new = first.label.contains("1999") ? second : first
+        XCTAssertTrue(old.label.contains("1999"))
+        XCTAssertTrue(old.label.contains("Frame 1997"))
+        XCTAssertTrue(old.label.contains("Non-foil"))
+        XCTAssertTrue(new.label.contains("2026"))
+        XCTAssertTrue(new.label.contains("Frame 2015"))
+        XCTAssertTrue(new.label.contains("Foil"))
+        tap(new)
+        expect(app.buttons["entry.finish"], contains: "Foil")
+        tap(app.buttons["entry.save"])
+        let row = app.buttons["collection.row.WLD.74"]
+        expect(row, contains: "1 copy")
+        XCTAssertTrue(row.label.contains("Foil"))
+        XCTAssertFalse(row.label.contains("Non-foil"))
+    }
+
+    @MainActor
     func testEditAndDeleteAffectOnlyTheSelectedPhysicalCopy() throws {
         let app = try launch(populated: true)
         let row = app.buttons["collection.row.TST.42"].firstMatch

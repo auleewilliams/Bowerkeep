@@ -16,6 +16,18 @@ enum ExampleCollection {
         let river = SimulatedCatalog().printing
         try await store.cachePrintings([river], alias: nil, at: .now)
         try await populate(store, river: river, arguments: arguments)
+        if arguments.contains("-BowerkeepSimilarPrintings") {
+            let oracle = UUID()
+            let variants = [1999, 2026].map { year in
+                CardPrinting(
+                    id: UUID(), oracleID: oracle, name: "Quiet Arch", setCode: "WLD", setName: "Wild lands",
+                    collectorNumber: "74", language: "en", typeLine: "Land",
+                    finishes: year == 1999 ? [.nonfoil] : [.foil], imageURL: nil,
+                    releaseYear: year, frame: year == 1999 ? "1997" : "2015"
+                )
+            }
+            try await store.cachePrintings(variants, alias: nil, at: .now)
+        }
         // Only this disposable in-memory writer can be used for the failure fixtures.
         if arguments.contains("-BowerkeepUnreadableExample") {
             try await memory.write { db in
