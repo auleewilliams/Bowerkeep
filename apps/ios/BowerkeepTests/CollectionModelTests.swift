@@ -347,6 +347,27 @@ struct CollectionModelTests {
         #expect(model.decks.map(\.id) == [deck.id])
     }
 
+    @Test func detailReadingUsesOneAtomicInventorySnapshot() async throws {
+        let store = try AppDatabase()
+        let deck = try await store.createDeck(named: "Morning mist")
+        let card = CardPrinting.fixture()
+        let added = try await store.add(card, finish: .foil, condition: .played, to: .deck(deck.id), quantity: 1)
+        let repository = SplitReadRepository(store: store, deckID: deck.id)
+        let model = CollectionModel(repository: repository)
+        try await model.reload()
+        let group = try #require(model.rows.first)
+        let detail = CopyDetailModel(collection: model, group: group)
+        await detail.load()
+        let splitReads = await repository.splitReads
+        #expect(splitReads == 0)
+        #expect(detail.notice == nil)
+        #expect(detail.selected == added.first)
+        #expect(detail.copies == added)
+        #expect(model.count(at: .deck(deck.id)) == detail.copies.count)
+        #expect(model.rows.map(\.quantity) == [1])
+        #expect(model.decks.map(\.id) == [deck.id])
+    }
+
     @Test func delayedInitialSettingsLoadCannotOverwriteANewerPreference() async throws {
         let preferences = DelayedPreferences()
         let model = SettingsModel(preferences: preferences)
@@ -426,7 +447,10 @@ private actor SplitReadRepository: CollectionRepository {
         throw InventoryError.invalidRecord
     }
 
-    func copies(of printingID: UUID?, includeDeleted: Bool) throws -> [OwnedCardCopy] { throw InventoryError.invalidRecord }
+    func copies(of printingID: UUID?, includeDeleted: Bool) throws -> [OwnedCardCopy] {
+        splitReads += 1
+        throw InventoryError.invalidRecord
+    }
     func createDeck(named name: String) throws -> Deck { throw InventoryError.invalidRecord }
     func deleteDeck(_ id: UUID) throws { throw InventoryError.invalidRecord }
 }

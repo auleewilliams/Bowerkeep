@@ -64,9 +64,12 @@ jobs:
           PY
 
       - name: Run all unit and UI tests
+        # Leave time for diagnostics and both artifact uploads if the simulator stalls.
+        timeout-minutes: 30
         run: |
           xcodebuild -project "$PROJECT" -scheme "$SCHEME" -configuration Debug \
             -destination "$DESTINATION" -parallel-testing-enabled NO \
+            -test-timeouts-enabled YES \
             -resultBundlePath Bowerkeep.xcresult test
 
       - name: Compile unsigned Release for iPhone

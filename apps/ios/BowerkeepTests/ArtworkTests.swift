@@ -115,3 +115,94 @@ struct ArtworkTests {
         #expect(requests.isEmpty)
     }
 }
+
+/// Suspends only the artwork request. The timeout is a failure guard, not the
+/// synchronization between the reader, cancellation and the scripted response.
+private actor HeldArtwork: HTTPTransport {
+    private let pixels: Data
+    private let started = AsyncStream<Void>.makeStream()
+    private let released = AsyncStream<Void>.makeStream()
+    private let finished = AsyncStream<Void>.makeStream()
+    private(set) var count = 0
+    private(set) var wasCancelled = false
+    private(set) var timedOut = false
+
+    init(_ pixels: Data) { self.pixels = pixels }
+
+    func send(_ request: URLRequest) async throws -> HTTPResponse {
+        count += 1
+        started.continuation.finish()
+        let timeout = Task {
+            try await Task.sleep(for: .seconds(5))
+            timedOut = true
+            released.continuation.finish()
+        }
+        defer {
+            timeout.cancel()
+            finished.continuation.finish()
+        }
+        for await _ in released.stream {}
+        wasCancelled = Task.isCancelled
+        try Task.checkCancellation()
+        return HTTPResponse(status: 200, body: pixels, retryAfter: nil)
+    }
+
+    func waitForStart() async { for await _ in started.stream {} }
+    func waitForCompletion() async { for await _ in finished.stream {} }
+    func finish() { released.continuation.finish() }
+}
+
+private extension CatalogArtworkCache {
+    /// Enqueue cancellation on this same actor. The second read joins the
+    /// download synchronously before it suspends to wait for the response.
+    func join(_ printing: CardPrinting, thenCancel first: Task<Data?, Never>) async -> Data? {
+        Task { cancelReader(first) }
+        return await artwork(for: printing)
+    }
+
+    private func cancelReader(_ task: Task<Data?, Never>) { task.cancel() }
+}
+
+extension ArtworkTests {
+    @Test func leavingTheLastArtworkViewCancelsTheSharedNetworkRequest() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let printing = card(UUID(), url: URL(string: "https://cards.scryfall.io/front.jpg"))
+        let stub = HeldArtwork(syntheticPixels())
+        let cache = CatalogArtworkCache(directory: root, transport: stub)
+        let viewer = Task { await cache.artwork(for: printing) }
+        await stub.waitForStart()
+        viewer.cancel()
+        let abandoned = await viewer.value
+        await stub.waitForCompletion()
+        let cancelled = await stub.wasCancelled
+        let timedOut = await stub.timedOut
+        #expect(abandoned == nil)
+        #expect(cancelled)
+        #expect(!timedOut)
+        #expect(!FileManager.default.fileExists(atPath: root.path))
+    }
+
+    @Test func leavingOneArtworkViewCannotCancelAnotherReadersDownload() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let printing = card(UUID(), url: URL(string: "https://cards.scryfall.io/front.jpg"))
+        let pixels = syntheticPixels()
+        let stub = HeldArtwork(pixels)
+        let cache = CatalogArtworkCache(directory: root, transport: stub)
+        let first = Task { await cache.artwork(for: printing) }
+        await stub.waitForStart()
+        let remaining = Task { await cache.join(printing, thenCancel: first) }
+        let abandoned = await first.value
+        await stub.finish()
+        let kept = await remaining.value
+        let count = await stub.count
+        let cancelled = await stub.wasCancelled
+        let timedOut = await stub.timedOut
+        #expect(abandoned == nil)
+        #expect(kept == pixels)
+        #expect(count == 1)
+        #expect(!cancelled)
+        #expect(!timedOut)
+    }
+}
