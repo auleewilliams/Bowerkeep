@@ -1,0 +1,180 @@
+import Foundation
+import GRDB
+import Testing
+@testable import Bowerkeep
+
+@Suite(.timeLimit(.minutes(2)))
+@MainActor
+struct DeckModelTests {
+    private func basic(_ name: String, type: String = "Basic Land — Island") -> CardPrinting {
+        CardPrinting(
+            id: UUID(), oracleID: UUID(), name: name, setCode: "TST", setName: "Example",
+            collectorNumber: "9", language: "en", typeLine: type, finishes: [.nonfoil], imageURL: nil
+        )
+    }
+
+    @Test func namesPreserveIdentityAndRejectEmptyOrStaleEdits() async throws {
+        let store = try AppDatabase()
+        let model = DeckModel(repository: store)
+        await model.reload()
+        #expect(model.hasSnapshot && model.decks.isEmpty)
+        await #expect(throws: InventoryError.invalidDeckName) { try await model.create(" \n ") }
+        let first = try await model.create("  Summer rain  ")
+        #expect(first.name == "Summer rain")
+        let second = try await model.create(first.name)
+        let names = Set(model.decks.map(\.label))
+        #expect(names == ["Summer rain (deck 1)", "Summer rain (deck 2)"])
+        await #expect(throws: InventoryError.invalidDeckName) { try await model.rename(first, to: "\t") }
+        let renamed = try await model.rename(first, to: " Mist on the hill\n")
+        #expect(renamed.id == first.id)
+        #expect(renamed.name == "Mist on the hill")
+        #expect(renamed.sync.revision == first.sync.revision + 1)
+        #expect(renamed.sync.originDeviceID == first.sync.originDeviceID)
+        #expect(renamed.sync.createdAt == first.sync.createdAt)
+        #expect(renamed.sync.modifiedAt >= first.sync.modifiedAt)
+        #expect(model.deck(second.id)?.label == second.name)
+        await #expect(throws: DeckError.staleDeck) { try await model.rename(first, to: "Out of date") }
+        await #expect(throws: DeckError.staleDeck) { try await model.delete(first) }
+        let reopened = DeckModel(repository: store)
+        await reopened.reload()
+        #expect(reopened.deck(first.id)?.deck == renamed)
+        #expect(reopened.deck(second.id)?.deck == second)
+    }
+
+    @Test func movingAndMarkingAlwaysUseOneCurrentCopyIncludingTwoCommanders() async throws {
+        let store = try AppDatabase()
+        let one = try await store.createDeck(named: "Dawn")
+        let two = try await store.createDeck(named: "Dusk")
+        let original = try await store.add(
+            .fixture(), finish: .foil, condition: .played, to: .collection, quantity: 3
+        )
+        let model = DeckModel(repository: store)
+        await model.reload()
+        let first = try #require(model.available.first)
+        try await model.move(first, to: .deck(one.id))
+        let second = try #require(model.available.first)
+        try await model.move(second, to: .deck(one.id))
+        let allocated = try #require(model.deck(one.id))
+        #expect(allocated.cards.count == 2)
+        #expect(model.available.count == 1)
+        for card in allocated.cards { try await model.markCommander(card, enabled: true) }
+        let commanders = try #require(model.deck(one.id))
+        #expect(commanders.commanderCount == 2)
+        #expect(commanders.cards.count == 2)
+        #expect(commanders.countWarning == "2 cards · 98 short of 100")
+        #expect(commanders.duplicates.map(\.quantity) == [2])
+        let marked = try #require(commanders.cards.first)
+        try await model.markCommander(marked, enabled: false)
+        #expect(model.deck(one.id)?.commanderCount == 1)
+        let remaining = try #require(model.deck(one.id)?.cards.first)
+        #expect(remaining.copy.isCommander)
+        try await model.move(remaining, to: .deck(two.id))
+        #expect(model.deck(one.id)?.cards.count == 1)
+        #expect(model.deck(one.id)?.commanderCount == 0)
+        #expect(model.deck(two.id)?.cards.first?.id == remaining.id)
+        #expect(model.deck(two.id)?.commanderCount == 0)
+        await #expect(throws: InventoryError.staleCopy) { try await model.move(remaining, to: .collection) }
+        await #expect(throws: InventoryError.staleCopy) { try await model.markCommander(remaining, enabled: true) }
+        let after = try await store.copies(of: nil, includeDeleted: true)
+        #expect(after.count == original.count)
+        #expect(Set(after.map(\.id)) == Set(original.map(\.id)))
+        #expect(after.filter { $0.location == .deck(two.id) }.map(\.id) == [remaining.id])
+        #expect(after.allSatisfy { $0.finish == .foil && $0.condition == .played && !$0.isCommander })
+    }
+
+    @Test func sizeWarningsCountCommandersAndNeverPreventChanges() async throws {
+        let store = try AppDatabase()
+        let model = DeckModel(repository: store)
+        let deck = try await model.create("Snowfall")
+        #expect(model.deck(deck.id)?.countWarning == "0 cards · 100 short of 100")
+        let snow = basic("Snow Island", type: "Basic Snow Land — Island")
+        _ = try await store.add(snow, finish: .nonfoil, condition: .nearMint, to: .deck(deck.id), quantity: 99)
+        await model.reload()
+        #expect(model.deck(deck.id)?.countWarning == "99 cards · 1 short of 100")
+        let leader = try await store.add(
+            .fixture(), finish: .nonfoil, condition: .damaged, to: .collection, quantity: 1
+        )
+        await model.reload()
+        let card = try #require(model.available.first)
+        try await model.move(card, to: .deck(deck.id))
+        let moved = try #require(model.deck(deck.id)?.cards.first { $0.id == leader.first?.id })
+        try await model.markCommander(moved, enabled: true)
+        let full = try #require(model.deck(deck.id))
+        #expect(full.cards.count == 100)
+        #expect(full.commanderCount == 1)
+        #expect(full.countWarning == nil)
+        #expect(full.duplicates.isEmpty)
+        _ = try await store.add(snow, finish: .nonfoil, condition: .played, to: .deck(deck.id), quantity: 1)
+        await model.reload()
+        #expect(model.deck(deck.id)?.countWarning == "101 cards · 1 over 100")
+        let commander = try #require(model.deck(deck.id)?.cards.first)
+        try await model.move(commander, to: .collection)
+        #expect(model.deck(deck.id)?.countWarning == nil)
+        #expect(model.deck(deck.id)?.commanderCount == 0)
+        #expect(model.available.first?.id == commander.id)
+        #expect(model.available.first?.copy.isCommander == false)
+    }
+
+    @Test func duplicatesSpanEditionsFinishesAndConditionsButOnlyForNonBasicNamesInOneDeck() async throws {
+        let store = try AppDatabase()
+        let deck = try await store.createDeck(named: "Orchard")
+        let other = try await store.createDeck(named: "Forest")
+        let here = InventoryLocation.deck(deck.id)
+        let a = CardPrinting.fixture(name: "Raven’s Wing", setCode: "AAA")
+        let b = CardPrinting.fixture(name: "RAVEN'S WING", setCode: "BBB")
+        _ = try await store.add(a, finish: .foil, condition: .nearMint, to: here, quantity: 1)
+        _ = try await store.add(b, finish: .nonfoil, condition: .damaged, to: here, quantity: 2)
+        _ = try await store.add(a, finish: .foil, condition: .played, to: .collection, quantity: 1)
+        _ = try await store.add(a, finish: .foil, condition: .played, to: .deck(other.id), quantity: 1)
+        _ = try await store.add(basic("Still Lake"), finish: .nonfoil, condition: .nearMint, to: here, quantity: 3)
+        let land = basic("Sea Gate", type: "Land — Island")
+        _ = try await store.add(land, finish: .nonfoil, condition: .played, to: here, quantity: 2)
+        let model = DeckModel(repository: store)
+        await model.reload()
+        let result = try #require(model.deck(deck.id))
+        #expect(result.duplicates.map(\.quantity) == [3, 2])
+        #expect(result.duplicates.last?.name == land.name)
+        #expect(result.cards.count == 8)
+        #expect(model.deck(other.id)?.duplicates.isEmpty == true)
+        #expect(model.available.count == 1)
+    }
+
+    @Test func deletionReturnsEveryLiveCopyAndClearsFlagsWithoutResurrectingTombstones() async throws {
+        let queue = try DatabaseQueue()
+        let store = try AppDatabase(store: queue)
+        let model = DeckModel(repository: store)
+        let deck = try await model.create("Echo")
+        let other = try await model.create("Island")
+        let copies = try await store.add(
+            .fixture(), finish: .foil, condition: .played, to: .deck(deck.id), quantity: 3
+        )
+        let preserved = try await store.add(
+            .fixture(), finish: .nonfoil, condition: .nearMint, to: .deck(other.id), quantity: 1
+        )
+        let marked = try await store.update(copies[0].id, .commander(true))
+        let deleted = try await store.update(copies[1].id, .delete)
+        await model.reload()
+        try await queue.write { db in
+            try db.execute(sql: """
+                CREATE TRIGGER haltDeletion BEFORE UPDATE OF deletedAt ON decks
+                BEGIN SELECT RAISE(ABORT, 'simulated interruption'); END
+                """)
+        }
+        await #expect(throws: DatabaseError.self) { try await model.delete(deck) }
+        #expect(model.deck(deck.id)?.commanderCount == 1)
+        #expect(model.available.isEmpty)
+        let unchanged = try await store.copies(of: nil, includeDeleted: true)
+        #expect(unchanged.contains(marked))
+        try await queue.write { try $0.execute(sql: "DROP TRIGGER haltDeletion") }
+        try await model.delete(deck)
+        #expect(model.deck(deck.id) == nil)
+        #expect(Set(model.available.map(\.id)) == [copies[0].id, copies[2].id])
+        #expect(model.available.allSatisfy { !$0.copy.isCommander })
+        #expect(model.deck(other.id)?.cards.map(\.copy) == preserved)
+        let history = try await store.copies(of: nil, includeDeleted: true)
+        #expect(history.count == 4 && history.contains(deleted))
+        let allDecks = try await store.decks(includeDeleted: true)
+        #expect(allDecks.first { $0.id == deck.id }?.sync.deletedAt != nil)
+        await #expect(throws: InventoryError.invalidLocation) { try await model.rename(deck, to: "Gone") }
+    }
+}
