@@ -2,21 +2,27 @@ import SwiftUI
 
 @main
 struct BowerkeepApp: App {
-    @State private var services: AppServices?
-
     var body: some Scene {
         WindowGroup {
-            ContentView()
-                .task {
-                    #if !targetEnvironment(simulator)
-                    let environment = ProcessInfo.processInfo.environment
-                    guard services == nil, environment["XCTestConfigurationFilePath"] == nil,
-                          environment["XCTestBundlePath"] == nil, environment["BOWERKEEP_UI_TEST"] != "1",
-                          let opened = try? await AppServices.open() else { return }
-                    services = opened
-                    await opened.refreshOnLaunch()
-                    #endif
-                }
+            #if DEBUG
+            if useSimulatedScanner {
+                CameraFlow.simulator(arguments: ProcessInfo.processInfo.arguments)
+            } else {
+                ContentView(openServices: AppServices.open)
+            }
+            #else
+            ContentView(openServices: AppServices.open)
+            #endif
         }
     }
+
+    #if DEBUG
+    private var useSimulatedScanner: Bool {
+        #if targetEnvironment(simulator)
+        true
+        #else
+        DeviceAuthorization.isTestLaunch(ProcessInfo.processInfo.environment)
+        #endif
+    }
+    #endif
 }
