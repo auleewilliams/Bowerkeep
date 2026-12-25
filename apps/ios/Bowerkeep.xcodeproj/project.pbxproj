@@ -39,6 +39,7 @@
 		76D68CD5840A14598DA89ADC /* CardTextParserTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C605B747696B3E15E3D32AE /* CardTextParserTests.swift */; };
 		8B00F11FA43CBDA1BE021267 /* OCREvidence.swift in Sources */ = {isa = PBXBuildFile; fileRef = E846E969CDA1AD2B940E1461 /* OCREvidence.swift */; };
 		9196A22555CD579DD939DC28 /* CardTextParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4E7AEFBE6E52714DD2C0FB40 /* CardTextParser.swift */; };
+		26A1A12CA42CEAC868AFCD17 /* PrintingResolverTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 34DE9B6934C68333CAB10C9D /* PrintingResolverTests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -93,6 +94,7 @@
 		5C605B747696B3E15E3D32AE /* CardTextParserTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CardTextParserTests.swift; sourceTree = "<group>"; };
 		E846E969CDA1AD2B940E1461 /* OCREvidence.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OCREvidence.swift; sourceTree = "<group>"; };
 		4E7AEFBE6E52714DD2C0FB40 /* CardTextParser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CardTextParser.swift; sourceTree = "<group>"; };
+		34DE9B6934C68333CAB10C9D /* PrintingResolverTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PrintingResolverTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -233,6 +235,7 @@
 				DFC8E7A42511ED86B7C1327D /* CatalogCacheTests.swift */,
 				ACD35A2A0C456FEF352CD1E0 /* ValuationTests.swift */,
 				5C605B747696B3E15E3D32AE /* CardTextParserTests.swift */,
+				34DE9B6934C68333CAB10C9D /* PrintingResolverTests.swift */,
 			);
 			path = BowerkeepTests;
 			sourceTree = "<group>";
@@ -422,6 +425,7 @@
 				F05CAC785D5AAC5924B738A9 /* CatalogCacheTests.swift in Sources */,
 				CAB224D260E5647DBDF06685 /* ValuationTests.swift in Sources */,
 				76D68CD5840A14598DA89ADC /* CardTextParserTests.swift in Sources */,
+				26A1A12CA42CEAC868AFCD17 /* PrintingResolverTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
