@@ -18,7 +18,7 @@ enum CardTextParser {
                 // Vision may put a final digit or suffix in a separate observation.
                 // Never guess its position by joining separate lines.
                 if collectors.isEmpty, unmarkedEdition(text) == nil,
-                   isCollectorContinuation(text.drop(while: \.isWhitespace)) {
+                   isCollectorContinuation(text.drop(while: \.isWhitespace)) || hasDetachedNumeratorPrefix(text[...]) {
                     fragments.append(line)
                 }
                 readEdition(text, excluding: collectors, from: line, into: &card)
@@ -105,14 +105,16 @@ enum CardTextParser {
     private static func isCollectorContinuation(_ next: Substring) -> Bool {
         // A marked code like 40K is a separate field, even though it starts with digits.
         if startsWithEdition(next) { return false }
+        // A leading star may belong to the collector even when OCR joins it to EN.
+        if next.first == "★" || next.first == "†" { return true }
         if next.wholeMatch(of: #/[0-9OoIl]{1,5}[a-zA-Z★†]?\s*/#) != nil { return true }
-        return next.prefixMatch(of: #/(?:[-‐‑–—]\s*)?[0-9]|[a-zA-Z★†](?=\s|[/•·★⋆*]|$)/#) != nil
+        return next.prefixMatch(of: #/(?:[-‐‑–—]\s*)?[0-9]|[a-zA-Z](?=\s|[/•·★⋆*]|$)/#) != nil
     }
 
     private static func hasDetachedNumeratorPrefix(_ prefix: Substring) -> Bool {
-        // OCR may split "0042/269" into "004 2/269". The last fragment is
-        // only a hint unless the preceding digits belong to a copyright notice.
-        guard prefix.firstMatch(of: #/(?:^|\s)[0-9OoIl]{1,5}\s+$/#) != nil else { return false }
+        // OCR can split "0042/269" after 004 at whitespace or an observation boundary.
+        // A copyright year is a separate field in either case.
+        guard prefix.firstMatch(of: #/(?:^|\s)[0-9OoIl]{1,5}\s*$/#) != nil else { return false }
         let copyright = #/(?:©|\([cC]\))\s*[0-9]{4}(?:\s*[-‐‑–—]\s*[0-9]{4})?\s*$/#
         return prefix.firstMatch(of: copyright) == nil
     }

@@ -31,7 +31,11 @@ struct ScryfallCatalog: PrintingCatalog {
         let previous = hits.map(\.printing)
         if previous.contains(where: { $0.hasSameIdentity(as: printing) }),
            hits.allSatisfy({ $0.isFresh(at: date) }) {
-            return CatalogResult(printings: previous, isStale: false)
+            // A later exact or batch lookup can reveal another edition before expiry.
+            let known = try await cache.cachedPrintings(for: .knownEditions(printing))
+            if Set(known.map(\.printing.id)) == Set(previous.map(\.id)) {
+                return CatalogResult(printings: known.map(\.printing), isStale: false)
+            }
         }
 
         do {
