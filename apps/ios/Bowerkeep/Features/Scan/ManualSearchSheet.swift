@@ -126,9 +126,7 @@ struct ManualSearchSheet: View {
 
     @ViewBuilder private var results: some View {
         if let message = model.message {
-            Text(message == .noResults
-                 ? "No matching printing found. Check the name or try the set and collector number."
-                 : "The catalogue is unavailable. Check your connection and try again.")
+            Text(explanation(for: message))
                 .font(.callout)
                 .foregroundStyle(Paper.muted)
                 .accessibilityIdentifier("search.message")
@@ -161,6 +159,17 @@ struct ManualSearchSheet: View {
                     .accessibilityElement(children: .contain)
                 }
             }
+        }
+    }
+
+    private func explanation(for message: ManualSearchModel.Message) -> String {
+        switch message {
+        case .invalidQuery:
+            "Use letters and digits for the set code. Enter the collector number before the slash, including any suffix."
+        case .noResults:
+            "No matching printing found. Check the name or try the set and collector number."
+        case .unavailable:
+            "The catalogue is unavailable. Check your connection and try again."
         }
     }
 

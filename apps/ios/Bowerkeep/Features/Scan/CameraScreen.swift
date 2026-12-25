@@ -38,11 +38,8 @@ struct CameraScreen: View {
                         return
                     }
                     await model.start()
-                    if !Task.isCancelled && model.access.canCapture { model.camera.update(layout) }
                 }
-                .onChange(of: layout) { _, new in
-                    if enabled { model.camera.update(new) }
-                }
+                .onChange(of: layout, initial: true) { _, new in model.update(new) }
             }
             .ignoresSafeArea()
             if phase == .active {
@@ -70,7 +67,7 @@ struct CameraScreen: View {
         if let layer = model.camera.previewLayer {
             CameraPreview(preview: layer)
         } else {
-            #if DEBUG && targetEnvironment(simulator)
+            #if DEBUG
             RadialGradient(
                 colors: [Paper.ink, Paper.nightRaised, Paper.night],
                 center: .center, startRadius: 30, endRadius: 430

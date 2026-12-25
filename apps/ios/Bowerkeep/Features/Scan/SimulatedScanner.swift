@@ -1,4 +1,4 @@
-#if DEBUG && targetEnvironment(simulator)
+#if DEBUG
 import AVFoundation
 import Foundation
 
@@ -29,7 +29,9 @@ final class SimulatedScanner: CameraSource {
         handler(.ready)
     }
 
-    func update(_ viewfinder: Viewfinder) {}
+    func update(_ viewfinder: Viewfinder) {
+        if viewfinder.crop(for: viewfinder.preview) != nil { receive?(.ready) }
+    }
 
     func shutter() {
         guard let receive else { return }
@@ -56,7 +58,9 @@ struct SimulatedCatalog: CardCatalog {
     }
 
     func exact(setCode: String, collectorNumber: String) async throws -> CatalogResult {
-        let match = printing.setCode == setCode.uppercased() && printing.collectorNumber == collectorNumber
+        // This fictional card displays the printed number 0042 and has catalogue number 42.
+        let match = printing.setCode == setCode.uppercased()
+            && (collectorNumber == printing.collectorNumber || collectorNumber == "0042")
         return CatalogResult(printings: match ? [printing] : [], isStale: false)
     }
 

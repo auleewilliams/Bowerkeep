@@ -63,8 +63,15 @@ protocol CameraSource: AnyObject {
 }
 
 struct DeviceAuthorization: CameraAuthorizing {
+    static func isTestLaunch(_ environment: [String: String]) -> Bool {
+        environment["BOWERKEEP_UI_TEST"] == "1"
+            || environment["XCTestConfigurationFilePath"] != nil
+            || environment["XCTestBundlePath"] != nil
+    }
+
     func currentAccess() async -> CameraAccess {
-        guard AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back) != nil else {
+        guard !Self.isTestLaunch(ProcessInfo.processInfo.environment),
+              AVCaptureDevice.default(.builtInWideAngleCamera, for: .video, position: .back) != nil else {
             return .unavailable
         }
         switch AVCaptureDevice.authorizationStatus(for: .video) {
@@ -77,6 +84,7 @@ struct DeviceAuthorization: CameraAuthorizing {
     }
 
     func requestAccess() async -> CameraAccess {
+        guard !Self.isTestLaunch(ProcessInfo.processInfo.environment) else { return .unavailable }
         _ = await AVCaptureDevice.requestAccess(for: .video)
         return await currentAccess()
     }

@@ -4,13 +4,27 @@ import SwiftUI
 struct BowerkeepApp: App {
     var body: some Scene {
         WindowGroup {
-            #if DEBUG && targetEnvironment(simulator)
-            CameraFlow.simulator(arguments: ProcessInfo.processInfo.arguments)
+            #if DEBUG
+            if useSimulatedScanner {
+                CameraFlow.simulator(arguments: ProcessInfo.processInfo.arguments)
+            } else {
+                ContentView(openCatalog: Self.openCatalog)
+            }
             #else
             ContentView(openCatalog: Self.openCatalog)
             #endif
         }
     }
+
+    #if DEBUG
+    private var useSimulatedScanner: Bool {
+        #if targetEnvironment(simulator)
+        true
+        #else
+        DeviceAuthorization.isTestLaunch(ProcessInfo.processInfo.environment)
+        #endif
+    }
+    #endif
 
     /// The device uses one catalogue for both name and exact-printing searches.
     /// Never silently replace an unreadable collection with an empty database.

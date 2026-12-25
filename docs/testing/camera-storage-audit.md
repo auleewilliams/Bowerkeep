@@ -2,6 +2,12 @@
 
 The scanner reads one card in memory. Only recognized text, field confidence and camera state leave the capture layer. The same policy applies to the manual shutter.
 
+## Keep automated runs away from the camera
+
+Debug builds use invented text and catalogue results in the simulator. On iPhone, a normal Debug launch uses the real camera. A UI test launch sets `BOWERKEEP_UI_TEST=1` and the app also checks for the XCTest configuration and bundle paths. These test launches take the simulated path in Debug. The authorization provider independently refuses hardware access and permission prompts during tests. The simulated scanner and catalogue are excluded from Release.
+
+Only simulator UI tests attach screenshots. No automated screenshot should ever contain a physical viewfinder. Use the fictional catalogue when reproducing a UI test and keep any inspection of real camera activity on the device.
+
 ## Follow a frame
 
 | Stage | Owner and lifetime |

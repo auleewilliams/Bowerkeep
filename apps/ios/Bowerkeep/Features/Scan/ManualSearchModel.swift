@@ -4,7 +4,7 @@ import Observation
 @MainActor @Observable
 final class ManualSearchModel {
     enum Message {
-        case noResults, unavailable
+        case noResults, invalidQuery, unavailable
     }
 
     private enum Request {
@@ -76,6 +76,9 @@ final class ManualSearchModel {
             if matches.isEmpty { message = .noResults }
         } catch is CancellationError {
             return
+        } catch CatalogError.invalidQuery {
+            guard token == revision, !Task.isCancelled else { return }
+            message = .invalidQuery
         } catch {
             guard token == revision, !Task.isCancelled else { return }
             message = .unavailable
