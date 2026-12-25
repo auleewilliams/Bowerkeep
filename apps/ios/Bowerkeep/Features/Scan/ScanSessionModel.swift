@@ -269,6 +269,43 @@ final class ScanSessionModel {
         configured = true
     }
 
+    /// Deleting a destination is an explicit end to that session. Keep
+    /// unfiled decisions attached to their original deck until reviewed.
+    func removingDeck(_ id: UUID, perform remove: @MainActor () async throws -> Void) async throws {
+        let current = destination == .deck(id)
+        if current {
+            guard !busy, manualSearch == nil, choice == nil, deferred.isEmpty, queue.isEmpty else {
+                throw DeckError.pendingScan
+            }
+            if recorded && !showingSummary {
+                await end()
+                guard showingSummary else { throw DeckError.pendingScan }
+            }
+            busy = true
+            ending = true
+        }
+        do {
+            try await remove()
+        } catch {
+            if current { busy = false; ending = false }
+            throw error
+        }
+        preparationID = UUID()
+        decks.removeAll { $0.id == id }
+        deckNames = Deck.labels(for: decks)
+        if current {
+            busy = false
+            ending = false
+            if showingSummary {
+                scanAgain()
+            } else {
+                destination = .collection
+                configured = false
+                heldCards.removeAll()
+            }
+        }
+    }
+
     /// Still callbacks can overlap a slow catalogue lookup. Process the queued evidence
     /// in capture order, stopping at each decision until the user has dealt with it.
     func accept(_ evidence: CardEvidence, captureID: UUID, trigger: ScanTrigger = .shutter) async {

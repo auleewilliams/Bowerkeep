@@ -80,8 +80,13 @@ actor AppDatabase: CollectionRepository {
     }
 
     func deleteDeck(_ id: UUID) throws {
+        try deleteDeck(id, matchingRevision: nil)
+    }
+
+    func deleteDeck(_ id: UUID, matchingRevision: Int64?) throws {
         try store.write { db in
-            _ = try Self.liveDeck(id, in: db)
+            let deck = try Self.liveDeck(id, in: db)
+            if let matchingRevision, matchingRevision != deck.sync.revision { throw DeckError.staleDeck }
             let now = Date.now.timeIntervalSinceReferenceDate
             try db.execute(sql: """
                 UPDATE copies SET deckID = NULL, isCommander = 0,
