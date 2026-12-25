@@ -58,6 +58,13 @@ final class CollectionFlowTests: XCTestCase {
         tap(second)
         XCTAssertTrue(second.isSelected)
         capture(app, "Exact printing")
+        let tabs = app.buttons["tab.collection"]
+        XCTAssertTrue(tabs.isSelected)
+        for identifier in ["detail.move", "detail.delete"] {
+            let action = app.buttons[identifier]
+            XCTAssertTrue(action.isHittable)
+            XCTAssertLessThanOrEqual(action.frame.maxY, tabs.frame.minY)
+        }
         tap(app.buttons["detail.move"])
         let deck = app.buttons["move.Morning mist"]
         XCTAssertTrue(deck.waitForExistence(timeout: 5))
@@ -137,7 +144,9 @@ final class CollectionFlowTests: XCTestCase {
         tap(app.buttons["filter.finish"])
         tap(app.buttons["Non-foil"])
         tap(app.buttons["filter.location"])
-        tap(app.buttons["Collection"])
+        // Both the tab and the open menu have a button labelled Collection.
+        tap(app.collectionViews.buttons["Collection"])
+        expect(app.buttons["filter.location"], contains: "Location, Collection")
         capture(app, "Collection filters")
         tap(app.buttons["filter.apply"])
         expect(row, contains: "Collection")
@@ -175,7 +184,10 @@ final class CollectionFlowTests: XCTestCase {
         XCTAssertTrue(retry.waitForExistence(timeout: 6))
         XCTAssertFalse(app.staticTexts["Your collection is empty"].exists)
         XCTAssertFalse(app.staticTexts["collection.total"].exists)
+        XCTAssertFalse(app.buttons["collection.filters"].exists)
+        XCTAssertFalse(app.buttons["collection.all"].exists)
         XCTAssertFalse(app.buttons["collection.add"].isEnabled)
+        capture(app, "Collection unavailable")
     }
 
     @MainActor
@@ -192,6 +204,7 @@ final class CollectionFlowTests: XCTestCase {
         XCTAssertTrue(warning.label.contains("Couldn’t save"))
         XCTAssertLessThanOrEqual(warning.frame.maxY, app.buttons["detail.move"].frame.minY)
         XCTAssertFalse(app.buttons["move.undo"].exists)
+        capture(app, "Move interrupted")
         tap(app.buttons["detail.back"])
         expect(row, contains: "50 copies")
     }

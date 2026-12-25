@@ -24,17 +24,20 @@ struct LibraryTabs<Scan: View, Collection: View>: View {
     private var scanning: Bool { tab == .scan }
 
     var body: some View {
-        Group {
-            switch tab {
-            case .scan: scan()
-            case .collection: collection()
-            case .decks, .value:
-                ContentUnavailableView(tab.label, systemImage: tab.symbol)
-                    .foregroundStyle(Paper.ink)
-                    .background(Paper.background.ignoresSafeArea())
+        // Give each navigation stack its own bounds so that its bottom
+        // actions never share touch targets with the tabs.
+        VStack(spacing: 0) {
+            Group {
+                switch tab {
+                case .scan: scan()
+                case .collection: collection()
+                case .decks, .value:
+                    ContentUnavailableView(tab.label, systemImage: tab.symbol)
+                        .foregroundStyle(Paper.ink)
+                        .background(Paper.background.ignoresSafeArea())
+                }
             }
-        }
-        .safeAreaInset(edge: .bottom, spacing: 0) {
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
             HStack(alignment: .top, spacing: 0) {
                 ForEach(Section.allCases, id: \.self) { section in
                     item(section)

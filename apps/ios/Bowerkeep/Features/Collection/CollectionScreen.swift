@@ -28,11 +28,15 @@ struct CollectionScreen: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     heading
-                    searchBar
-                    quickFilters
+                    if model.hasSnapshot {
+                        searchBar
+                        quickFilters
+                    }
                     if model.needsRefresh {
                         VStack(alignment: .leading, spacing: 4) {
-                            Text("Couldn’t refresh the collection. The list may be out of date.")
+                            Text(model.hasSnapshot
+                                ? "Couldn’t refresh the collection. The list may be out of date."
+                                : "Couldn’t read your collection. Try loading it again.")
                             Button("Reload collection") { Task { await reload() } }
                                 .frame(minHeight: 44)
                         }
@@ -41,7 +45,7 @@ struct CollectionScreen: View {
                     }
                     if loading {
                         ProgressView("Opening collection…").frame(maxWidth: .infinity).padding(.top, 48)
-                    } else {
+                    } else if model.hasSnapshot {
                         inventory
                     }
                 }
@@ -85,13 +89,15 @@ struct CollectionScreen: View {
                     actions
                 }
             }
-            let copies = model.copyCount == 1 ? "1 physical copy" : "\(model.copyCount.formatted()) physical copies"
-            let prints = model.printingCount == 1 ? "1 printing" : "\(model.printingCount.formatted()) printings"
-            Text("\(copies) · \(prints)".uppercased())
-                .font(.caption2.monospaced().weight(.medium))
-                .foregroundStyle(Paper.muted)
-                .accessibilityLabel("\(copies), \(prints)")
-                .accessibilityIdentifier("collection.total")
+            if model.hasSnapshot {
+                let copies = model.copyCount == 1 ? "1 physical copy" : "\(model.copyCount.formatted()) physical copies"
+                let prints = model.printingCount == 1 ? "1 printing" : "\(model.printingCount.formatted()) printings"
+                Text("\(copies) · \(prints)".uppercased())
+                    .font(.caption2.monospaced().weight(.medium))
+                    .foregroundStyle(Paper.muted)
+                    .accessibilityLabel("\(copies), \(prints)")
+                    .accessibilityIdentifier("collection.total")
+            }
         }
         .padding(.top, 5)
         .padding(.bottom, 14)
@@ -124,7 +130,7 @@ struct CollectionScreen: View {
             }
             .accessibilityLabel("Add a card manually")
             .accessibilityIdentifier("collection.add")
-            .disabled(loading || model.needsRefresh)
+            .disabled(!model.hasSnapshot || model.needsRefresh)
         }
         .foregroundStyle(Paper.forest)
     }

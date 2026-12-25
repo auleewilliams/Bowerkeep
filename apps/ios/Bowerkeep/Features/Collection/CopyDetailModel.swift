@@ -97,7 +97,13 @@ final class CopyDetailModel {
             let choice = current.first { $0.id == selectionID } ?? current.first {
                 $0.location == initialGroup.location && $0.condition == initialGroup.condition
                     && $0.finish == initialGroup.finish && $0.isCommander == initialGroup.isCommander
-            } ?? current.first
+            }
+            // A filtered group may disappear between the list read and a tap.
+            // Never arm actions for a different finish, condition or location.
+            if choice == nil, selectionID == nil {
+                try await collection.reload()
+                notice = .changed
+            }
             copies = current
             selected = choice
             selectionID = choice?.id

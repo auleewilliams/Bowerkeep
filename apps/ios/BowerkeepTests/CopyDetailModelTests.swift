@@ -77,6 +77,28 @@ struct CopyDetailModelTests {
         #expect(detail.notice == nil)
     }
 
+    @Test func deletingTheLastCopyOfAGroupLeavesOtherGroupsUnselected() async throws {
+        let store = try AppDatabase()
+        let card = CardPrinting.fixture()
+        let remaining = try await store.add(card, finish: .nonfoil, condition: .played, to: .collection, quantity: 1)
+        _ = try await store.add(card, finish: .foil, condition: .nearMint, to: .collection, quantity: 1)
+        let model = CollectionModel(repository: store)
+        try await model.reload()
+        model.filters.finish = .foil
+        let group = try #require(model.rows.first)
+        let detail = CopyDetailModel(collection: model, group: group)
+        await detail.load()
+        await detail.delete()
+        #expect(detail.notice == nil)
+        #expect(detail.selected == nil)
+        #expect(detail.copies == remaining)
+        await detail.delete()
+        let saved = try await model.copies(of: card.id)
+        #expect(saved == remaining)
+        #expect(model.copyCount == 1)
+        #expect(model.rows.isEmpty)
+    }
+
     @Test func anInterruptedUndoCanStillReturnTheSameCommanderToItsDeck() async throws {
         let queue = try DatabaseQueue()
         let store = try AppDatabase(store: queue)

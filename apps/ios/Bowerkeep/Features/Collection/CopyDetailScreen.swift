@@ -21,28 +21,39 @@ struct CopyDetailScreen: View {
                 header
                 if let copy = model.selected {
                     facts(copy)
-                    copies
+                } else if !model.copies.isEmpty {
+                    Text("Select a physical copy to edit, move or delete it.")
+                        .font(.callout)
                 } else if model.busy {
                     ProgressView("Loading copies…")
                 } else if model.notice != .reload {
                     Text("No remaining copies of this printing.")
                 }
+                if !model.copies.isEmpty { copies }
+            }
+            .padding(.horizontal, 18)
+            .padding(.bottom, 18)
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            VStack(alignment: .leading, spacing: 0) {
                 if let notice = model.notice {
                     Text(notice.message)
                         .accessibilityIdentifier("detail.notice")
                         .foregroundStyle(Paper.ochre)
                         .font(.callout)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.horizontal, 18)
+                        .padding(.top, 12)
                     if notice == .reload {
                         Button("Reload copies") { Task { await model.load() } }
                             .frame(minHeight: 44)
+                            .padding(.horizontal, 18)
                     }
                 }
+                if let copy = model.selected { actions(copy) }
             }
-            .padding(.horizontal, 18)
-            .padding(.bottom, 18)
-        }
-        .safeAreaInset(edge: .bottom) {
-            if let copy = model.selected { actions(copy) }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Paper.background)
         }
         .background(Paper.background.ignoresSafeArea())
         .navigationBarBackButtonHidden()
@@ -134,7 +145,8 @@ struct CopyDetailScreen: View {
             if let price = value?.price, let rate = value?.rate, value?.audMinorUnits != nil {
                 VStack(alignment: .leading, spacing: 3) {
                     Text("\(price.source) USD · \(price.retrievedAt.formatted(date: .abbreviated, time: .shortened))")
-                    Text("\(rate.source) · \(rate.effectiveAt.formatted(date: .abbreviated, time: .omitted))")
+                    // The provider quotes a calendar day, stored at midnight UTC.
+                    Text("\(rate.source) · \(rate.effectiveAt.formatted(.iso8601.year().month().day()))")
                         .accessibilityIdentifier("detail.rate")
                 }
                 .font(.caption)

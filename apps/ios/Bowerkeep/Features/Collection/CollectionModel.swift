@@ -4,7 +4,7 @@ import Observation
 /// Grouped rows drive browsing. A detail action always carries one physical copy and its revision.
 @MainActor @Observable
 final class CollectionModel {
-    private struct LastMove {
+    private struct LastMove: Equatable {
         let original: OwnedCardCopy
         let revision: Int64
     }
@@ -22,6 +22,7 @@ final class CollectionModel {
     private(set) var printingCount = 0
     private(set) var setCodes: [String] = []
     private(set) var needsRefresh = false
+    private(set) var hasSnapshot = false
     var filters = CollectionFilters()
     var threshold: Int64 = 2_000
 
@@ -52,13 +53,13 @@ final class CollectionModel {
     /// Keep unique user names intact even when a name resembles a generated suffix.
     private static func labels(for decks: [Deck]) -> [UUID: String] {
         let names = Dictionary(grouping: decks, by: { $0.name.lowercased() })
-        var reserved = Set(names.keys)
-        reserved.insert("collection")
+        let menuLabels: Set<String> = ["collection", "all locations"]
+        var reserved = menuLabels.union(names.keys)
         var next: [String: Int] = [:]
         var result: [UUID: String] = [:]
         for deck in decks {
             let key = deck.name.lowercased()
-            if key != "collection", names[key]?.count == 1 {
+            if !menuLabels.contains(key), names[key]?.count == 1 {
                 result[deck.id] = deck.name
                 continue
             }
@@ -104,6 +105,7 @@ final class CollectionModel {
             copyCount = latest.reduce(0) { $0 + $1.quantity }
             printingCount = ids.count
             setCodes = Set(latest.map { $0.printing.setCode.uppercased() }).sorted()
+            hasSnapshot = true
             needsRefresh = false
         } catch {
             guard refreshID == token else { return }
@@ -148,13 +150,25 @@ final class CollectionModel {
     }
 
     func undoMove() async throws {
-        guard let lastMove else { return }
-        dismissUndo()
-        let copy = lastMove.original
-        _ = try await update(
-            copy, .undoMove(to: copy.location, commander: copy.isCommander), revision: lastMove.revision
-        )
-        await refreshAfterWrite()
+        guard let move = lastMove else { return }
+        let copy = move.original
+        do {
+            _ = try await update(
+                copy, .undoMove(to: copy.location, commander: copy.isCommander), revision: move.revision
+            )
+        } catch let error as InventoryError {
+            switch error {
+            case .staleCopy, .missingCopy, .invalidLocation:
+                if lastMove == move { dismissUndo() }
+            default:
+                break
+            }
+            throw error
+        }
+        // A failed transaction is retryable. A newer move may have replaced this
+        // one while the repository was working, so only consume the matching undo.
+        if lastMove == move { dismissUndo() }
+        await refreshAfterWrite(keepingMove: true)
     }
 
     func delete(_ copy: OwnedCardCopy) async throws {
