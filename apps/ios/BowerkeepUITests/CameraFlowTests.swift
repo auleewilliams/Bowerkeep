@@ -89,6 +89,31 @@ final class CameraFlowTests: XCTestCase {
     }
 
     @MainActor
+    func testLongOCRTextCannotMoveTheGuideOrItsVisionCrop() {
+        let app = makeTestApp()
+        app.launchArguments += [
+            "-BowerkeepSimulatedScanner", "-BowerkeepTestCatalogue", "-BowerkeepLongReadout",
+            "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"
+        ]
+        app.launch()
+        let guide = app.descendants(matching: .any).matching(identifier: "camera.guide").firstMatch
+        XCTAssertTrue(guide.waitForExistence(timeout: 10))
+        let before = guide.frame
+        XCTAssertGreaterThan(before.width, 0)
+        app.buttons["camera.shutter"].tap()
+        let reading = app.descendants(matching: .any).matching(identifier: "camera.readout").firstMatch
+        let recognized = expectation(
+            for: NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", "Mist Beyond", "12345a"),
+            evaluatedWith: reading
+        )
+        wait(for: [recognized], timeout: 5)
+        attachSimulatorScreen(app, "Long scan readout")
+        XCTAssertEqual(guide.frame, before)
+        XCTAssertLessThanOrEqual(guide.frame.maxY, reading.frame.minY)
+        XCTAssertLessThanOrEqual(reading.frame.maxY, app.buttons["camera.shutter"].frame.minY)
+    }
+
+    @MainActor
     private func attachSimulatorScreen(_ app: XCUIApplication, _ name: String) {
         #if targetEnvironment(simulator)
         let screenshot = XCTAttachment(data: app.screenshot().pngRepresentation, uniformTypeIdentifier: "public.png")

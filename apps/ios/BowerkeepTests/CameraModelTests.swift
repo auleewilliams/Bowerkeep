@@ -189,6 +189,67 @@ struct CameraModelTests {
         #expect(model.captureID == nil)
     }
 
+    @Test(arguments: [["R 0042"], ["TST • EN", "R 42"], ["TST • EN"], ["R 0047"]])
+    func partialOrCorrectedFastFootersCannotEraseAnAccurateReading(_ footer: [String]) async throws {
+        let source = CameraDouble()
+        let model = ScanCameraModel(permission: AccessResult(access: .authorized), camera: source)
+        await model.start()
+        let callback = try #require(source.callbacks.first)
+        let accurate = CameraText(
+            title: reading.title,
+            footer: [.init(text: "R 0042", confidence: 0.99)] + reading.footer
+        )
+        let fast = CameraText(title: reading.title, footer: footer.map { .init(text: $0, confidence: 0.88) })
+        callback(.live(fast, stable: true))
+        callback(.capturing)
+        callback(.recognized(accurate))
+        let identifier = try #require(model.captureID)
+        for _ in 0..<3 { callback(.live(fast, stable: true)) }
+        #expect(model.still == accurate)
+        #expect(model.captureID == identifier)
+    }
+
+    @Test func aRepeatedChangeInCollectorNumberSurvivesLineReorderingAndNumericPadding() async throws {
+        let source = CameraDouble()
+        let model = ScanCameraModel(permission: AccessResult(access: .authorized), camera: source)
+        await model.start()
+        let callback = try #require(source.callbacks.first)
+        let original = CameraText(
+            title: reading.title, footer: [.init(text: "R 0042", confidence: 0.99)] + reading.footer
+        )
+        callback(.live(original, stable: true))
+        callback(.capturing)
+        callback(.recognized(original))
+        let first = CameraText(title: reading.title, footer: [.init(text: "R 0043", confidence: 0.92)])
+        callback(.live(first, stable: true))
+        #expect(model.still == original)
+        let second = CameraText(
+            title: reading.title, footer: reading.footer + [.init(text: "R 43", confidence: 0.91)]
+        )
+        callback(.live(second, stable: true))
+        #expect(model.still == nil)
+        #expect(model.captureID == nil)
+        #expect(model.live == second)
+    }
+
+    @Test func anUnreadableStillKeepsTheManualRetryPromptForTheSuppressedTitle() async throws {
+        let source = CameraDouble()
+        let model = ScanCameraModel(permission: AccessResult(access: .authorized), camera: source)
+        await model.start()
+        let callback = try #require(source.callbacks.first)
+        callback(.live(reading, stable: true))
+        callback(.capturing)
+        callback(.unreadable)
+        for _ in 0..<4 { callback(.live(reading, stable: true)) }
+        #expect(model.unreadable)
+        #expect(model.canShoot)
+        model.shutter()
+        #expect(source.shutters == 1)
+        #expect(!model.unreadable)
+        callback(.recognized(reading))
+        #expect(model.still == reading)
+    }
+
     @Test func aConsistentlyDifferentFooterInvalidatesThePreviousLockEvenWithTheSameTitle() async throws {
         let source = CameraDouble()
         let model = ScanCameraModel(permission: AccessResult(access: .authorized), camera: source)

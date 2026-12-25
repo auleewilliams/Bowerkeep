@@ -6,7 +6,8 @@ extension CameraFlow {
     @MainActor
     static func simulator(arguments: [String]) -> Self {
         let access: CameraAccess = arguments.contains("-BowerkeepCameraDenied") ? .denied : .authorized
-        let model = ScanCameraModel(permission: SimulatedAuthorization(access: access), camera: SimulatedScanner())
+        let scanner = SimulatedScanner(longReadout: arguments.contains("-BowerkeepLongReadout"))
+        let model = ScanCameraModel(permission: SimulatedAuthorization(access: access), camera: scanner)
         return Self(model: model, catalog: SimulatedCatalog())
     }
 }
@@ -23,6 +24,9 @@ struct SimulatedAuthorization: CameraAuthorizing {
 final class SimulatedScanner: CameraSource {
     let previewLayer: AVCaptureVideoPreviewLayer? = nil
     private var receive: CameraEventHandler?
+    private let longReadout: Bool
+
+    init(longReadout: Bool = false) { self.longReadout = longReadout }
 
     func start(_ handler: @escaping CameraEventHandler) {
         receive = handler
@@ -36,6 +40,13 @@ final class SimulatedScanner: CameraSource {
     func shutter() {
         guard let receive else { return }
         receive(.capturing)
+        if longReadout {
+            receive(.recognized(CameraText(
+                title: [.init(text: "Mist Beyond the Long River", confidence: 0.96)],
+                footer: [.init(text: "R 12345a", confidence: 0.95), .init(text: "ABCDE • EN", confidence: 0.98)]
+            )))
+            return
+        }
         let reading = CameraText(
             title: [.init(text: "River Gate", confidence: 0.96)],
             footer: [.init(text: "R 0042", confidence: 0.95), .init(text: "TST • EN", confidence: 0.98)]
