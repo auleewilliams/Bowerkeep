@@ -1,6 +1,10 @@
 import Foundation
 
-protocol CollectionRepository: Sendable {
+protocol DeckListing: Sendable {
+    func decks(includeDeleted: Bool) async throws -> [Deck]
+}
+
+protocol CollectionRepository: DeckListing {
     func add(
         _ printing: CardPrinting, finish: CardFinish, condition: CardCondition,
         to location: InventoryLocation, quantity: Int
@@ -9,7 +13,6 @@ protocol CollectionRepository: Sendable {
     func copies(of printingID: UUID?, includeDeleted: Bool) async throws -> [OwnedCardCopy]
     func groups(matching query: InventoryQuery) async throws -> [InventoryGroup]
     func createDeck(named name: String) async throws -> Deck
-    func decks(includeDeleted: Bool) async throws -> [Deck]
     func deleteDeck(_ id: UUID) async throws
 }
 
@@ -31,6 +34,11 @@ protocol CardCatalog: Sendable {
     func exact(setCode: String, collectorNumber: String) async throws -> CatalogResult
     func fuzzy(name: String) async throws -> CatalogResult
     func batch(ids: [UUID]) async throws -> CatalogResult
+}
+
+/// Only an exact catalogue printing can supply artwork. No camera data enters this service.
+protocol ArtworkProviding: Sendable {
+    func artwork(for printing: CardPrinting) async -> Data?
 }
 
 protocol PrintingCatalog: CardCatalog {

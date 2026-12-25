@@ -545,3 +545,55 @@ struct BackupTests {
         #expect(try snapshot(files.live) == original)
     }
 }
+
+extension BackupTests {
+    @Test func aBackupFromScanPreservesUndoAndReviewDecisionsThroughTheSharedWriter() async throws {
+        let files = try Files()
+        defer { files.cleanUp() }
+        let store = try AppDatabase(url: files.live, exportDirectory: files.root)
+        let catalog = SessionCatalog()
+        let services = AppServices(
+            database: store, cards: CatalogStub(), rates: CatalogStub(), isExpensive: { true }, catalog: catalog
+        )
+        let matched = try await services.catalog.exact(setCode: "TST", collectorNumber: "42")
+        let card = try #require(matched.printings.first)
+        #expect(card.id == catalog.river.id)
+        let repository = services.repository
+        let deck = try await repository.createDeck(named: "Morning mist")
+        let session = ScanContext(id: UUID(), destination: .deck(deck.id), condition: .played, startedAt: .now)
+        func decision(_ id: UUID, reviewed: Bool = false) -> ScanRecord {
+            ScanRecord(
+                id: id, recordedAt: .now, confidence: 0.96, candidates: [card.id],
+                latencyMilliseconds: 52, reviewed: reviewed, resolvingDeferred: reviewed
+            )
+        }
+        let cancelled = try await repository.fileScan(card, finish: .nonfoil, record: decision(UUID()), in: session)
+        try await repository.undoScan(cancelled, in: session.id)
+        let pending = UUID()
+        try await repository.deferScan(decision(pending), in: session)
+        try await repository.deferScan(decision(UUID()), in: session)
+        try await repository.endScan(session.id, at: .now)
+        let reviewed = try await repository.fileScan(
+            card, finish: .nonfoil, record: decision(pending, reviewed: true), in: session
+        )
+
+        let before = try snapshot(files.live)
+        #expect(before["scanSessions"]?.count == 1)
+        #expect(before["recognitionEvents"]?.count == 3)
+        let url = try await services.backup.createBackup()
+        try await repository.deleteDeck(deck.id)
+        let inspection = try await services.backup.inspect(url)
+        #expect(inspection.copies == 1)
+        #expect(inspection.decks == 1)
+        try await services.backup.restore(inspection)
+        #expect(try snapshot(files.live) == before)
+        let restored = try await repository.copies(of: card.id, includeDeleted: true)
+        #expect(restored.filter { $0.sync.deletedAt != nil }.map(\.id) == [cancelled.id])
+        #expect(restored.filter { $0.sync.deletedAt == nil } == [reviewed])
+        #expect(reviewed.id == pending)
+        #expect(reviewed.location == .deck(deck.id))
+        let moved = try await repository.update(reviewed.id, .move(.collection))
+        #expect(moved.id == reviewed.id)
+        #expect(moved.location == .collection)
+    }
+}

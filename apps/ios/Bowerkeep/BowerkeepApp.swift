@@ -6,7 +6,10 @@ struct BowerkeepApp: App {
         WindowGroup {
             #if DEBUG
             if useSimulatedScanner {
-                CameraFlow.simulator(arguments: ProcessInfo.processInfo.arguments)
+                ContentView(
+                    openServices: { try await ExampleCollection.open(arguments: ProcessInfo.processInfo.arguments) },
+                    makeCamera: { ScanCameraModel.simulator(arguments: ProcessInfo.processInfo.arguments, session: $0) }
+                )
             } else {
                 ContentView(openServices: AppServices.open)
             }

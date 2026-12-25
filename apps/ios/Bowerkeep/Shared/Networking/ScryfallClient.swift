@@ -38,6 +38,14 @@ actor ScryfallClient {
         return try await lookup(request)
     }
 
+    func artwork(at url: URL) async throws -> Data? {
+        guard ScryfallCard.Images.accepts(url) else { throw CatalogError.invalidQuery }
+        var request = URLRequest(url: url)
+        request.setValue(Self.userAgent, forHTTPHeaderField: "User-Agent")
+        request.setValue("image/jpeg, image/png", forHTTPHeaderField: "Accept")
+        return try await send(request)
+    }
+
     /// Search by the selected card's identity. Build pages on our fixed API
     /// origin and send each through exactly the same rate limiter as named requests.
     func editions(of seed: CardPrinting) async throws -> [ScryfallCard] {
@@ -156,6 +164,8 @@ actor ScryfallClient {
         }
     }
 
+    private static let userAgent = "Bowerkeep/0.1 (iOS; personal collection manager)"
+
     private static func request(path: String, query: [URLQueryItem]? = nil) throws -> URLRequest {
         var parts = URLComponents()
         parts.scheme = "https"
@@ -166,7 +176,7 @@ actor ScryfallClient {
         parts.percentEncodedQuery = parts.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
         guard let url = parts.url else { throw CatalogError.invalidQuery }
         var request = URLRequest(url: url)
-        request.setValue("Bowerkeep/0.1 (iOS; personal collection manager)", forHTTPHeaderField: "User-Agent")
+        request.setValue(userAgent, forHTTPHeaderField: "User-Agent")
         request.setValue("application/json;q=0.9,*/*;q=0.8", forHTTPHeaderField: "Accept")
         return request
     }
