@@ -99,6 +99,68 @@ struct CopyDetailModelTests {
         #expect(model.rows.isEmpty)
     }
 
+    @Test(arguments: [false, true])
+    func losingAnExplicitSelectionCannotRearmTheGroupUsedToOpenDetail(removedElsewhere: Bool) async throws {
+        let store = try AppDatabase()
+        let deck = try await store.createDeck(named: "Morning mist")
+        let card = CardPrinting.fixture()
+        let inDeck = try await store.add(card, finish: .foil, condition: .nearMint, to: .deck(deck.id), quantity: 1)
+        let loose = try await store.add(card, finish: .nonfoil, condition: .played, to: .collection, quantity: 1)
+        let chosen = try #require(loose.first)
+        let model = CollectionModel(repository: store)
+        try await model.reload()
+        model.filters.location = .deck(deck.id)
+        let group = try #require(model.rows.first)
+        let detail = CopyDetailModel(collection: model, group: group)
+        await detail.load()
+        #expect(detail.selected == inDeck.first)
+        detail.select(chosen.id)
+        #expect(detail.selected == chosen)
+        if removedElsewhere {
+            _ = try await store.update(chosen.id, .delete)
+            await detail.edit(finish: .foil, condition: .damaged)
+            #expect(detail.notice == .changed)
+        } else {
+            await detail.delete()
+            #expect(detail.notice == nil)
+        }
+        #expect(detail.selected == nil)
+        #expect(detail.copies == inDeck)
+        await detail.delete()
+        let saved = try await model.copies(of: card.id)
+        #expect(saved == inDeck)
+        #expect(model.copyCount == 1)
+        let retained = try #require(inDeck.first)
+        detail.select(retained.id)
+        #expect(detail.selected == retained)
+        #expect(detail.notice == nil)
+    }
+
+    @Test func aPartialMoveBeforeOpeningDetailUpdatesBothLocationTotalsAndTheRemainingGroup() async throws {
+        let store = try AppDatabase()
+        let card = CardPrinting.fixture()
+        let added = try await store.add(card, finish: .foil, condition: .nearMint, to: .collection, quantity: 2)
+        let first = try #require(added.first)
+        let second = try #require(added.last)
+        let model = CollectionModel(repository: store)
+        try await model.reload()
+        let group = try #require(model.rows.first)
+        #expect(group.quantity == 2)
+        let deck = try await store.createDeck(named: "Morning mist")
+        let moved = try await store.update(second.id, .move(.deck(deck.id)))
+        let detail = CopyDetailModel(collection: model, group: group)
+        await detail.load()
+        #expect(detail.selected == first)
+        #expect(Set(detail.copies) == [first, moved])
+        #expect(detail.notice == nil)
+        #expect(model.count(at: .collection) == 1)
+        #expect(model.count(at: .deck(deck.id)) == 1)
+        #expect(model.name(of: moved.location) == deck.name)
+        #expect(model.rows.map(\.quantity) == [1, 1])
+        #expect(Set(model.rows.map(\.location)) == [.collection, .deck(deck.id)])
+        #expect(model.copyCount == detail.copies.count)
+    }
+
     @Test func anInterruptedUndoCanStillReturnTheSameCommanderToItsDeck() async throws {
         let queue = try DatabaseQueue()
         let store = try AppDatabase(store: queue)
