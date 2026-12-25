@@ -38,6 +38,35 @@ private actor SearchStub: CardCatalog {
 
 @MainActor
 struct ManualSearchTests {
+    @Test func aManualLookupUsesTheSameLocalCatalogueAndMarketAsLaunch() async throws {
+        let id = UUID()
+        let now = Date(timeIntervalSince1970: 1_704_196_800)
+        let cards = CatalogStub([CatalogStub.reply(CatalogStub.card(id))])
+        let rates = CatalogStub()
+        let services = try AppServices(
+            database: AppDatabase(), cards: cards, rates: rates, isExpensive: { false }, now: { now }
+        )
+        await services.refreshOnLaunch()
+        let model = ManualSearchModel(catalog: services.catalog)
+        model.setCode = "TST"
+        model.collectorNumber = "42a"
+        await model.search()
+        #expect(model.matches.map(\.id) == [id])
+        let saved = try await services.valuation.cached(for: [id])
+        #expect(saved.value(for: id, finish: .foil).price?.usdMinorUnits == 130)
+        #expect(saved.value(for: id, finish: .etched).price?.usdMinorUnits == 201)
+        model.reset()
+        model.query = "Dawn & Dusk"
+        await model.search()
+        #expect(model.matches.map(\.id) == [id])
+        let requests = await cards.requests
+        #expect(requests.map(\.url?.path) == ["/cards/tst/42a/en"])
+        let rateRequests = await rates.requests
+        #expect(rateRequests.isEmpty)
+        let inventory = try await services.repository.copies(of: nil, includeDeleted: true)
+        #expect(inventory.isEmpty)
+    }
+
     @Test func cameraFallbackCanFindAnExactCachedPrintingWhileOffline() async throws {
         let store = try AppDatabase()
         let card = CardPrinting.fixture(name: "River Gate")

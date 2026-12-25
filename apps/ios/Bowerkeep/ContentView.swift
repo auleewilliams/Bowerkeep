@@ -1,12 +1,12 @@
 import SwiftUI
 
 struct ContentView: View {
-    let openCatalog: @Sendable () async throws -> any CardCatalog
+    let openServices: @Sendable () async throws -> AppServices
     @State private var startup = Startup.opening
 
     private enum Startup {
         case opening
-        case ready(ScanCameraModel, any CardCatalog)
+        case ready(ScanCameraModel, AppServices)
         case failed
     }
 
@@ -16,16 +16,23 @@ struct ContentView: View {
             ProgressView("Opening collection…")
                 .task {
                     do {
-                        let catalog = try await openCatalog()
+                        let services = try await openServices()
                         guard !Task.isCancelled else { return }
                         let model = ScanCameraModel(permission: DeviceAuthorization(), camera: DeviceCamera())
-                        startup = .ready(model, catalog)
+                        startup = .ready(model, services)
                     } catch {
                         if !Task.isCancelled { startup = .failed }
                     }
                 }
-        case let .ready(model, catalog):
-            CameraFlow(model: model, catalog: catalog)
+        case let .ready(model, services):
+            // The scanner and optional price refresh share the same writer and request queue.
+            CameraFlow(model: model, catalog: services.catalog)
+                .task {
+                    #if !targetEnvironment(simulator)
+                    guard !DeviceAuthorization.isTestLaunch(ProcessInfo.processInfo.environment) else { return }
+                    await services.refreshOnLaunch()
+                    #endif
+                }
         case .failed:
             ContentUnavailableView {
                 Label("Couldn’t open your collection", systemImage: "externaldrive.badge.exclamationmark")

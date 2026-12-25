@@ -53,11 +53,14 @@ extension AppDatabase: CatalogCache {
         }
     }
 
-    func cachePrintings(_ printings: [CardPrinting], alias: String?, at date: Date) throws {
+    func cachePrintings(
+        _ printings: [CardPrinting], alias: String?, at date: Date, prices: [PriceRecord] = []
+    ) throws {
         try store.write { db in
             for card in printings {
                 try InventoryRows.insertPrinting(card, in: db, cachedAt: date)
             }
+            try Self.savePrices(prices, in: db)
             if let alias, let first = printings.first {
                 guard printings.count == 1 else { throw CatalogError.malformed }
                 try db.execute(sql: """

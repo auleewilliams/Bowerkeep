@@ -18,5 +18,7 @@ struct CachedPrinting: Sendable {
 
 protocol CatalogCache: Sendable {
     func cachedPrintings(for query: CatalogQuery) async throws -> [CachedPrinting]
-    func cachePrintings(_ printings: [CardPrinting], alias: String?, at date: Date) async throws
+    func cachePrintings(
+        _ printings: [CardPrinting], alias: String?, at date: Date, prices: [PriceRecord]
+    ) async throws
 }
