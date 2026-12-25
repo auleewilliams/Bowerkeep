@@ -13,8 +13,8 @@ enum CardTextParser {
                 }
             case .footer:
                 let text = normalizeWidth(line.text)
-                readEdition(text, from: line, into: &card)
-                readNumbers(text, from: line, into: &card)
+                let collectors = readNumbers(text, from: line, into: &card)
+                readEdition(text, excluding: collectors, from: line, into: &card)
                 readCopyright(text, from: line, into: &card)
             }
         }
@@ -38,37 +38,75 @@ enum CardTextParser {
             .precomposedStringWithCanonicalMapping
     }
 
-    private static func readEdition(_ text: String, from line: OCRLine, into card: inout CardEvidence) {
-        // The dot or star separates set and language. Neither it nor the stamp selects a finish.
-        // When OCR omits the separator, require a recognized language token after the code.
-        let edition = #/(?:^|\s)([A-Z0-9]{3,5})(?:\s*[•·★⋆*]\s*|\s+)(EN|FR|DE|ES|IT|PT|JA|KO|RU|ZHS|ZHT|CS|CT|PH)(?=\s|$)/#
-        for match in text.uppercased().matches(of: edition) {
-            let code = String(match.1)
-            guard code.contains(where: \.isLetter) else { continue }
-            card.setCode.record(code, from: line)
-            card.language.record(match.2.lowercased(), from: line)
+    private static let languages: Set<String> = [
+        "EN", "FR", "DE", "ES", "IT", "PT", "JA", "KO", "RU", "ZHS", "ZHT", "CS", "CT", "PH"
+    ]
+
+    private static func readEdition(
+        _ text: String, excluding collectors: [Range<String.Index>], from line: OCRLine, into card: inout CardEvidence
+    ) {
+        // Vision can split the language into its own observation. Keep its confidence
+        // and provenance separate so it can also contradict an earlier observation.
+        let token = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if languages.contains(token) {
+            card.language.record(token.lowercased(), from: line)
+            return
+        }
+        // Without a printed separator, accept only a complete uppercase pair.
+        // A pair of words inside an artist credit is not evidence of an edition.
+        if let pair = text.wholeMatch(of: #/\s*([A-Z0-9]{3,5})\s+([A-Z]{2,3})\s*/#),
+           pair.1.contains(where: \.isLetter), languages.contains(String(pair.2)) {
+            card.setCode.record(String(pair.1), from: line)
+            card.language.record(pair.2.lowercased(), from: line)
+            return
+        }
+        // Work in the same string as the collector parser. An alphanumeric
+        // collector suffix next to a star or dot cannot double as the set.
+        let edition = #/(?:^|\s)([A-Za-z0-9]{3,5})\s*[•·★⋆*]\s*(?:([A-Za-z]{2,3})(?=\s|$)|$)/#
+        for match in text.matches(of: edition) {
+            let range = match.1.startIndex..<match.1.endIndex
+            guard match.1.contains(where: \.isLetter),
+                  !collectors.contains(where: { $0.overlaps(range) }) else { continue }
+            if let language = match.2 {
+                guard languages.contains(language.uppercased()) else { continue }
+                card.language.record(language.lowercased(), from: line)
+            }
+            card.setCode.record(match.1.uppercased(), from: line)
         }
     }
 
-    private static func readNumbers(_ text: String, from line: OCRLine, into card: inout CardEvidence) {
-        // Require a complete fraction or a rarity marker. A freestanding year, artist credit
-        // or partial match inside a damaged token must never become a collector number.
+    private static func readNumbers(
+        _ text: String, from line: OCRLine, into card: inout CardEvidence
+    ) -> [Range<String.Index>] {
+        var ranges: [Range<String.Index>] = []
+        // Require a complete fraction or a rarity marker. Exclude a second
+        // fraction starting at the denominator and dates in a copyright notice.
         let number = #/(?:^|\s)(?:([CURMLSPT])\s+)?([0-9OoIl]{1,5})([a-zA-Z★†]?)(?:\s*/\s*([0-9]{1,5}))?(?=\s|$)(?!\s*/)/#
+        let invalidPrefix = #/(?:/|(?:©|\([cC]\))(?:\s*[0-9]{4}\s*[-‐‑–—])?)\s*$/#
         for match in text.matches(of: number) {
             guard match.1 != nil || match.4 != nil,
-                  match.2.contains(where: \.isNumber) else { continue }
+                  match.2.contains(where: \.isNumber),
+                  text[..<match.range.lowerBound].firstMatch(of: invalidPrefix) == nil else { continue }
             if let total = match.4, (Int(total) ?? 0) == 0 { continue }
-            let digits = String(match.2)
+            var digits = String(match.2)
+            var suffix = String(match.3)
+            // A trailing O or l could be a real suffix. Show it unchanged and
+            // require review, even if a later read seems to resolve it to a digit.
+            let uncertainSuffix = suffix.isEmpty && digits.last?.isLetter == true
+                && digits.dropLast().allSatisfy(\.isNumber)
+            if uncertainSuffix { suffix = String(digits.removeLast()) }
             let corrected = digits
                 .replacingOccurrences(of: "O", with: "0")
                 .replacingOccurrences(of: "o", with: "0")
                 .replacingOccurrences(of: "I", with: "1")
                 .replacingOccurrences(of: "l", with: "1")
             guard let value = Int(corrected) else { continue }
+            ranges.append(match.2.startIndex..<match.3.endIndex)
             card.collectorNumber.record(
-                String(value) + String(match.3), from: line, repaired: digits != corrected
+                String(value) + suffix, from: line, repaired: uncertainSuffix || digits != corrected
             )
         }
+        return ranges
     }
 
     private static func readCopyright(_ text: String, from line: OCRLine, into card: inout CardEvidence) {

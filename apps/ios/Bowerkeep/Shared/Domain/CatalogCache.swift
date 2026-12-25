@@ -1,0 +1,22 @@
+import Foundation
+
+enum CatalogQuery: Sendable {
+    case exact(setCode: String, collectorNumber: String)
+    case fuzzy(String)
+    case ids([UUID])
+}
+
+struct CachedPrinting: Sendable {
+    let printing: CardPrinting
+    let cachedAt: Date?
+
+    func isFresh(at now: Date) -> Bool {
+        guard let cachedAt else { return false }
+        return (0.0..<86_400.0).contains(now.timeIntervalSince(cachedAt))
+    }
+}
+
+protocol CatalogCache: Sendable {
+    func cachedPrintings(for query: CatalogQuery) async throws -> [CachedPrinting]
+    func cachePrintings(_ printings: [CardPrinting], alias: String?, at date: Date) async throws
+}

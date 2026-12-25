@@ -13,9 +13,18 @@ protocol CollectionRepository: Sendable {
     func deleteDeck(_ id: UUID) async throws
 }
 
+enum CatalogError: Error, Equatable {
+    case invalidQuery
+    case notFound
+    case malformed
+    case throttled
+    case unavailable
+}
+
 struct CatalogResult: Equatable, Sendable {
     let printings: [CardPrinting]
     let isStale: Bool
+    var warning: CatalogError?
 }
 
 protocol CardCatalog: Sendable {
