@@ -21,6 +21,13 @@ private actor PermissionStub: CameraAuthorizing {
 }
 
 struct CameraCaptureTests {
+    @Test func neitherAnAutomatedUILaunchNorAUnitTestHostMayOpenThePhysicalCamera() {
+        #expect(DeviceAuthorization.isTestLaunch(["BOWERKEEP_UI_TEST": "1"]))
+        #expect(DeviceAuthorization.isTestLaunch(["XCTestConfigurationFilePath": "Synthetic.xctestconfiguration"]))
+        #expect(DeviceAuthorization.isTestLaunch(["XCTestBundlePath": "Synthetic.xctest"]))
+        #expect(!DeviceAuthorization.isTestLaunch([:]))
+    }
+
     @Test(arguments: [CameraAccess.authorized, .denied, .restricted, .unavailable])
     func knownPermissionDoesNotReprompt(_ state: CameraAccess) async {
         let stub = PermissionStub(state)

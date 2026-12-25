@@ -8,12 +8,30 @@ private struct AccessResult: CameraAuthorizing {
     func requestAccess() async -> CameraAccess { access }
 }
 
+private actor DelayedAccess: CameraAuthorizing {
+    private var beforeGrant: (@MainActor @Sendable () -> Void)?
+
+    func duringPrompt(_ action: @escaping @MainActor @Sendable () -> Void) {
+        beforeGrant = action
+    }
+
+    func currentAccess() -> CameraAccess { .undetermined }
+
+    func requestAccess() async -> CameraAccess {
+        let action = beforeGrant
+        beforeGrant = nil
+        await action?()
+        return .authorized
+    }
+}
+
 @MainActor
 private final class CameraDouble: CameraSource {
     let previewLayer: AVCaptureVideoPreviewLayer? = nil
     var callbacks: [CameraEventHandler] = []
     var shutters = 0
     var stops = 0
+    var layouts: [Viewfinder] = []
 
     func start(_ handler: @escaping CameraEventHandler) {
         callbacks.append(handler)
@@ -21,7 +39,10 @@ private final class CameraDouble: CameraSource {
     }
 
     func shutter() { shutters += 1 }
-    func update(_ viewfinder: Viewfinder) {}
+    func update(_ viewfinder: Viewfinder) {
+        layouts.append(viewfinder)
+        if viewfinder.crop(for: viewfinder.preview) != nil { callbacks.last?(.ready) }
+    }
     func stop() { stops += 1 }
 }
 
@@ -93,5 +114,56 @@ struct CameraModelTests {
         model.stop()
         #expect(model.live == nil)
         #expect(model.still == nil)
+    }
+
+    @Test func movingOrRemovingACardClearsTheOldLockAndErrorsCannotMaskTheNextReading() async throws {
+        let source = CameraDouble()
+        let model = ScanCameraModel(permission: AccessResult(access: .authorized), camera: source)
+        await model.start()
+        let callback = try #require(source.callbacks.first)
+        let blank = CameraText(title: [], footer: [])
+        let next = CameraText(title: [.init(text: "Pale Moss", confidence: 0.92)], footer: [])
+        callback(.recognized(reading))
+        callback(.live(reading, stable: true))
+        #expect(model.still == reading)
+        callback(.live(blank, stable: false))
+        #expect(model.still == nil)
+        #expect(!model.stable)
+
+        callback(.recognized(reading))
+        callback(.live(next, stable: true))
+        #expect(model.still == nil)
+        #expect(model.live == next)
+        callback(.recognized(next))
+        callback(.capturing)
+        #expect(model.still == nil)
+        callback(.unreadable)
+        #expect(model.unreadable)
+        callback(.live(reading, stable: true))
+        #expect(!model.unreadable)
+        #expect(model.live == reading)
+    }
+
+    @Test func aLayoutChangeDuringAuthorizationCannotBeOverwrittenByAnEarlierGuide() async {
+        let source = CameraDouble()
+        let permission = DelayedAccess()
+        let model = ScanCameraModel(permission: permission, camera: source)
+        let preview = CGSize(width: 400, height: 800)
+        let invalid = Viewfinder(guide: .zero, preview: preview)
+        let current = Viewfinder(guide: CGRect(x: 70, y: 150, width: 250, height: 350), preview: preview)
+        model.update(invalid)
+        await permission.duringPrompt { model.update(current) }
+        await model.start()
+        #expect(source.layouts == [current])
+        #expect(model.canShoot)
+        model.update(invalid)
+        #expect(!model.canShoot)
+        model.shutter()
+        #expect(source.shutters == 0)
+        model.update(current)
+        #expect(model.canShoot)
+        model.stop()
+        await model.start()
+        #expect(source.layouts == [current, invalid, current, current])
     }
 }

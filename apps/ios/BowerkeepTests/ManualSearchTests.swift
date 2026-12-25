@@ -77,6 +77,32 @@ struct ManualSearchTests {
         #expect(!model.stale)
     }
 
+    @Test func invalidCollectorInputIsNotReportedAsANetworkOutageOrMiss() async throws {
+        let stub = CatalogStub()
+        let catalog = ScryfallCatalog(client: ScryfallClient(transport: stub, clock: stub), cache: try AppDatabase())
+        let model = ManualSearchModel(catalog: catalog)
+        model.setCode = "TST"
+        model.collectorNumber = "42/200"
+        await model.search()
+        #expect(model.matches.isEmpty)
+        #expect(model.message != nil)
+        #expect(model.message != .unavailable)
+        #expect(model.message != .noResults)
+        let requests = await stub.requests
+        #expect(requests.isEmpty)
+    }
+
+    #if DEBUG && targetEnvironment(simulator)
+    @Test func thePrintedDemoNumberCanBeEnteredLiterallyInManualSearch() async {
+        let model = ManualSearchModel(catalog: SimulatedCatalog())
+        model.setCode = "TST"
+        model.collectorNumber = "0042"
+        await model.search()
+        #expect(model.matches.map(\.name) == ["River Gate"])
+        #expect(model.matches.map(\.collectorNumber) == ["42"])
+    }
+    #endif
+
     @Test func editingTheQueryClearsTheOldPrintingAndDistinguishesAMissFromAnOutage() async {
         let stub = SearchStub()
         let model = ManualSearchModel(catalog: stub)

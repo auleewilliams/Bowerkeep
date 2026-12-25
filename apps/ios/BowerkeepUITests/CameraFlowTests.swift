@@ -2,8 +2,16 @@ import XCTest
 
 final class CameraFlowTests: XCTestCase {
     @MainActor
-    func testDeniedCameraCanSearchWithoutAPhoto() {
+    private func makeTestApp() -> XCUIApplication {
         let app = XCUIApplication()
+        app.launchEnvironment["BOWERKEEP_UI_TEST"] = "1"
+        app.launchArguments += ["-AppleLanguages", "(en)", "-AppleLocale", "en_AU"]
+        return app
+    }
+
+    @MainActor
+    func testDeniedCameraCanSearchWithoutAPhoto() {
+        let app = makeTestApp()
         app.launchArguments += ["-BowerkeepCameraDenied", "-BowerkeepTestCatalogue"]
         app.launch()
         let denied = app.staticTexts["Camera access is off"]
@@ -28,7 +36,7 @@ final class CameraFlowTests: XCTestCase {
 
     @MainActor
     func testSimulatedScannerHasANamedShutter() {
-        let app = XCUIApplication()
+        let app = makeTestApp()
         app.launchArguments += ["-BowerkeepSimulatedScanner", "-BowerkeepTestCatalogue"]
         app.launch()
         let shutter = app.buttons["camera.shutter"]
@@ -46,6 +54,30 @@ final class CameraFlowTests: XCTestCase {
         wait(for: [recognized], timeout: 5)
         XCTAssertTrue(shutter.isEnabled)
         attachSimulatorScreen(app, "Simulated reading")
+    }
+
+    @MainActor
+    func testGuideAndControlsRemainUsableAtTheLargestTextSize() {
+        let app = makeTestApp()
+        app.launchArguments += [
+            "-BowerkeepSimulatedScanner", "-BowerkeepTestCatalogue",
+            "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"
+        ]
+        app.launch()
+        let shutter = app.buttons["camera.shutter"]
+        XCTAssertTrue(shutter.waitForExistence(timeout: 10))
+        XCTAssertTrue(shutter.isHittable)
+        shutter.tap()
+        let reading = app.descendants(matching: .any).matching(identifier: "camera.readout").firstMatch
+        let recognized = expectation(
+            for: NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", "River Gate", "0.96"),
+            evaluatedWith: reading
+        )
+        wait(for: [recognized], timeout: 5)
+        XCTAssertTrue(app.buttons["camera.manualSearch"].isHittable)
+        XCTAssertTrue(shutter.isHittable)
+        XCTAssertLessThanOrEqual(reading.frame.maxY, shutter.frame.minY)
+        attachSimulatorScreen(app, "Large text scan")
     }
 
     @MainActor
