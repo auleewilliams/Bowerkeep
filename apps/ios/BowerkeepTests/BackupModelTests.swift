@@ -174,4 +174,51 @@ struct BackupModelTests {
         #expect(FileManager.default.fileExists(atPath: saved.path))
         #expect(FileManager.default.fileExists(atPath: csv.path))
     }
+
+    @Test func overlappingSharesTrackTheirOwnFilesAndReceipt() async throws {
+        let folder = try Folder()
+        defer { folder.remove() }
+        let store = try AppDatabase(url: folder.live, exportDirectory: folder.url)
+        let first = BackupModel(service: store)
+        let second = BackupModel(service: store)
+        await first.create()
+        let firstURL = try #require(first.exportURL)
+        _ = try await store.add(.fixture(), finish: .foil, condition: .played, to: .collection, quantity: 2)
+        await second.create()
+        let secondURL = try #require(second.exportURL)
+        #expect(firstURL != secondURL)
+        await first.finishSharing(firstURL, completed: true)
+        #expect(!FileManager.default.fileExists(atPath: firstURL.path))
+        #expect(FileManager.default.fileExists(atPath: secondURL.path))
+        #expect(first.lastBackup?.copies == 0)
+        await second.finishSharing(secondURL, completed: false)
+        #expect(!FileManager.default.fileExists(atPath: secondURL.path))
+        let saved = try await store.lastBackup()
+        #expect(saved?.copies == 0)
+        #expect(saved == first.lastBackup)
+    }
+
+    @Test func restoringInvalidatesPendingSharesAndDoesNotRemoveTheSelectedDocument() async throws {
+        let folder = try Folder()
+        defer { folder.remove() }
+        let store = try AppDatabase(url: folder.live, exportDirectory: folder.url)
+        let selected = try await store.createBackup()
+        let original = try Data(contentsOf: selected)
+        _ = try await store.add(.fixture(), finish: .foil, condition: .played, to: .collection, quantity: 2)
+        let sharing = BackupModel(service: store)
+        await sharing.create()
+        let temporary = try #require(sharing.exportURL)
+        let restoring = BackupModel(service: store)
+        await restoring.inspect(selected)
+        let report = try #require(restoring.inspection)
+        let success = await restoring.confirm(report)
+        #expect(success)
+        await sharing.finishSharing(temporary, completed: true)
+        #expect(!FileManager.default.fileExists(atPath: temporary.path))
+        #expect(try Data(contentsOf: selected) == original)
+        let saved = try await store.lastBackup()
+        #expect(saved == nil)
+        let copies = try await store.copies(of: nil, includeDeleted: false)
+        #expect(copies.isEmpty)
+    }
 }
