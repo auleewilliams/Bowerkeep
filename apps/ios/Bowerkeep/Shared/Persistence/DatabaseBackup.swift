@@ -33,13 +33,15 @@ extension AppDatabase: BackupService {
     }
 
     func lastBackup() throws -> BackupReceipt? {
-        try store.read { db in
-            guard let value = try String.fetchOne(db, sql: "SELECT value FROM settings WHERE key = 'lastBackup'")
-            else { return nil }
-            let receipt = try JSONDecoder().decode(BackupReceipt.self, from: Data(value.utf8))
-            guard receipt.copies >= 0 else { throw InventoryError.invalidRecord }
-            return receipt
-        }
+        try store.read { db in try Self.backupReceipt(in: db) }
+    }
+
+    static func backupReceipt(in db: Database) throws -> BackupReceipt? {
+        guard let value = try String.fetchOne(db, sql: "SELECT value FROM settings WHERE key = 'lastBackup'")
+        else { return nil }
+        let receipt = try JSONDecoder().decode(BackupReceipt.self, from: Data(value.utf8))
+        guard receipt.copies >= 0 else { throw InventoryError.invalidRecord }
+        return receipt
     }
 
     func inspect(_ url: URL) throws -> BackupInspection {

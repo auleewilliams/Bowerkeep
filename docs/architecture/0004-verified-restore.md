@@ -16,6 +16,8 @@ Settings records the time and active copy count from the verified snapshot only 
 
 Inspection copies a selected regular file into a private staging directory. Only this private copy receives owner read and write permissions. It validates the BOWK application identifier, schema version, schema objects and ordered migration history against the app's migrations. SQLite integrity and foreign key checks run alongside checks for readable printing metadata, valid finishes, active deck membership, positive revisions, candidate identifiers, decimal exchange rates and origin device identity. Migrations apply only to this staged copy. The confirmation shows the original schema version and the counts of active copies and decks. A one-use inspection identifier and a digest bind confirmation to those staged bytes. A new inspection or cancellation discards the previous candidate.
 
+A snapshot can predate the first completed share. If it contains a backup receipt, inspection decodes it with the same reader used by Settings and rejects a negative copy count. The count describes an earlier snapshot and can differ from the current inventory.
+
 On confirmation the database actor performs the following steps without suspending.
 
 1. Recheck the candidate. Snapshot and verify the current database, including edits made since inspection. Record a digest of the verified rollback snapshot.

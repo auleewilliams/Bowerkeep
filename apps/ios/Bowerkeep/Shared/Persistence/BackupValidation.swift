@@ -61,6 +61,7 @@ struct BackupContents: Equatable, Sendable {
     }
 
     private static func checkInventory(_ db: Database) throws {
+        _ = try AppDatabase.backupReceipt(in: db)
         let printings = try Row.fetchCursor(db, sql: "SELECT * FROM printings")
         while let row = try printings.next() {
             try InventoryRows.validatePrinting(InventoryRows.printing(row))
