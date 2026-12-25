@@ -117,6 +117,22 @@ extension AppDatabase {
                 PRAGMA user_version = 2;
                 """)
         }
+        migrator.registerMigration("v3-catalogue") { db in
+            try db.execute(sql: """
+                CREATE TABLE catalogAliases (
+                    queryKey BLOB PRIMARY KEY NOT NULL CHECK (length(queryKey) = 32),
+                    printingID BLOB NOT NULL REFERENCES printings(id),
+                    cachedAt REAL NOT NULL
+                ) STRICT;
+                CREATE INDEX printings_englishNumber
+                    ON printings(setCode COLLATE NOCASE, collectorNumber COLLATE NOCASE)
+                    WHERE language = 'en';
+                CREATE INDEX printings_englishTitle
+                    ON printings(name COLLATE swiftCaseInsensitiveCompare)
+                    WHERE language = 'en';
+                PRAGMA user_version = 3;
+                """)
+        }
         return migrator
     }
 }

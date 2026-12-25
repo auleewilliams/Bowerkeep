@@ -20,6 +20,14 @@
 		0A0FDB70728FF7E6CDE610F7 /* InventoryRows.swift in Sources */ = {isa = PBXBuildFile; fileRef = 652E5978E4BEB03F98FDE235 /* InventoryRows.swift */; };
 		64A466EE1880FDED03BC7E3D /* PhysicalCopies.swift in Sources */ = {isa = PBXBuildFile; fileRef = 74BDCD327526D3AC494A9892 /* PhysicalCopies.swift */; };
 		0D9F670E4E68D6187674E627 /* Migrations.swift in Sources */ = {isa = PBXBuildFile; fileRef = BF101DD1C8C55A7776BF69DA /* Migrations.swift */; };
+		919C49491BB392A6F44B7D7B /* ScryfallClientTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 250FEBD936699E0DCA7EC213 /* ScryfallClientTests.swift */; };
+		722BE4D3117A82662BA567C1 /* HTTPTransport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 14DF5FF17F7E56AD103B4652 /* HTTPTransport.swift */; };
+		5F34CD5AAD82929AB848022C /* ScryfallCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 68B3626D433BE47F1E7A9A9A /* ScryfallCard.swift */; };
+		5825D19D83CC8B4BC3DAC85B /* ScryfallClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 715AA19C8147239342BD1D60 /* ScryfallClient.swift */; };
+		F05CAC785D5AAC5924B738A9 /* CatalogCacheTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DFC8E7A42511ED86B7C1327D /* CatalogCacheTests.swift */; };
+		039F650C8960ED7089E62FC3 /* CatalogCache.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A6A9207DDDE0423CBFDD335 /* CatalogCache.swift */; };
+		39F1AF3C697DD3E918AE5E58 /* ScryfallCatalog.swift in Sources */ = {isa = PBXBuildFile; fileRef = 52F9D15D30CE859B2F6DBBA8 /* ScryfallCatalog.swift */; };
+		409450E3A615899DC4CE0A04 /* PrintingCache.swift in Sources */ = {isa = PBXBuildFile; fileRef = AF6BFD62C9F627EF9AC43AF8 /* PrintingCache.swift */; };
 		A1FA6AB3CA9A70FA93D674D5 /* CameraCaptureTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 87A26D8E0E668E6AE991B6E5 /* CameraCaptureTests.swift */; };
 		0443782A02764150B81984BB /* CameraFlowTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 549A35FB18B7A4C7337833A7 /* CameraFlowTests.swift */; };
 		C7EA6D3F5A3A77A47893495A /* CapturePolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = 79AE1E34E4BCD988A86269A6 /* CapturePolicy.swift */; };
@@ -72,6 +80,14 @@
 		652E5978E4BEB03F98FDE235 /* InventoryRows.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InventoryRows.swift; sourceTree = "<group>"; };
 		74BDCD327526D3AC494A9892 /* PhysicalCopies.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PhysicalCopies.swift; sourceTree = "<group>"; };
 		BF101DD1C8C55A7776BF69DA /* Migrations.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Migrations.swift; sourceTree = "<group>"; };
+		250FEBD936699E0DCA7EC213 /* ScryfallClientTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScryfallClientTests.swift; sourceTree = "<group>"; };
+		14DF5FF17F7E56AD103B4652 /* HTTPTransport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HTTPTransport.swift; sourceTree = "<group>"; };
+		68B3626D433BE47F1E7A9A9A /* ScryfallCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScryfallCard.swift; sourceTree = "<group>"; };
+		715AA19C8147239342BD1D60 /* ScryfallClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScryfallClient.swift; sourceTree = "<group>"; };
+		DFC8E7A42511ED86B7C1327D /* CatalogCacheTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CatalogCacheTests.swift; sourceTree = "<group>"; };
+		7A6A9207DDDE0423CBFDD335 /* CatalogCache.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CatalogCache.swift; sourceTree = "<group>"; };
+		52F9D15D30CE859B2F6DBBA8 /* ScryfallCatalog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScryfallCatalog.swift; sourceTree = "<group>"; };
+		AF6BFD62C9F627EF9AC43AF8 /* PrintingCache.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PrintingCache.swift; sourceTree = "<group>"; };
 		87A26D8E0E668E6AE991B6E5 /* CameraCaptureTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraCaptureTests.swift; sourceTree = "<group>"; };
 		549A35FB18B7A4C7337833A7 /* CameraFlowTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraFlowTests.swift; sourceTree = "<group>"; };
 		79AE1E34E4BCD988A86269A6 /* CapturePolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CapturePolicy.swift; sourceTree = "<group>"; };
@@ -196,6 +212,7 @@
 			children = (
 				ACE267D2B4145F82A82EDC19 /* Inventory.swift */,
 				F102C4250BB3CDE2828FD947 /* Services.swift */,
+				7A6A9207DDDE0423CBFDD335 /* CatalogCache.swift */,
 			);
 			path = Domain;
 			sourceTree = "<group>";
@@ -207,11 +224,22 @@
 				652E5978E4BEB03F98FDE235 /* InventoryRows.swift */,
 				74BDCD327526D3AC494A9892 /* PhysicalCopies.swift */,
 				BF101DD1C8C55A7776BF69DA /* Migrations.swift */,
+				AF6BFD62C9F627EF9AC43AF8 /* PrintingCache.swift */,
 			);
 			path = Persistence;
 			sourceTree = "<group>";
 		};
-		C1000000000000000000000D /* Networking */ = {isa = PBXGroup; children = (); path = Networking; sourceTree = "<group>"; };
+		C1000000000000000000000D /* Networking */ = {
+			isa = PBXGroup;
+			children = (
+				14DF5FF17F7E56AD103B4652 /* HTTPTransport.swift */,
+				68B3626D433BE47F1E7A9A9A /* ScryfallCard.swift */,
+				715AA19C8147239342BD1D60 /* ScryfallClient.swift */,
+				52F9D15D30CE859B2F6DBBA8 /* ScryfallCatalog.swift */,
+			);
+			path = Networking;
+			sourceTree = "<group>";
+		};
 		C1000000000000000000000E /* Camera */ = {
 			isa = PBXGroup;
 			children = (
@@ -229,6 +257,8 @@
 			children = (
 				B10000000000000000000004 /* BowerkeepSmokeTests.swift */,
 				07C4C12E33AEF5762F661DB4 /* PersistenceTests.swift */,
+				250FEBD936699E0DCA7EC213 /* ScryfallClientTests.swift */,
+				DFC8E7A42511ED86B7C1327D /* CatalogCacheTests.swift */,
 				87A26D8E0E668E6AE991B6E5 /* CameraCaptureTests.swift */,
 				6A259135770F99568EAF0F5A /* CameraModelTests.swift */,
 				AF7005D780F496DBED89A513 /* ManualSearchTests.swift */,
@@ -394,6 +424,12 @@
 				0A0FDB70728FF7E6CDE610F7 /* InventoryRows.swift in Sources */,
 				64A466EE1880FDED03BC7E3D /* PhysicalCopies.swift in Sources */,
 				0D9F670E4E68D6187674E627 /* Migrations.swift in Sources */,
+				722BE4D3117A82662BA567C1 /* HTTPTransport.swift in Sources */,
+				5F34CD5AAD82929AB848022C /* ScryfallCard.swift in Sources */,
+				5825D19D83CC8B4BC3DAC85B /* ScryfallClient.swift in Sources */,
+				039F650C8960ED7089E62FC3 /* CatalogCache.swift in Sources */,
+				39F1AF3C697DD3E918AE5E58 /* ScryfallCatalog.swift in Sources */,
+				409450E3A615899DC4CE0A04 /* PrintingCache.swift in Sources */,
 				C7EA6D3F5A3A77A47893495A /* CapturePolicy.swift in Sources */,
 				1202F24765C54B0367943A57 /* CardCrop.swift in Sources */,
 				D92D58656B2D5724A93B461D /* CameraSource.swift in Sources */,
@@ -416,6 +452,8 @@
 			files = (
 				A10000000000000000000005 /* BowerkeepSmokeTests.swift in Sources */,
 				146903D3024A7702185D6816 /* PersistenceTests.swift in Sources */,
+				919C49491BB392A6F44B7D7B /* ScryfallClientTests.swift in Sources */,
+				F05CAC785D5AAC5924B738A9 /* CatalogCacheTests.swift in Sources */,
 				A1FA6AB3CA9A70FA93D674D5 /* CameraCaptureTests.swift in Sources */,
 				247483A10B7A01E6D8CF2401 /* CameraModelTests.swift in Sources */,
 				1BBCDE4614C442B3FCC3C035 /* ManualSearchTests.swift in Sources */,

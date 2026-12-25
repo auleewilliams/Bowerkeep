@@ -38,6 +38,27 @@ private actor SearchStub: CardCatalog {
 
 @MainActor
 struct ManualSearchTests {
+    @Test func cameraFallbackCanFindAnExactCachedPrintingWhileOffline() async throws {
+        let store = try AppDatabase()
+        let card = CardPrinting.fixture(name: "River Gate")
+        let recorded = Date(timeIntervalSinceReferenceDate: 500)
+        try await store.cachePrintings([card], alias: nil, at: recorded)
+        let offline = CatalogStub()
+        let catalog = ScryfallCatalog(
+            client: ScryfallClient(transport: offline, clock: offline),
+            cache: store, now: { recorded.addingTimeInterval(86_401) }
+        )
+        let model = ManualSearchModel(catalog: catalog)
+        model.setCode = "tst"
+        model.collectorNumber = "42a"
+        await model.search()
+        #expect(model.matches == [card])
+        #expect(model.stale)
+        #expect(model.message == nil)
+        let requests = await offline.requests
+        #expect(requests.map(\.url?.path) == ["/cards/tst/42a/en"])
+    }
+
     @Test func searchOnlyRunsAfterACompleteExplicitRequest() async {
         let stub = SearchStub()
         let model = ManualSearchModel(catalog: stub)

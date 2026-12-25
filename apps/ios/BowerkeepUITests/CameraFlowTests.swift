@@ -37,6 +37,15 @@ final class CameraFlowTests: XCTestCase {
         XCTAssertEqual(shutter.label, "Capture card")
         XCTAssertTrue(app.buttons["camera.manualSearch"].isHittable)
         attachSimulatorScreen(app, "Scan guide")
+        shutter.tap()
+        let reading = app.descendants(matching: .any).matching(identifier: "camera.readout").firstMatch
+        let recognized = expectation(
+            for: NSPredicate(format: "label CONTAINS %@ AND label CONTAINS %@", "River Gate", "0.96"),
+            evaluatedWith: reading
+        )
+        wait(for: [recognized], timeout: 5)
+        XCTAssertTrue(shutter.isEnabled)
+        attachSimulatorScreen(app, "Simulated reading")
     }
 
     @MainActor

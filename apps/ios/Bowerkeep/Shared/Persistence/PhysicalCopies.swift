@@ -12,8 +12,7 @@ extension AppDatabase {
             if let deckID = location.deckID { _ = try Self.liveDeck(deckID, in: db) }
             try InventoryRows.insertPrinting(printing, in: db)
             let stored = try InventoryRows.printing(id: printing.id, in: db)
-            guard stored.setCode == printing.setCode, stored.collectorNumber == printing.collectorNumber,
-                  stored.language == printing.language, stored.name == printing.name else {
+            guard stored.hasSameIdentity(as: printing) else {
                 throw InventoryError.invalidPrinting
             }
             guard stored.finishes.contains(finish) else { throw InventoryError.unsupportedFinish }
