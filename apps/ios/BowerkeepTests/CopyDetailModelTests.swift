@@ -279,3 +279,74 @@ struct CopyDetailModelTests {
         #expect(CollectionText.aud(.max) == "A$92,233,720,368,547,758.07")
     }
 }
+
+extension CopyDetailModelTests {
+    @Test(arguments: ["move", "edit", "external"])
+    func losingTheLastCopyOfItsUpdatedGroupCannotArmAnotherGroup(change: String) async throws {
+        let store = try AppDatabase()
+        let deck = try await store.createDeck(named: "Fog bank")
+        let card = CardPrinting.fixture()
+        let a = try await store.add(card, finish: .nonfoil, condition: .played, to: .collection, quantity: 2)
+        let collection = CollectionModel(repository: store)
+        try await collection.reload()
+        let row = try #require(collection.rows.first)
+        let detail = CopyDetailModel(collection: collection, group: row)
+        await detail.load()
+        let current = try #require(detail.selected)
+        let retained = try #require(a.first { $0.id != current.id })
+        if change == "move" {
+            await detail.move(to: .deck(deck.id))
+        } else if change == "edit" {
+            await detail.edit(finish: .foil, condition: .damaged)
+        } else {
+            _ = try await store.update(current.id, .move(.deck(deck.id)))
+            await detail.edit(finish: .foil, condition: .damaged)
+            #expect(detail.notice == .changed)
+        }
+        let changed = try #require(detail.selected)
+        #expect(changed.id == current.id)
+        #expect(changed.sync.revision == current.sync.revision + 1)
+        await detail.delete()
+        #expect(detail.copies == [retained])
+        // No implicit choice in a different group, including after a second read.
+        await detail.edit(finish: .foil, condition: .nearMint)
+        await detail.load()
+        await detail.move(to: .deck(deck.id))
+        await detail.delete()
+        let remaining = try await store.copies(of: card.id, includeDeleted: false)
+        #expect(remaining == [retained])
+        #expect(collection.copyCount == 1)
+        #expect(collection.count(at: .collection) == 1)
+        detail.select(retained.id)
+        await detail.edit(finish: .foil, condition: .nearMint)
+        #expect(detail.selected?.id == retained.id)
+        #expect(detail.selected?.finish == .foil)
+        #expect(detail.selected?.sync.revision == retained.sync.revision + 1)
+    }
+
+    @Test func theLatestPrintingAndItsCopiesUseTheSameSnapshotEvenWhenFiltersHideTheRow() async throws {
+        let store = try AppDatabase()
+        let old = CardPrinting.fixture(finishes: [.nonfoil])
+        let saved = try await store.add(old, finish: .nonfoil, condition: .played, to: .collection, quantity: 1)
+        let collection = CollectionModel(repository: store)
+        try await collection.reload()
+        let group = try #require(collection.rows.first)
+        let detail = CopyDetailModel(collection: collection, group: group)
+        collection.filters.finish = .foil
+        let updated = CardPrinting(
+            id: old.id, oracleID: old.oracleID, name: old.name, setCode: old.setCode, setName: "New edition label",
+            collectorNumber: old.collectorNumber, language: old.language, typeLine: "Artifact — Map",
+            finishes: [.nonfoil, .foil], imageURL: URL(string: "https://cards.scryfall.io/example.jpg?2")
+        )
+        try await store.cachePrintings([updated], alias: nil, at: .now)
+        await detail.load()
+        #expect(collection.rows.isEmpty)
+        #expect(detail.printing == updated)
+        #expect(detail.copies == saved)
+        #expect(detail.selected == saved.first)
+        await detail.edit(finish: .foil, condition: .played)
+        #expect(collection.rows.map(\.printing) == [updated])
+        #expect(detail.selected?.id == saved.first?.id)
+        #expect(detail.selected?.finish == .foil)
+    }
+}

@@ -68,8 +68,8 @@ The complete rules are in [AGENTS.md](AGENTS.md). Do not implement directly on `
 
 [iOS CI](.github/workflows/ios.yml) runs for pull requests, pushes to `main` and manual dispatch.
 The standard `xcode-27` runner logs its selected Xcode, SDK and installed iPhone simulator.
-It runs the complete Bowerkeep scheme and builds an unsigned Release app for a generic iOS device.
-Each run attempts to publish the Xcode result bundle and UI test attachments, including on failure.
+CI compiles the app and test bundles before booting the simulator. The complete Bowerkeep scheme then runs with a separate test timeout. After the suite passes, CI builds an unsigned Release app for a generic iOS device.
+Each run attempts to publish the raw simulator test log, Xcode result bundle and UI test attachments, including on failure.
 Use only synthetic data in tests. Never attach scan photos or private fixtures.
 
 List the shared project schemes with:

@@ -17,7 +17,7 @@ jobs:
   verify:
     name: Bowerkeep tests and Release
     runs-on: xcode-27
-    timeout-minutes: 50
+    timeout-minutes: 80
     defaults:
       run:
         shell: bash
@@ -63,6 +63,16 @@ jobs:
               print(f"DESTINATION=platform=iOS Simulator,id={udid}", file=env)
           PY
 
+      # Compile before booting so that a cold package build doesn't compete
+      # with the simulator or consume the test execution allowance.
+      - name: Build the app and test bundles
+        timeout-minutes: 25
+        run: |
+          set -o pipefail
+          xcodebuild -project "$PROJECT" -scheme "$SCHEME" -configuration Debug \
+            -destination "$DESTINATION" -jobs 2 \
+            -resultBundlePath TestBuild.xcresult build-for-testing 2>&1 | tee simulator-test.log
+
       - name: Boot the selected simulator
         timeout-minutes: 5
         run: xcrun simctl bootstatus "${DESTINATION##*id=}" -b
@@ -75,9 +85,10 @@ jobs:
           xcodebuild -project "$PROJECT" -scheme "$SCHEME" -configuration Debug \
             -destination "$DESTINATION" -parallel-testing-enabled NO \
             -test-timeouts-enabled YES \
-            -resultBundlePath Bowerkeep.xcresult test 2>&1 | tee simulator-test.log
+            -resultBundlePath Bowerkeep.xcresult test-without-building 2>&1 | tee -a simulator-test.log
 
       - name: Compile unsigned Release for iPhone
+        timeout-minutes: 16
         run: |
           xcodebuild -project "$PROJECT" -scheme "$SCHEME" -configuration Release \
             -destination 'generic/platform=iOS' CODE_SIGNING_ALLOWED=NO build
@@ -91,12 +102,21 @@ jobs:
           path: simulator-test.log
           if-no-files-found: error
 
+      - name: Preserve compile diagnostics when tests could not start
+        if: always()
+        run: |
+          if [[ ! -d Bowerkeep.xcresult && -d TestBuild.xcresult ]]; then
+            mv TestBuild.xcresult Bowerkeep.xcresult
+          fi
+
       - name: Upload Xcode result bundle
         if: always()
+        timeout-minutes: 5
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: Bowerkeep.xcresult
-          path: '*.xcresult/**'
+          path: 'Bowerkeep*.xcresult/**'
+          compression-level: 0
           if-no-files-found: error
 
       - name: Summarize tests
