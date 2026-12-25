@@ -773,3 +773,115 @@ private actor SplitReadRepository: CollectionRepository {
     func createDeck(named name: String) throws -> Deck { throw InventoryError.invalidRecord }
     func deleteDeck(_ id: UUID) throws { throw InventoryError.invalidRecord }
 }
+
+extension CollectionModelTests {
+    @Test(arguments: ["edit", "move", "delete"], [false, true])
+    func confirmingAnOutdatedSheetMustExplainTheConflictWithoutTouchingAnotherCopy(
+        action: String, deleted: Bool
+    ) async throws {
+        let store = try AppDatabase()
+        let deck = try await store.createDeck(named: "Morning mist")
+        let card = CardPrinting.fixture()
+        _ = try await store.add(card, finish: .foil, condition: .nearMint, to: .collection, quantity: 2)
+        let model = CollectionModel(repository: store)
+        try await model.reload()
+        let group = try #require(model.rows.first)
+        let detail = CopyDetailModel(collection: model, group: group)
+        await detail.load()
+        let presented = try #require(detail.actionTarget)
+
+        // The previous screen finishes changing the sheet's original copy.
+        if deleted {
+            try await model.delete(presented)
+        } else {
+            _ = try await model.edit(presented, finish: .foil, condition: .damaged)
+        }
+        let replacement = try #require(detail.actionTarget)
+        #expect((replacement.id != presented.id) == deleted)
+        #expect(replacement != presented)
+        let before = try await store.copies(of: card.id, includeDeleted: true)
+        switch action {
+        case "edit": await detail.edit(finish: .nonfoil, condition: .played, matching: presented)
+        case "move": await detail.move(to: .deck(deck.id), matching: presented)
+        default: await detail.delete(matching: presented)
+        }
+
+        #expect(detail.notice == .changed)
+        #expect(detail.actionTarget == replacement)
+        #expect(model.copyCount == (deleted ? 1 : 2))
+        let after = try await store.copies(of: card.id, includeDeleted: true)
+        #expect(before == after)
+    }
+
+    @Test func aSheetCanSubmitTheUnchangedCopyWhileAnotherCopyIsRefreshing() async throws {
+        let store = try AppDatabase()
+        let deck = try await store.createDeck(named: "Morning mist")
+        let card = CardPrinting.fixture()
+        _ = try await store.add(card, finish: .foil, condition: .nearMint, to: .collection, quantity: 2)
+        let repository = SplitReadRepository(store: store, deckID: deck.id)
+        let model = CollectionModel(repository: repository)
+        try await model.reload()
+        let group = try #require(model.rows.first)
+        let detail = CopyDetailModel(collection: model, group: group)
+        await detail.load()
+        let presented = try #require(detail.actionTarget)
+        let other = try #require(detail.copies.first { $0.id != presented.id })
+
+        let refresh = await repository.holdNextRead(of: card.id)
+        let previous = Task { try await model.edit(other, finish: .nonfoil, condition: .damaged) }
+        await refresh.waitUntilStarted()
+        #expect(detail.busy)
+        let submission = AsyncStream<Void>.makeStream()
+        let move = Task {
+            submission.continuation.finish()
+            await detail.move(to: .deck(deck.id), matching: presented)
+        }
+        for await _ in submission.stream {}
+        refresh.resume()
+        let edited = try await previous.value
+        await move.value
+
+        let moved = try #require(detail.actionTarget)
+        #expect(detail.notice == nil)
+        #expect(detail.canUndoMove)
+        #expect(moved.id == presented.id)
+        #expect(moved.sync.revision == presented.sync.revision + 1)
+        #expect(moved.location == .deck(deck.id))
+        let current = try await store.copies(of: card.id, includeDeleted: false)
+        #expect(current.count == 2)
+        #expect(Set(current) == [edited, moved])
+        #expect(detail.copies == current)
+        #expect(model.count(at: .collection) == 1)
+        #expect(model.count(at: .deck(deck.id)) == 1)
+    }
+
+    @Test func aRejectedDestinationCannotConsumeUndoForThePreviousMove() async throws {
+        let store = try AppDatabase()
+        let available = try await store.createDeck(named: "Morning mist")
+        let removed = try await store.createDeck(named: "Dusk")
+        let card = CardPrinting.fixture()
+        _ = try await store.add(card, finish: .foil, condition: .nearMint, to: .collection, quantity: 1)
+        let model = CollectionModel(repository: store)
+        try await model.reload()
+        let group = try #require(model.rows.first)
+        let detail = CopyDetailModel(collection: model, group: group)
+        await detail.load()
+        await detail.move(to: .deck(available.id))
+        let moved = try #require(detail.actionTarget)
+        #expect(detail.canUndoMove)
+        try await store.deleteDeck(removed.id)
+        await detail.move(to: .deck(removed.id))
+        #expect(detail.notice == .changed)
+        #expect(detail.actionTarget == moved)
+        #expect(detail.canUndoMove)
+        #expect(!model.destinations.contains(.deck(removed.id)))
+        await detail.undoMove()
+
+        #expect(detail.notice == nil)
+        #expect(!detail.canUndoMove)
+        let current = try await store.copies(of: card.id, includeDeleted: false)
+        #expect(current.map(\.id) == [moved.id])
+        #expect(current.first?.location == .collection)
+        #expect(current.first?.sync.revision == moved.sync.revision + 1)
+    }
+}

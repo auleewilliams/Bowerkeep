@@ -67,26 +67,19 @@ struct CopyDetailScreen: View {
         .sheet(item: $moving) { copy in
             MoveCopySheet(card: model.printing, copy: copy, collection: model.collection) { destination in
                 moving = nil
-                Task {
-                    guard model.actionTarget == copy else { return }
-                    await model.move(to: destination)
-                }
+                Task { await model.move(to: destination, matching: copy) }
             }
         }
         .sheet(item: $editing) { copy in
             EditCopySheet(card: model.printing, copy: copy) { finish, condition in
                 editing = nil
-                Task {
-                    guard model.actionTarget == copy else { return }
-                    await model.edit(finish: finish, condition: condition)
-                }
+                Task { await model.edit(finish: finish, condition: condition, matching: copy) }
             }
         }
         .alert("Delete this copy?", isPresented: deleteConfirmation, presenting: deleting) { copy in
             Button("Delete copy", role: .destructive) {
                 Task {
-                    guard model.actionTarget == copy else { return }
-                    await model.delete()
+                    await model.delete(matching: copy)
                     if model.copies.isEmpty && model.notice == nil { dismiss() }
                 }
             }

@@ -75,14 +75,14 @@ final class CopyDetailModel {
         notice = nil
     }
 
-    func edit(finish: CardFinish, condition: CardCondition) async {
-        await change { copy in
+    func edit(finish: CardFinish, condition: CardCondition, matching copy: OwnedCardCopy? = nil) async {
+        await change(matching: copy) { copy in
             try await collection.edit(copy, finish: finish, condition: condition)
         }
     }
 
-    func move(to location: InventoryLocation) async {
-        await change { copy in
+    func move(to location: InventoryLocation, matching copy: OwnedCardCopy? = nil) async {
+        await change(matching: copy) { copy in
             try await collection.move(copy, to: location)
         }
     }
@@ -92,15 +92,18 @@ final class CopyDetailModel {
         await change { _ in try await collection.undoMove() }
     }
 
-    func delete() async {
-        await change { copy in
+    func delete(matching copy: OwnedCardCopy? = nil) async {
+        await change(matching: copy) { copy in
             try await collection.delete(copy)
             return nil
         }
     }
 
-    private func change(_ operation: @MainActor (OwnedCardCopy) async throws -> OwnedCardCopy?) async {
-        guard !busy, let selected = actionTarget else { return }
+    private func change(
+        matching expected: OwnedCardCopy? = nil,
+        _ operation: @MainActor (OwnedCardCopy) async throws -> OwnedCardCopy?
+    ) async {
+        guard !busy, let selected = actionTarget, expected == nil || selected == expected else { return }
         busy = true
         notice = nil
         defer { busy = false }
