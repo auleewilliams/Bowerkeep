@@ -114,6 +114,13 @@ final class CameraFlowTests: XCTestCase {
         XCTAssertEqual(guide.frame, before)
         XCTAssertLessThanOrEqual(guide.frame.maxY, reading.frame.minY)
         XCTAssertLessThanOrEqual(reading.frame.maxY, app.buttons["camera.shutter"].frame.minY)
+        let feedback = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "label BEGINSWITH %@", "Added Mist Beyond the Long River")).firstMatch
+        XCTAssertTrue(feedback.waitForExistence(timeout: 5))
+        XCTAssertGreaterThan(feedback.frame.height, 0)
+        XCTAssertGreaterThanOrEqual(feedback.frame.minY, guide.frame.maxY)
+        XCTAssertLessThanOrEqual(feedback.frame.maxY, reading.frame.minY)
+        XCTAssertEqual(guide.frame, before)
     }
 
     @MainActor

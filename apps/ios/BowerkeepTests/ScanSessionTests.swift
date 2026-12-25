@@ -686,3 +686,140 @@ extension ScanSessionTests {
         #expect(model.finishQuote(.etched)?.amount == "No price")
     }
 }
+
+extension ScanSessionTests {
+    @Test(arguments: ["automatic", "finish", "review"])
+    func failedUndoCannotOfferARetryOrDiscardAgainstTheNextCard(outcome: String) async throws {
+        let queue = try DatabaseQueue()
+        let store = try AppDatabase(store: queue)
+        let resolver = HeldRecognition(catalog)
+        let service = AppServices(database: store, cards: CatalogStub(), rates: CatalogStub(), isExpensive: { true })
+        let model = ScanSessionModel(repository: store, recognizer: resolver, valuation: service.valuation)
+        await model.prepare()
+        await model.selectManually(catalog.glade)
+        await model.chooseFinish(.etched)
+        let first = try #require(model.recent.first)
+        try await queue.write { db in
+            try db.execute(sql: """
+                CREATE TRIGGER blockUndo BEFORE UPDATE ON recognitionEvents
+                BEGIN SELECT RAISE(ABORT, 'simulated interruption'); END
+                """)
+        }
+        let second = UUID()
+        let input = reading(outcome == "finish" ? catalog.glade : catalog.river, footer: outcome != "review")
+        let next = Task { await model.accept(input, captureID: second) }
+        await resolver.waitForStart()
+        await model.undo(expected: first.id)
+        #expect(model.message != nil)
+        #expect(model.count == 1)
+        #expect(model.canUndo)
+        try await queue.write { db in try db.execute(sql: "DROP TRIGGER blockUndo") }
+        await resolver.release()
+        await next.value
+
+        #expect(model.message == nil)
+        await model.undo(expected: first.id)
+        await model.discardChoice()
+        if outcome == "finish" {
+            #expect(model.finishPrinting == catalog.glade)
+            await model.chooseFinish(.foil)
+        } else if outcome == "review" {
+            #expect(model.review != nil)
+            await model.choosePrinting(catalog.river.id)
+        }
+        #expect(model.recent.map(\.id) == [second, first.id])
+        let retained = try await store.copies(of: nil, includeDeleted: false)
+        #expect(Set(retained.map(\.id)) == Set([second, first.id]))
+        #expect(model.canUndo)
+    }
+}
+
+extension ScanSessionTests {
+    @Test(arguments: [false, true])
+    func aFailedManualSaveFromAnEmptyReviewRetainsExactlyWhatWasChosen(deferUntilEnd: Bool) async throws {
+        let queue = try DatabaseQueue()
+        let store = try AppDatabase(store: queue)
+        let model = scanner(store)
+        await model.prepare()
+        let id = UUID()
+        await model.accept(CardEvidence(face: .front), captureID: id)
+        #expect(model.review?.candidates.isEmpty == true)
+        try await queue.write { db in
+            try db.execute(sql: """
+                CREATE TRIGGER blockSave BEFORE INSERT ON copies
+                BEGIN SELECT RAISE(ABORT, 'simulated interruption'); END
+                """)
+        }
+        await model.selectManually(catalog.other)
+        #expect(model.count == 0)
+        #expect(model.message != nil)
+        #expect(model.unsaved?.printing == catalog.other)
+        #expect(model.unsaved?.finish == .foil)
+        try await queue.write { db in try db.execute(sql: "DROP TRIGGER blockSave") }
+        if deferUntilEnd {
+            await model.deferChoice()
+            #expect(model.unresolvedCount == 1)
+            await model.end()
+            model.reviewNext()
+            #expect(model.unsaved?.printing == catalog.other)
+            #expect(model.unsaved?.finish == .foil)
+        }
+        await model.retrySave()
+        await model.retrySave()
+        #expect(model.recent.map(\.id) == [id])
+        #expect(model.unresolvedCount == 0)
+        #expect(!model.needsChoice)
+        let saved = try await store.copies(of: nil, includeDeleted: true)
+        #expect(saved.map(\.printingID) == [catalog.other.id])
+        #expect(saved.map(\.finish) == [.foil])
+    }
+}
+
+extension ScanSessionTests {
+    @Test(arguments: ["finish", "choose", "later", "expand"])
+    func delayedSheetActionsOnlyApplyToTheReadingOriginallyDisplayed(action: String) async throws {
+        let store = try AppDatabase()
+        let model = scanner(store)
+        await model.prepare()
+        let first = UUID()
+        let next = UUID()
+        let evidence = action == "finish" ? reading(catalog.glade) : reading(catalog.river, footer: false)
+        await model.accept(evidence, captureID: first)
+        await model.accept(evidence, captureID: next)
+        #expect(model.needsChoice)
+        #expect(model.pendingCount == 1)
+
+        // A second tap can arrive after the next card's sheet has already replaced this one.
+        let original = model
+        if action == "finish" {
+            await original.chooseFinish(.foil)
+            await original.chooseFinish(.etched)
+        } else if action == "choose" {
+            await original.choosePrinting(catalog.river.id)
+            await original.choosePrinting(catalog.other.id)
+        } else {
+            await original.deferChoice()
+            if action == "later" {
+                await original.deferChoice()
+            } else {
+                await original.viewAllPrintings(of: catalog.river.id)
+            }
+        }
+        let filedFirst = action == "finish" || action == "choose"
+        #expect(model.count == (filedFirst ? 1 : 0))
+        #expect(model.unresolvedCount == (filedFirst ? 0 : 1))
+        #expect(model.pendingCount == 0)
+        #expect(model.needsChoice)
+        if action == "finish" {
+            #expect(model.finishPrinting == catalog.glade)
+            await model.chooseFinish(.nonfoil)
+        } else {
+            #expect(model.review?.candidates.count == 2)
+            await model.choosePrinting(catalog.river.id)
+        }
+        #expect(model.recent.first?.id == next)
+        #expect(model.recent.first?.copy.finish == .nonfoil)
+        let stored = try await store.copies(of: nil, includeDeleted: false)
+        #expect(Set(stored.map(\.id)) == (filedFirst ? Set([first, next]) : Set([next])))
+    }
+}

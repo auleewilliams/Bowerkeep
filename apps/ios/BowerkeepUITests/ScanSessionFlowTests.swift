@@ -42,6 +42,7 @@ final class ScanSessionFlowTests: XCTestCase {
         check(app.staticTexts["summary.count"], label: "2 cards filed")
         check(app.staticTexts["summary.unresolved"], label: "1 unresolved")
         check(app.staticTexts["summary.valuable"], label: "1 new")
+        check(app.staticTexts["summary.valuable"], label: "A$20")
         check(app.staticTexts["summary.highValue.TST.91.foil"], label: "A$24.00")
         capture(app, "Session summary")
         tap(app.buttons["summary.review"])
