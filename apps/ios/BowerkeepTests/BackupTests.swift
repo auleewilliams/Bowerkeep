@@ -44,6 +44,7 @@ struct BackupTests {
         defer { try? queue.close() }
         let store = try AppDatabase(store: queue)
         let card = CardPrinting.fixture(finishes: [.foil, .etched])
+        try await store.cachePrintings([card], alias: "winter archiv", at: Date(timeIntervalSinceReferenceDate: 500))
         let deck = try await store.createDeck(named: "Lanterns")
         let old = try await store.createDeck(named: "Former deck")
         try await store.deleteDeck(old.id)
@@ -106,6 +107,9 @@ struct BackupTests {
         let moved = try await store.update(commander.id, .move(.collection))
         #expect(!moved.isCommander)
         let reopened = try AppDatabase(url: files.live)
+        let matches = try await reopened.cachedPrintings(for: .fuzzy("winter archiv"))
+        #expect(matches.map(\.printing.id) == [commander.printingID])
+        #expect(matches.first?.cachedAt == Date(timeIntervalSinceReferenceDate: 500))
         let saved = try await reopened.copies(of: nil, includeDeleted: true)
         #expect(saved.count == 3)
         #expect(saved.contains(moved))
