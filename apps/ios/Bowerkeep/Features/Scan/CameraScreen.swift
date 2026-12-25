@@ -106,6 +106,12 @@ struct CameraScreen: View {
     private var guideColor: Color { locked ? Paper.green : Paper.cream.opacity(0.38) }
     private var progress: Double { min(1, max(0, confidence ?? 0.18)) }
 
+    private var focusMessage: String {
+        let steady = model.stable || locked
+        if typeSize.isAccessibilitySize { return steady ? "STEADY" : "SEEKING" }
+        return steady ? "STEADY · FOCUS OK" : "SEEKING EDGES"
+    }
+
     private var controls: some View {
         VStack(spacing: 0) {
             HStack(alignment: .top, spacing: 12) {
@@ -122,7 +128,7 @@ struct CameraScreen: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .hidden()
                         .overlay(alignment: .leading) {
-                            Text(model.stable || locked ? "STEADY · FOCUS OK" : "SEEKING EDGES")
+                            Text(focusMessage)
                                 .lineLimit(1)
                                 .minimumScaleFactor(0.6)
                         }
@@ -209,11 +215,11 @@ struct CameraScreen: View {
                         }
                         .accessibilityHidden(true)
                 }
-                Text("Into \(session.destinationName)".uppercased())
+                Text((typeSize.isAccessibilitySize ? session.destinationName : "Into \(session.destinationName)").uppercased())
                     .font(.caption2.monospaced())
                     .tracking(0.6)
                     .lineLimit(1)
-                    .minimumScaleFactor(0.65)
+                    .minimumScaleFactor(0.5)
                     .foregroundStyle(Paper.cream.opacity(0.76))
             }
             .frame(minWidth: 44, minHeight: 44, alignment: .trailing)
@@ -251,8 +257,10 @@ struct CameraScreen: View {
     }
 
     private var undoButton: some View {
-        Button {
-            Task { await session.undo() }
+        let displayed = session.recent.first?.id
+        return Button {
+            guard let displayed else { return }
+            Task { await session.undo(expected: displayed) }
         } label: {
             Group {
                 if typeSize.isAccessibilitySize {
@@ -267,7 +275,7 @@ struct CameraScreen: View {
         .accessibilityLabel("Undo")
         .accessibilityHint("Remove the most recently filed copy")
         .foregroundStyle(Paper.cream.opacity(session.canUndo ? 1 : 0.35))
-        .disabled(!session.canUndo || model.isCapturing)
+        .disabled(!session.canUndo)
         .accessibilityIdentifier("scan.undo")
     }
 
@@ -305,7 +313,9 @@ struct CameraScreen: View {
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .accessibilityElement(children: .combine)
+                // Keep one stable, untruncated reading across both layouts.
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(Text(verbatim: "\(title), \(footerText), \(lockText)"))
                 .accessibilityIdentifier("camera.readout")
             }
         }
@@ -319,7 +329,7 @@ struct CameraScreen: View {
             .minimumScaleFactor(0.75)
     }
 
-    private var footerLabel: some View {
+    private var footerText: String {
         let evidence = reading?.evidence
         let number = evidence?.collectorNumber
         let fields = [
@@ -327,15 +337,23 @@ struct CameraScreen: View {
             number?.needsReview == false ? number?.value : nil,
             evidence?.language.value?.uppercased()
         ]
-        return Text(fields.map { $0 ?? "—" }.joined(separator: " · "))
+        return fields.map { $0 ?? "—" }.joined(separator: " · ")
+    }
+
+    private var footerLabel: some View {
+        Text(verbatim: footerText)
             .lineLimit(1)
             .minimumScaleFactor(0.65)
             .font(.caption.monospaced())
             .foregroundStyle(Paper.cream.opacity(0.75))
     }
 
+    private var lockText: String {
+        locked ? "LOCKED \((confidence ?? 0).formatted(.number.precision(.fractionLength(2))))" : "HOLD STEADY"
+    }
+
     private var lockLabel: some View {
-        Text(locked ? "LOCKED \((confidence ?? 0).formatted(.number.precision(.fractionLength(2))))" : "HOLD STEADY")
+        Text(verbatim: lockText)
             .font(.caption2.monospaced().weight(.semibold))
             .lineLimit(1)
             .minimumScaleFactor(0.75)

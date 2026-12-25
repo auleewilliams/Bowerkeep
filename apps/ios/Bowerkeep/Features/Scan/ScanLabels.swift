@@ -49,6 +49,22 @@ enum CollectionText {
 }
 
 extension ScanSessionModel {
+    struct FinishQuote {
+        let amount: String
+        let source: String?
+        let highValue: Bool
+    }
+
+    func finishQuote(_ finish: CardFinish) -> FinishQuote? {
+        guard let card = finishPrinting, finishes.contains(finish) else { return nil }
+        let quote = value(for: card, finish: finish)
+        return FinishQuote(
+            amount: quote?.amountLabel ?? "No price",
+            source: quote?.audMinorUnits == nil ? nil : quote?.sourceLabel,
+            highValue: quote?.audMinorUnits.map { $0 >= threshold } ?? false
+        )
+    }
+
     var destinationName: String {
         guard let id = destination.deckID else { return "Collection" }
         return decks.first(where: { $0.id == id })?.name ?? "Unavailable deck"

@@ -142,7 +142,7 @@ enum ExampleCollection {
         }
         try await store.cachePrintings(catalog.cards, alias: nil, at: now, prices: quotes)
         try await store.cacheRate(ExchangeRate(
-            audPerUSD: 1.5, effectiveAt: now, retrievedAt: now, source: "Sample rate"
+            audPerUSD: 1.5, effectiveAt: now, retrievedAt: now, source: "Sample"
         ))
         if arguments.contains("-BowerkeepExampleDeck") {
             _ = try await store.createDeck(named: "Morning mist")

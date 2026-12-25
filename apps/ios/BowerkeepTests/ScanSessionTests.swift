@@ -563,8 +563,8 @@ extension ScanSessionTests {
         for _ in 0..<4 { #expect(gate.observe("Quiet Pool", focusStable: true, exposureStable: true) == false) }
     }
 
-    @Test
-    func aQueuedSuccessCannotHideAnEarlierSaveFailure() async throws {
+    @Test(arguments: [false, true])
+    func aQueuedSuccessCannotHideAnEarlierSaveFailure(retry: Bool) async throws {
         let queue = try DatabaseQueue()
         let store = try AppDatabase(store: queue)
         let resolver = HeldRecognition(catalog)
@@ -593,12 +593,23 @@ extension ScanSessionTests {
         #expect(model.needsChoice)
         #expect(model.pendingCount == 1)
         #expect(model.message != nil)
-        await model.discardChoice()
+        #expect(model.unsaved?.printing == catalog.river)
+        #expect(model.unsaved?.finish == .nonfoil)
+        await model.retrySave()
+        #expect(model.count == 0)
+        #expect(model.pendingCount == 1)
+        try await queue.write { db in try db.execute(sql: "DROP TRIGGER blockFirst") }
+        if retry {
+            await model.retrySave()
+        } else {
+            await model.discardChoice()
+        }
+        await model.retrySave()
         #expect(model.canScan)
         #expect(model.pendingCount == 0)
         #expect(model.message == nil)
-        #expect(model.recent.map(\.id) == [second])
-        #expect(confirmations == 1)
+        #expect(model.recent.map(\.id) == (retry ? [second, first] : [second]))
+        #expect(confirmations == (retry ? 2 : 1))
         let copies = try await store.copies(of: nil, includeDeleted: true)
         #expect(Set(copies.map(\.id)) == Set(model.recent.map(\.id)))
     }
@@ -625,10 +636,53 @@ extension ScanSessionTests {
         await resolver.release()
         await next.value
         #expect(model.recent.map(\.id) == [second])
+        await model.undo(expected: first.id)
+        #expect(model.recent.map(\.id) == [second])
         #expect(model.canUndo)
         let remaining = try await store.copies(of: nil, includeDeleted: false)
         #expect(remaining.map(\.id) == [second])
         await model.undo()
         #expect(model.count == 0)
+    }
+
+    @Test func onlyAStillDeliveredToTheSessionCanCommitItsCaptureLock() async {
+        var events: [String] = []
+        let cancelled = CameraRun { _ in events.append("cancelled reading") }
+        let delivered = CameraRun { _ in events.append("reading") }
+        let reading = CameraText(title: [.init(text: "River Gate", confidence: 0.98)], footer: [])
+        cancelled.send(.recognized(reading), onDelivery: { events.append("cancelled lock") })
+        cancelled.cancel()
+        delivered.send(.recognized(reading), onDelivery: { events.append("lock") })
+        await withCheckedContinuation { continuation in
+            DispatchQueue.main.async { continuation.resume() }
+        }
+        #expect(events == ["lock", "reading"])
+    }
+
+    @Test func eachFinishDisplaysItsOwnQuoteSourceAndFreshness() async throws {
+        let store = try AppDatabase()
+        let now = Date.now
+        let previous = now.addingTimeInterval(-3 * 86_400)
+        let card = catalog.glade
+        try await store.cachePrintings([card], alias: nil, at: now, prices: [
+            PriceRecord(printingID: card.id, finish: .nonfoil, usdMinorUnits: 900, retrievedAt: now, source: "New quote"),
+            PriceRecord(printingID: card.id, finish: .foil, usdMinorUnits: 2_000, retrievedAt: previous, source: "Earlier quote")
+        ])
+        try await store.cacheRate(ExchangeRate(audPerUSD: 1, effectiveAt: now, retrievedAt: now, source: "Example"))
+        let model = scanner(store)
+        await model.prepare()
+        await model.accept(reading(card), captureID: UUID())
+        let ordinary = try #require(model.finishQuote(.nonfoil))
+        let foil = try #require(model.finishQuote(.foil))
+        #expect(ordinary.amount == "A$9.00")
+        #expect(!ordinary.highValue)
+        #expect(ordinary.source?.contains("New quote") == true)
+        #expect(ordinary.source?.contains(now.formatted(date: .abbreviated, time: .shortened)) == true)
+        #expect(foil.amount == "A$20.00 · Stale")
+        #expect(foil.highValue)
+        #expect(foil.source?.contains("Earlier quote") == true)
+        #expect(foil.source?.contains(previous.formatted(date: .abbreviated, time: .shortened)) == true)
+        #expect(model.finishQuote(.etched)?.source == nil)
+        #expect(model.finishQuote(.etched)?.amount == "No price")
     }
 }

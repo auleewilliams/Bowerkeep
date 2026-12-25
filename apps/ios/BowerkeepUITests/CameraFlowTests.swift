@@ -107,6 +107,9 @@ final class CameraFlowTests: XCTestCase {
             evaluatedWith: reading
         )
         wait(for: [recognized], timeout: 5)
+        XCTAssertTrue(reading.label.contains("Mist Beyond the Long River"), reading.label)
+        XCTAssertTrue(reading.label.contains("ABCDE · 12345a · EN"), reading.label)
+        XCTAssertTrue(reading.label.contains("0.96"), reading.label)
         attachSimulatorScreen(app, "Long scan readout")
         XCTAssertEqual(guide.frame, before)
         XCTAssertLessThanOrEqual(guide.frame.maxY, reading.frame.minY)

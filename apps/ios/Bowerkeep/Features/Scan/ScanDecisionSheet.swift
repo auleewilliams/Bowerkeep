@@ -10,7 +10,16 @@ struct ScanDecisionSheet: View {
         VStack(spacing: 0) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    if let card = session.finishPrinting {
+                    if let item = session.unsaved {
+                        ScanHeading(
+                            label: "NOT FILED", title: item.printing.name,
+                            detail: "\(item.printing.printingLabel) · \(item.finish.label)",
+                            accent: Paper.ochre
+                        )
+                        Button("Try saving again") { Task { await session.retrySave() } }
+                            .buttonStyle(ScanAction())
+                            .accessibilityIdentifier("scan.retrySave")
+                    } else if let card = session.finishPrinting {
                         finishOptions(card)
                     } else if let review = session.review {
                         printingOptions(review)
@@ -55,25 +64,34 @@ struct ScanDecisionSheet: View {
         )
         VStack(spacing: 8) {
             ForEach(session.finishes, id: \.self) { finish in
-                let value = session.value(for: card, finish: finish)
-                let amount = value?.amountLabel ?? "No price"
+                let quote = session.finishQuote(finish)
+                let amount = quote?.amount ?? "No price"
                 Button {
                     Task { await session.chooseFinish(finish) }
                 } label: {
                     let layout = typeSize.isAccessibilitySize
                         ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
                         : AnyLayout(HStackLayout(spacing: 12))
-                    layout {
-                        Text(finish.label)
-                            .font(.body.weight(.medium))
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                        Text(amount)
-                            .font(.subheadline.monospaced().weight(.semibold))
-                            .foregroundStyle(value?.audMinorUnits == nil ? Paper.muted : Paper.ink)
+                    VStack(alignment: .leading, spacing: 6) {
+                        layout {
+                            Text(finish.label)
+                                .font(.body.weight(.medium))
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                            Text(amount)
+                                .font(.subheadline.monospaced().weight(.semibold))
+                                .foregroundStyle(quote?.highValue == true ? Paper.ochre : Paper.muted)
+                        }
+                        if let source = quote?.source {
+                            Text(source)
+                                .font(.caption2.monospaced())
+                                .foregroundStyle(Paper.muted)
+                                .multilineTextAlignment(.leading)
+                        }
                     }
                 }
                 .buttonStyle(DecisionStyle())
                 .accessibilityLabel("\(finish.label), \(amount)")
+                .accessibilityValue(quote?.source ?? "")
                 .accessibilityIdentifier("scan.finish.\(finish.rawValue)")
                 .accessibilityHint("File one physical copy")
             }
@@ -81,10 +99,6 @@ struct ScanDecisionSheet: View {
         Text("Indicative retail values only. Check the finish on the card before choosing.")
             .font(.footnote)
             .foregroundStyle(Paper.muted)
-        if let quote = session.finishes.compactMap({ session.value(for: card, finish: $0) })
-            .first(where: { $0.audMinorUnits != nil }) {
-            Text(quote.sourceLabel).font(.caption2.monospaced()).foregroundStyle(Paper.muted)
-        }
     }
 
     @ViewBuilder private func printingOptions(_ review: PrintingReview) -> some View {

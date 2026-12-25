@@ -48,13 +48,15 @@ struct CaptureGate {
     mutating func manual() -> Bool {
         guard !isCapturing else { return false }
         isCapturing = true
-        lastCaptureTitles = [previous]
         streak = 0
         return true
     }
 
     /// Holding a card still must not add it twice. The shutter can capture another identical copy.
     mutating func finish(title: String? = nil) {
+        // Commit only after delivery. A still cancelled by another card’s review
+        // must remain eligible without forgetting the last delivered card.
+        lastCaptureTitles = [previous]
         // Fast live OCR can keep returning the same typo after accurate OCR corrected it.
         // Suppress both readings until a new capture replaces this pair.
         if let title {

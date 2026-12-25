@@ -41,7 +41,10 @@ struct ScanActivity: View {
         .onChange(of: session.count) { old, new in
             if new > old, let item = session.recent.first {
                 confirming = item.id
-                UIAccessibility.post(notification: .announcement, argument: "Added \(item.printing.name). \(session.countLabel).")
+                if UIAccessibility.isVoiceOverRunning {
+                    let announcement = "Added \(item.printing.name). \(session.countLabel)."
+                    UIAccessibility.post(notification: .announcement, argument: announcement)
+                }
             } else {
                 confirming = nil
             }
@@ -68,7 +71,7 @@ struct ScanActivity: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             if session.canUndo && !typeSize.isAccessibilitySize {
-                Button("Undo") { Task { await session.undo() } }
+                Button("Undo") { Task { await session.undo(expected: item.id) } }
                     .font(.subheadline.weight(.semibold))
                     .frame(minWidth: 44, minHeight: 44)
                     .foregroundStyle(Paper.brass)

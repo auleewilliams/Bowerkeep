@@ -13,6 +13,7 @@ final class ScanCameraModel {
     // CaptureGate remembers the most recent live title, even during focus
     // changes. An immediate manual retry can arrive before the next frame.
     private var lastLiveTitle = ""
+    @ObservationIgnored private var activeCaptureID: UUID?
     @ObservationIgnored private var capturedLiveTitle = ""
     @ObservationIgnored private var capturedLiveFooter: Footer = [:]
     @ObservationIgnored private var stillFooter: Footer = [:]
@@ -76,6 +77,7 @@ final class ScanCameraModel {
         ready = false
         stable = false
         isCapturing = false
+        activeCaptureID = nil
         retryTitle = nil
         lastLiveTitle = ""
         live = nil
@@ -140,22 +142,30 @@ final class ScanCameraModel {
                 capturedLiveTitle = lastLiveTitle
                 capturedLiveFooter = footer(of: live)
             }
+            activeCaptureID = UUID()
             isCapturing = true
             retryTitle = nil
         case let .recognized(text):
-            if !isCapturing { clearLock() }
+            // Accept a standalone reading for display only. A still can file
+            // exactly once, even after a live frame has cleared its screen lock.
+            let id = activeCaptureID
+            if id == nil {
+                guard captureID == nil else { return }
+                clearLock()
+            }
+            activeCaptureID = nil
             isCapturing = false
             live = nil
             still = text
             stillFooter = footer(of: text)
-            let id = UUID()
             captureID = id
             // Keep the footer for review even if the title is missing or contested.
             retryTitle = CaptureGate.key(text.singleTitle?.text ?? "").isEmpty ? lastLiveTitle : nil
             // A live frame can clear the lock before SwiftUI renders. Hand off this
             // still's evidence here instead of observing changes to the displayed text.
-            deliver(id, text.evidence)
+            if let id { deliver(id, text.evidence) }
         case .unreadable:
+            activeCaptureID = nil
             isCapturing = false
             live = nil
             stable = false

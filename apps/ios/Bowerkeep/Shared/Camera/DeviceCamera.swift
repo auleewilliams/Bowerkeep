@@ -192,7 +192,7 @@ private final class CameraWorker: NSObject, AVCaptureVideoDataOutputSampleBuffer
 
     private func capture(_ run: CameraRun, viewfinder: Viewfinder) {
         guard !run.cancelled, session.isRunning, photos.connection(with: .video)?.isActive == true else {
-            gate.reset()
+            gate.suspend()
             run.send(.unavailable)
             return
         }
@@ -209,13 +209,21 @@ private final class CameraWorker: NSObject, AVCaptureVideoDataOutputSampleBuffer
 
     private func finish(_ id: Int64, run: CameraRun, result: CameraText?) {
         queue.async { [self] in
-            readers.removeValue(forKey: id)
-            guard current === run, !run.cancelled else { return }
-            gate.finish(title: result?.singleTitle?.text)
+            guard readers.removeValue(forKey: id) != nil, current === run, !run.cancelled else { return }
+            let event: CameraEvent
             if let result, !result.title.isEmpty || !result.footer.isEmpty {
-                run.send(.recognized(result))
+                event = .recognized(result)
             } else {
-                run.send(.unreadable)
+                event = .unreadable
+            }
+            // A sheet can interrupt a later capture between OCR and main-actor delivery.
+            // Keep the gate closed until that delivery, or release it through suspend().
+            let title = result?.singleTitle?.text
+            run.send(event) { [self] in
+                queue.async { [self] in
+                    guard current === run else { return }
+                    gate.finish(title: title)
+                }
             }
         }
     }

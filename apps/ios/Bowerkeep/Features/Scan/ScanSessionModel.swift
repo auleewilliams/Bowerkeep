@@ -55,6 +55,8 @@ final class ScanSessionModel {
     private var ending = false
     private var recorded = false
     private var undoAvailable = false
+    private var lookingUp = false
+    private var undoTask: Task<Void, Never>?
     private var filed: [FiledScan] = []
     private var deferred: [Choice] = []
     private var choice: Choice?
@@ -76,7 +78,7 @@ final class ScanSessionModel {
     var needsChoice: Bool { choice != nil }
     var canScan: Bool { prepared && !ending && !showingSummary && !needsChoice }
     var canConfigure: Bool { canScan && !busy && !recorded }
-    var canUndo: Bool { canScan && !busy && undoAvailable }
+    var canUndo: Bool { canScan && (!busy || lookingUp) && undoTask == nil && undoAvailable }
     var count: Int { filed.count }
     var recent: [FiledScan] { Array(filed.suffix(3).reversed()) }
     var unresolvedCount: Int { deferred.count }
@@ -86,6 +88,10 @@ final class ScanSessionModel {
     var finishPrinting: CardPrinting? {
         guard case let .chooseFinish(printing, _) = choice?.decision else { return nil }
         return printing
+    }
+    var unsaved: (printing: CardPrinting, finish: CardFinish)? {
+        guard case let .ready(printing, finish) = choice?.decision else { return nil }
+        return (printing, finish)
     }
     var finishes: [CardFinish] {
         guard case let .chooseFinish(_, choices) = choice?.decision else { return [] }
@@ -138,16 +144,20 @@ final class ScanSessionModel {
         while canScan, !queue.isEmpty {
             let reading = queue.removeFirst()
             message = nil
+            lookingUp = true
+            let decision: PrintingDecision
             do {
-                let decision = try await recognizer.recognize(reading.evidence)
+                let resolved = try await recognizer.recognize(reading.evidence)
                 try Task.checkCancellation()
-                await apply(decision, to: reading)
-            } catch is CancellationError {
-                // No guess is safe when the request was interrupted.
-                await apply(.review(PrintingReview(reason: .catalogue, candidates: [], warning: .unavailable)), to: reading)
+                decision = resolved
             } catch {
-                await apply(.review(PrintingReview(reason: .catalogue, candidates: [], warning: .unavailable)), to: reading)
+                // No guess is safe when the request was interrupted.
+                decision = .review(PrintingReview(reason: .catalogue, candidates: [], warning: .unavailable))
             }
+            lookingUp = false
+            // Undo can overlap recognition. Only one write may update the tally at a time.
+            await undoTask?.value
+            await apply(decision, to: reading)
         }
     }
 
@@ -231,11 +241,28 @@ final class ScanSessionModel {
             undoAvailable = !showingSummary
             confirm()
             await prices.load(printing.id)
+            return
         } catch InventoryError.invalidLocation {
             message = "That deck is unavailable. No copy was added. Check the destination before continuing."
         } catch {
             message = "Couldn’t save this copy. Check your storage and try again."
         }
+        // Keep a failed automatic or single-finish manual save on screen.
+        // A later queued success must never hide an earlier lost card.
+        if choice == nil {
+            var retry = reading
+            retry.reviewed = true
+            choice = Choice(reading: retry, decision: .ready(printing, finish))
+        }
+    }
+
+    func retrySave() async {
+        guard !busy, let choice, let unsaved else { return }
+        busy = true
+        message = nil
+        await file(unsaved.printing, finish: unsaved.finish, reading: choice.reading)
+        busy = false
+        await drain()
     }
 
     func deferChoice() async {
@@ -266,10 +293,22 @@ final class ScanSessionModel {
         await drain()
     }
 
-    func undo() async {
-        guard canUndo, let latest = filed.last else { return }
+    func undo(expected id: UUID? = nil) async {
+        guard canUndo, let latest = filed.last, id == nil || id == latest.id else { return }
+        let ownsQueue = !busy
         busy = true
         message = nil
+        let transaction = Task { await reverse(latest) }
+        undoTask = transaction
+        await transaction.value
+        undoTask = nil
+        if ownsQueue {
+            busy = false
+            await drain()
+        }
+    }
+
+    private func reverse(_ latest: FiledScan) async {
         do {
             try await repository.undoScan(latest.copy, in: sessionID)
             filed.removeLast()
@@ -280,8 +319,6 @@ final class ScanSessionModel {
         } catch {
             message = "Couldn’t undo this addition. Try again."
         }
-        busy = false
-        await drain()
     }
 
     func end() async {

@@ -143,9 +143,11 @@ final class CameraRun: Sendable {
         }
     }
 
-    func send(_ event: CameraEvent) {
+    func send(_ event: CameraEvent, onDelivery: (@MainActor @Sendable () -> Void)? = nil) {
         DispatchQueue.main.async { [self] in
             guard !cancelled else { return }
+            // Enqueue the capture lock before the handler can pause the camera.
+            onDelivery?()
             handler(event)
         }
     }
