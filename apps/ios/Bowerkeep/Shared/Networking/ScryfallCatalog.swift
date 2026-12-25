@@ -44,7 +44,9 @@ struct ScryfallCatalog: CardCatalog {
                 throw CatalogError.malformed
             }
             let retrieved = now()
-            try await cache.cachePrintings([printing], alias: alias, at: retrieved)
+            try await cache.cachePrintings(
+                [printing], alias: alias, at: retrieved, prices: card.priceRecords(at: retrieved)
+            )
             if let alias {
                 // Apply the same canonical-title precedence and ordering as an offline lookup.
                 let named = try await cache.cachedPrintings(for: .fuzzy(alias))
@@ -78,7 +80,8 @@ struct ScryfallCatalog: CardCatalog {
                 let response = try await client.collection(ids: page)
                 let printings = try response.map { try $0.printing() }
                 let retrieved = now()
-                try await cache.cachePrintings(printings, alias: nil, at: retrieved)
+                let prices = response.flatMap { $0.priceRecords(at: retrieved) }
+                try await cache.cachePrintings(printings, alias: nil, at: retrieved, prices: prices)
                 for printing in printings {
                     available[printing.id] = CachedPrinting(printing: printing, cachedAt: retrieved)
                 }

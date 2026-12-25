@@ -38,7 +38,7 @@ actor ScryfallClient {
         return try await lookup(request)
     }
 
-    func collection(ids: [UUID]) async throws -> [ScryfallCard] {
+    func collection(ids: [UUID], allowExpensive: Bool = true) async throws -> [ScryfallCard] {
         struct Page: Decodable {
             struct Identifier: Decodable { let id: UUID }
             let object: String
@@ -53,6 +53,7 @@ actor ScryfallClient {
         for start in stride(from: 0, to: unique.count, by: Self.batchLimit) {
             let batch = unique[start...].prefix(Self.batchLimit)
             var request = try Self.request(path: "/cards/collection")
+            request.allowsExpensiveNetworkAccess = allowExpensive
             request.httpMethod = "POST"
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
             request.httpBody = try JSONEncoder().encode(["identifiers": batch.map { ["id": $0] }])

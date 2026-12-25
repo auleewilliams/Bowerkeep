@@ -2,24 +2,6 @@ import Foundation
 
 /// Scryfall's wire representation. Database rows and domain objects use their own types.
 struct ScryfallCard: Decodable, Sendable {
-    /// A supplied date must describe a real calendar day before its year can
-    /// contribute evidence to printing resolution.
-    struct ReleaseDate: Decodable, Sendable {
-        let year: Int
-
-        init(from decoder: any Decoder) throws {
-            let raw = try decoder.singleValueContainer().decode(String.self)
-            var calendar = Calendar(identifier: .gregorian)
-            calendar.timeZone = .gmt
-            guard let fields = raw.wholeMatch(of: #/([0-9]{4})-([0-9]{2})-([0-9]{2})/#),
-                  let year = Int(fields.1), let month = Int(fields.2), let day = Int(fields.3),
-                  DateComponents(year: year, month: month, day: day).isValidDate(in: calendar) else {
-                throw CatalogError.malformed
-            }
-            self.year = year
-        }
-    }
-
     struct Images: Decodable, Sendable {
         let preferred: URL?
 
@@ -54,8 +36,9 @@ struct ScryfallCard: Decodable, Sendable {
     let collectorNumber: String
     let typeLine: String?
     let finishes: [String]
+    let prices: ScryfallPrices?
     let games: [String]
-    let releasedAt: ReleaseDate?
+    let releasedAt: ServiceDay?
     let frame: String?
     let imageUris: Images?
     let cardFaces: [Face]?

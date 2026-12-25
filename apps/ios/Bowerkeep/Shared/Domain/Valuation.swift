@@ -1,0 +1,116 @@
+import Foundation
+
+struct PriceKey: Hashable, Sendable {
+    let printingID: UUID
+    let finish: CardFinish
+}
+
+extension PriceRecord {
+    var key: PriceKey { PriceKey(printingID: printingID, finish: finish) }
+}
+
+enum PriceRefresh: Sendable {
+    case automatic, manual
+}
+
+enum MarketProblem: Error, Equatable, Sendable {
+    case malformed, notFound, unavailable, throttled, expensiveNetwork
+}
+
+enum MarketState: Sendable {
+    case current, stale, missing
+
+    static func isFresh(_ date: Date?, at now: Date) -> Bool {
+        guard let date else { return false }
+        return (0..<86_400).contains(now.timeIntervalSince(date))
+    }
+
+    static func rateState(_ rate: ExchangeRate?, at now: Date) -> Self {
+        guard let rate else { return .missing }
+        // Effective dates are UTC midnights. Allow today and five prior days for long
+        // weekends, independently of how recently the provider was contacted.
+        guard isFresh(rate.retrievedAt, at: now),
+              (0..<(6 * 86_400.0)).contains(now.timeIntervalSince(rate.effectiveAt)) else { return .stale }
+        return .current
+    }
+}
+
+enum AUDConversion {
+    /// Both currencies use cents. Multiply once in base ten, then round half a cent up.
+    static func minorUnits(usd: Int64, rate: Decimal) -> Int64? {
+        guard usd >= 0, !rate.isNaN, rate > 0 else { return nil }
+        var amount = Decimal(usd)
+        var factor = rate
+        var product = Decimal()
+        guard NSDecimalMultiply(&product, &amount, &factor, .plain) == .noError else { return nil }
+        var rounded = Decimal()
+        NSDecimalRound(&rounded, &product, 0, .plain)
+        guard rounded >= 0, rounded <= Decimal(Int64.max) else { return nil }
+        return NSDecimalNumber(decimal: rounded).int64Value
+    }
+}
+
+/// A per-copy indicative retail value. Each input retains its own source and timestamp.
+/// A failed refresh can coexist with a usable older value.
+struct IndicativeValue: Sendable {
+    let price: PriceRecord?
+    let rate: ExchangeRate?
+    let priceState: MarketState
+    let rateState: MarketState
+    let priceProblem: MarketProblem?
+    let rateProblem: MarketProblem?
+    let audMinorUnits: Int64?
+
+    var isStale: Bool { priceState == .stale || rateState == .stale }
+}
+
+struct MarketSnapshot: Sendable {
+    let prices: [PriceKey: PriceRecord]
+    let rate: ExchangeRate?
+    let asOf: Date
+    var priceProblems: [PriceKey: MarketProblem] = [:]
+    var rateProblem: MarketProblem?
+
+    func value(for printingID: UUID, finish: CardFinish) -> IndicativeValue {
+        let key = PriceKey(printingID: printingID, finish: finish)
+        let price = prices[key]
+        let usd = price?.usdMinorUnits
+        var aud: Int64?
+        var conversionProblem: MarketProblem?
+        if let usd, let rate {
+            aud = AUDConversion.minorUnits(usd: usd, rate: rate.audPerUSD)
+            if aud == nil { conversionProblem = .malformed }
+        }
+        let freshPrice = MarketState.isFresh(price?.retrievedAt, at: asOf)
+        return IndicativeValue(
+            price: price, rate: rate,
+            priceState: usd == nil ? .missing : (freshPrice ? .current : .stale),
+            rateState: MarketState.rateState(rate, at: asOf),
+            priceProblem: priceProblems[key], rateProblem: rateProblem ?? conversionProblem,
+            audMinorUnits: aud
+        )
+    }
+}
+
+protocol ExchangeRateCache: Sendable {
+    func cachedRate() async throws -> ExchangeRate?
+    func cacheRate(_ rate: ExchangeRate) async throws
+}
+
+protocol MarketStore: CatalogCache, ExchangeRateCache {
+    func ownedPriceKeys() async throws -> Set<PriceKey>
+    func marketSnapshot(for ids: Set<UUID>?, at date: Date) async throws -> MarketSnapshot
+}
+
+protocol ValuationService: Sendable {
+    func cached(for ids: Set<UUID>?) async throws -> MarketSnapshot
+    func refresh(_ trigger: PriceRefresh, for ids: Set<UUID>?) async throws -> MarketSnapshot
+}
+
+extension ValuationService {
+    func cached() async throws -> MarketSnapshot { try await cached(for: nil) }
+
+    func refresh(_ trigger: PriceRefresh) async throws -> MarketSnapshot {
+        try await refresh(trigger, for: nil)
+    }
+}
