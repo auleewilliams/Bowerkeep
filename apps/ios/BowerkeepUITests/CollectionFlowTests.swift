@@ -1,6 +1,14 @@
 import XCTest
 
 final class CollectionFlowTests: XCTestCase {
+    override func setUpWithError() throws {
+        try super.setUpWithError()
+        // Each flow depends on the preceding action. Report its first failure
+        // instead of waiting for every subsequent control on the wrong screen.
+        continueAfterFailure = false
+        executionTimeAllowance = 240
+    }
+
     @MainActor
     private func launch(populated: Bool = false, arguments: [String] = [], zone: String? = nil) throws -> XCUIApplication {
         let app = XCUIApplication()
@@ -201,7 +209,8 @@ final class CollectionFlowTests: XCTestCase {
     @MainActor
     private func tap(_ element: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
         guard element.waitForExistence(timeout: 10) else {
-            XCTFail("Expected control did not appear", file: file, line: line)
+            capture(XCUIApplication(), "Missing control at line \(line)")
+            XCTFail("Expected control did not appear at line \(line)", file: file, line: line)
             return
         }
         element.tap()

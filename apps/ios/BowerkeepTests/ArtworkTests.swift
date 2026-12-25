@@ -3,6 +3,7 @@ import Testing
 import UIKit
 @testable import Bowerkeep
 
+@Suite(.timeLimit(.minutes(2)))
 @MainActor
 struct ArtworkTests {
     private func card(_ id: UUID, url: URL?) -> CardPrinting {

@@ -2,6 +2,7 @@ import Foundation
 import Testing
 @testable import Bowerkeep
 
+@Suite(.timeLimit(.minutes(2)))
 @MainActor
 struct CollectionModelTests {
     @Test func combinedFiltersKeepOnlyMatchingPhysicalCopiesAcrossEditions() async throws {

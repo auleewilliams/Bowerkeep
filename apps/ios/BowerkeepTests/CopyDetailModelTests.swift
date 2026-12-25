@@ -3,6 +3,7 @@ import GRDB
 import Testing
 @testable import Bowerkeep
 
+@Suite(.timeLimit(.minutes(2)))
 @MainActor
 struct CopyDetailModelTests {
     @Test func openingAFilteredGroupSelectsOneOfItsCopiesWhileShowingAllCopiesOfThatPrinting() async throws {
@@ -154,6 +155,19 @@ struct CopyDetailModelTests {
         #expect(model.name(of: .deck(third.id)) != "Collection")
         #expect(model.name(of: .deck(unique.id)) == unique.name)
         #expect(destinations.allSatisfy { model.count(at: $0) == 0 })
+    }
+
+    @Test func aSingleDeckCannotShadowTheAllLocationsFilter() async throws {
+        let store = try AppDatabase()
+        let deck = try await store.createDeck(named: "ALL LOCATIONS")
+        let existing = try await store.createDeck(named: "All locations (deck 1)")
+        let model = CollectionModel(repository: store)
+        try await model.reload()
+        let label = model.name(of: .deck(deck.id))
+        #expect(label.lowercased() != "all locations")
+        #expect(label.lowercased() != existing.name.lowercased())
+        #expect(model.name(of: .deck(existing.id)) == existing.name)
+        #expect(label.contains(deck.name))
     }
 
     @Test func deckNamesCannotCollideWithFilterOptionsOrGeneratedLabels() async throws {
