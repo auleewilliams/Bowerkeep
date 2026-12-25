@@ -606,8 +606,10 @@ extension CameraModelTests {
 }
 
 extension CameraModelTests {
-    @Test(arguments: [0.93, 0.84])
-    func clearerFramesCannotFileTheFirstDeferredCardBeforeItsReview(setConfidence: Double) async throws {
+    @Test(arguments: [0.93, 0.84], [false, true])
+    func clearerFramesCannotFileTheFirstDeferredCardBeforeItsReview(
+        setConfidence: Double, misreadTitle: Bool
+    ) async throws {
         let source = CameraDouble()
         let store = try AppDatabase()
         let catalog = SessionCatalog()
@@ -631,7 +633,7 @@ extension CameraModelTests {
         let send = try #require(source.callbacks.last)
         for _ in 0..<3 { send(.live(typo, stable: true)) }
         send(.capturing)
-        send(.recognized(CameraText(title: [], footer: initialFooter)))
+        send(.recognized(CameraText(title: misreadTitle ? typo.title : [], footer: initialFooter)))
         let eventID = try #require(camera.captureID)
         await receipt?.value
         try #require(session.review?.candidates.first?.id == catalog.river.id)

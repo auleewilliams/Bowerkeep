@@ -1120,6 +1120,36 @@ extension ScanSessionTests {
         #expect(model.recent.map(\.id) == [next])
     }
 
+    @Test func aWeakMisreadFooterCannotDisplaceADeferredTitle() async throws {
+        let store = try AppDatabase()
+        let model = scanner(store)
+        await model.prepare()
+        let deferred = UUID()
+        let first = CardTextParser.parse([
+            OCRLine(.title, "River Gate", confidence: 0.98),
+            OCRLine(.footer, "TST • EN", confidence: 0.99),
+            OCRLine(.footer, "R 0047", confidence: 0.84)
+        ])
+        await model.accept(first, captureID: deferred, trigger: .automatic)
+        try #require(model.review?.reason == .lowConfidence)
+        await model.deferChoice()
+        await model.accept(reading(catalog.river), captureID: UUID(), trigger: .automatic)
+        #expect(model.count == 0)
+        #expect(model.unresolvedCount == 1)
+        #expect(model.canScan)
+        let next = UUID()
+        await model.accept(reading(catalog.glade), captureID: next, trigger: .automatic)
+        try #require(model.finishPrinting == catalog.glade)
+        await model.chooseFinish(.foil)
+        await model.end()
+        model.reviewNext()
+        await model.choosePrinting(catalog.river.id)
+        let copies = try await store.copies(of: nil, includeDeleted: true)
+        #expect(copies.count == 2)
+        #expect(copies.first { $0.id == deferred }?.printingID == catalog.river.id)
+        #expect(copies.first { $0.id == next }?.printingID == catalog.glade.id)
+    }
+
     @Test func anExactFooterDistinguishesAnotherPrintingOfADeferredTitle() async throws {
         let store = try AppDatabase()
         let model = scanner(store)
