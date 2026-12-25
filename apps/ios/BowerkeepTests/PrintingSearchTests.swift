@@ -1,0 +1,197 @@
+import Foundation
+import GRDB
+import Testing
+@testable import Bowerkeep
+
+struct PrintingSearchTests {
+    private let oracle = UUID()
+
+    private func card(_ id: UUID, number: String = "42a", withOracle: Bool = true) -> String {
+        let json = CatalogStub.card(id, number: number)
+        if !withOracle { return json }
+        return json.replacingOccurrences(of: "\"object\":\"card\"", with: """
+            "object":"card","oracle_id":"\(oracle.uuidString)"
+            """)
+    }
+
+    private func list(_ cards: [String], total: Int, more: Bool = false) -> HTTPResponse {
+        CatalogStub.reply("""
+            {"object":"list","has_more":\(more),"total_cards":\(total),"data":[\(cards.joined(separator: ","))]}
+            """)
+    }
+
+    private func catalog(_ store: AppDatabase, _ stub: CatalogStub, at seconds: TimeInterval = 0) -> ScryfallCatalog {
+        ScryfallCatalog(
+            client: ScryfallClient(transport: stub, clock: stub), cache: store,
+            now: { Date(timeIntervalSinceReferenceDate: seconds) }
+        )
+    }
+
+    private func evidence(_ title: String = "Dawn & Dusk") -> CardEvidence {
+        CardTextParser.parse([
+            OCRLine(.title, title, confidence: 1), OCRLine(.footer, "R 0042a", confidence: 1),
+            OCRLine(.footer, "TST • EN", confidence: 1)
+        ])
+    }
+
+    @Test func aRealCatalogueWithScriptedTransportStopsAtExactAndOtherwiseFallsBackToFuzzy() async throws {
+        let id = UUID()
+        let reply = CatalogStub.reply(card(id))
+        let exact = CatalogStub([reply])
+        let resolver = PrintingResolver(catalog: catalog(try AppDatabase(), exact))
+        let decision = try await resolver.recognize(evidence())
+        guard case let .chooseFinish(printing, choices) = decision else {
+            Issue.record("Both supported finishes should be offered before filing")
+            return
+        }
+        #expect(printing.id == id)
+        #expect(choices == [.foil, .etched])
+        let exactPaths = await exact.requests.compactMap { $0.url?.path }
+        #expect(exactPaths == ["/cards/tst/42a/en"])
+
+        let fallback = CatalogStub([CatalogStub.reply("{}", status: 404), reply, list([card(id)], total: 1)])
+        let other = PrintingResolver(catalog: catalog(try AppDatabase(), fallback))
+        let result = try await other.recognize(evidence("Dawn & Dsk"))
+        let review = try #require(result.reviewDetails)
+        #expect(review.candidates.map(\.id) == [id])
+        let paths = await fallback.requests.compactMap { $0.url?.path }
+        #expect(Array(paths.prefix(2)) == ["/cards/tst/42a/en", "/cards/named"])
+    }
+
+    @Test(arguments: ["v1-inventory", "v2-indexes", "v3-catalogue"])
+    func completeSearchIsPagedAndReusableAfterUpgradeAndReopen(_ version: String) async throws {
+        let queue = try DatabaseQueue()
+        try AppDatabase.migrations.migrate(queue, upTo: version)
+        let existing = CardPrinting.fixture(number: "001")
+        try await queue.write { db in try InventoryRows.insertPrinting(existing, in: db) }
+        let store = try AppDatabase(store: queue)
+        let a = UUID()
+        let b = UUID()
+        let stub = CatalogStub([
+            CatalogStub.reply(card(a)),
+            list([card(a)], total: 2, more: true),
+            list([card(b, number: "59")], total: 2)
+        ])
+        let service = catalog(store, stub)
+        let named = try await service.fuzzy(name: "Dawn & Dusk")
+        let seed = try #require(named.printings.first)
+        let resolver = PrintingResolver(catalog: service)
+        let decision = try await resolver.viewAllPrintings(of: seed, for: evidence())
+        let review = try #require(decision.reviewDetails)
+        #expect(review.reason == .manual)
+        #expect(review.candidates.map(\.id) == [a, b])
+        #expect(!review.isStale)
+        #expect(review.warning == nil)
+        let requests = await stub.requests
+        try #require(requests.count == 3)
+        let times = await stub.times
+        #expect(times == [.zero, .milliseconds(150), .milliseconds(300)])
+        for index in 1...2 {
+            let url = try #require(requests[index].url)
+            #expect(url.host == "api.scryfall.com")
+            #expect(url.path == "/cards/search")
+            let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+            #expect(items.contains(URLQueryItem(name: "unique", value: "prints")))
+            #expect(items.contains(URLQueryItem(name: "page", value: String(index))))
+            let query = try #require(items.first(where: { $0.name == "q" })?.value)
+            #expect(query.lowercased().contains("oracleid:" + oracle.uuidString.lowercased()))
+            #expect(query.contains("game:paper"))
+            #expect(query.contains("lang:en"))
+        }
+        let reopened = try AppDatabase(store: queue)
+        let offline = CatalogStub()
+        let recent = catalog(reopened, offline, at: 86_399)
+        let again = try await recent.allPrintings(of: seed)
+        #expect(Set(again.printings.map(\.id)) == [a, b])
+        #expect(!again.isStale)
+        #expect(again.warning == nil)
+        let alsoExact = try await recent.exact(setCode: "TST", collectorNumber: "59")
+        #expect(alsoExact.printings.map(\.id) == [b])
+        let count = await offline.requests.count
+        #expect(count == 0)
+        let market = try await reopened.marketSnapshot(for: [b], at: Date(timeIntervalSinceReferenceDate: 1))
+        #expect(market.value(for: b, finish: .etched).price?.usdMinorUnits == 201)
+        let stale = try await catalog(reopened, offline, at: 86_400).allPrintings(of: seed)
+        #expect(stale.isStale)
+        #expect(stale.warning == .unavailable)
+        #expect(Set(stale.printings.map(\.id)) == [a, b])
+        let afterExpiry = await offline.requests.count
+        #expect(afterExpiry == 1)
+        let original = try await queue.read { db in try InventoryRows.printing(id: existing.id, in: db) }
+        #expect(original == existing)
+        let inventory = try await reopened.copies(of: nil, includeDeleted: true)
+        #expect(inventory.isEmpty)
+    }
+
+    @Test func theFullListCanRescueAColdFuzzyResultUsingCollectorClues() async throws {
+        let first = UUID()
+        let matched = UUID()
+        let stub = CatalogStub([
+            CatalogStub.reply(card(first, number: "17")),
+            list([card(first, number: "17"), card(matched)], total: 2)
+        ])
+        let resolver = PrintingResolver(catalog: catalog(try AppDatabase(), stub))
+        let old = CardTextParser.parse([
+            OCRLine(.title, "Dawn & Dusk", confidence: 0.96),
+            OCRLine(.footer, "042a/210 © 2002", confidence: 0.94)
+        ])
+        let decision = try await resolver.recognize(old)
+        let review = try #require(decision.reviewDetails)
+        #expect(review.candidates.map(\.id) == [matched, first])
+        let paths = await stub.requests.compactMap { $0.url?.path }
+        #expect(paths == ["/cards/named", "/cards/search"])
+    }
+
+    @Test func missingOracleIdentityUsesAnExactQuotedNameAndValidatesTheResponse() async throws {
+        let a = UUID()
+        let b = UUID()
+        let source = card(a, withOracle: false)
+        let stub = CatalogStub([
+            CatalogStub.reply(source),
+            list([source, card(b, number: "60", withOracle: false)], total: 2)
+        ])
+        let service = catalog(try AppDatabase(), stub)
+        let named = try await service.fuzzy(name: "Dawn & Dusk")
+        let seed = try #require(named.printings.first)
+        let result = try await service.allPrintings(of: seed)
+        #expect(Set(result.printings.map(\.id)) == [a, b])
+        let requests = await stub.requests
+        let url = try #require(requests.last?.url)
+        let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems
+        #expect(query?.first(where: { $0.name == "q" })?.value?.contains("!\"Dawn & Dusk\"") == true)
+    }
+
+    @Test func partialRepeatedAndUnrelatedPagesCannotPoisonTheCache() async throws {
+        let seedID = UUID()
+        let b = UUID()
+        let seedCard = card(seedID)
+        let second = card(b, number: "21")
+        let unrelated = second.replacingOccurrences(of: oracle.uuidString, with: UUID().uuidString)
+        let firstPage = list([second], total: 2, more: true)
+        for replies in [
+            [firstPage, list([second], total: 2)],
+            [firstPage, list([seedCard], total: 3)],
+            [firstPage, list([], total: 2, more: true)],
+            [list([seedCard, unrelated], total: 2)],
+            [list([second], total: 2)],
+            [firstPage, CatalogStub.reply("{}", status: 404)]
+        ] {
+            let store = try AppDatabase()
+            let stub = CatalogStub([CatalogStub.reply(seedCard)] + replies)
+            let service = catalog(store, stub)
+            let named = try await service.fuzzy(name: "Dawn & Dusk")
+            let seed = try #require(named.printings.first)
+            let fallback = try await service.allPrintings(of: seed)
+            #expect(fallback.warning == .malformed)
+            #expect(fallback.printings == [seed])
+            let cached = try await store.cachedPrintings(for: .ids([b]))
+            #expect(cached.isEmpty)
+            let clean = CatalogStub([list([seedCard, second], total: 2)])
+            let restored = try await catalog(store, clean).allPrintings(of: seed)
+            #expect(restored.warning == nil)
+            #expect(Set(restored.printings.map(\.id)) == [seedID, b])
+            let attempts = await clean.requests.count
+            #expect(attempts == 1)
+        }
+    }
+}
