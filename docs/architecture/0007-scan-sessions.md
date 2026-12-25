@@ -1,0 +1,27 @@
+# 0007 · Filing a scan exactly once
+
+## Status
+
+Accepted for [issue #8](https://github.com/auleewilliams/Bowerkeep/issues/8).
+
+## Context
+
+A live reading can change while the catalogue is still looking up the preceding card. The user needs to know which copies were saved, undo the latest addition and revisit a missing footer or finish. A decision sheet can cover the camera while the original card is still in view.
+
+## Decision
+
+Assign a fresh ID to each completed still. Pass its text evidence directly to a serial queue on the scan model, independently of the on-screen readout. The [exact-printing rules](0006-printing-resolution.md) apply to each reading. Stop at the first pending decision. Keep the last captured title and its live spelling across camera restarts to prevent a repeated automatic capture. The shutter can explicitly capture a second copy with the same name.
+
+A session starts with Collection or a chosen deck and a default condition. Its first saved event fixes both choices for that session. Use one SQLite transaction for the session, the event and the physical copy. The event ID doubles as the copy ID. A repeated callback cannot insert a second copy. Only a successful commit produces an addition confirmation. Undo tombstones that copy and marks its event cancelled in one transaction after checking the open session and the original copy revision. A later edit or move invalidates the undo.
+
+Review later writes an unresolved event without a copy. Choosing from the summary updates that event once and creates its copy. While the summary is open, the user can return to any deferred decision by rotating through the queue. Starting another session warns before clearing the in-memory choices. Unresolved cards can be scanned again. Stored history contains decision metadata and candidate IDs. Photos and raw readings never enter that history. The review thumbnail service accepts only a public catalogue artwork URL from a printing. The app can evict that cache without affecting the inventory.
+
+Count each newly filed physical copy in the summary at its own finish-specific indicative AUD value. Include a copy at the threshold. Preserve missing prices and rates as unavailable. Reuse local values while an automatic refresh runs. Show actual OCR confidence and the matching clues for ranked candidates. The ranking rules do not estimate a per-printing probability.
+
+## Consequences
+
+Moving a card after scanning protects it from a stale undo. A failed write creates no confirmation. Closing the app loses pending choices, but committed copies and recorded decisions survive. An interrupted session can retain an empty end timestamp. No schema change is needed.
+
+## Alternatives considered
+
+Observing the display text would lose a capture if a new live frame arrived first. Separate writes could leave a copy without its event. Replaying raw readings from disk would retain more data than a session needs.

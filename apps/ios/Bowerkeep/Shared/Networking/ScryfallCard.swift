@@ -5,15 +5,18 @@ struct ScryfallCard: Decodable, Sendable {
     struct Images: Decodable, Sendable {
         let preferred: URL?
 
+        static func accepts(_ url: URL) -> Bool {
+            url.scheme == "https" && url.host == "cards.scryfall.io" && url.user == nil
+                && url.password == nil && url.port == nil && url.path.count > 1
+        }
+
         init(from decoder: any Decoder) throws {
             let values = try decoder.singleValueContainer().decode([String: String].self)
             guard let raw = values["normal"] ?? values["small"] else {
                 preferred = nil
                 return
             }
-            guard let url = URL(string: raw, encodingInvalidCharacters: false),
-                  url.scheme == "https", url.host == "cards.scryfall.io",
-                  url.user == nil, url.password == nil, url.port == nil, url.path.count > 1 else {
+            guard let url = URL(string: raw, encodingInvalidCharacters: false), Self.accepts(url) else {
                 throw CatalogError.malformed
             }
             preferred = url

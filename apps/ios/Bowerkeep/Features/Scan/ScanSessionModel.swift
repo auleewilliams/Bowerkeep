@@ -52,6 +52,7 @@ final class ScanSessionModel {
     private(set) var message: String?
     private(set) var busy = false
     private(set) var prepared = false
+    private var ending = false
     private var recorded = false
     private var undoAvailable = false
     private var filed: [FiledScan] = []
@@ -73,7 +74,7 @@ final class ScanSessionModel {
 
     var showingSummary: Bool { endedAt != nil }
     var needsChoice: Bool { choice != nil }
-    var canScan: Bool { prepared && !showingSummary && !needsChoice }
+    var canScan: Bool { prepared && !ending && !showingSummary && !needsChoice }
     var canConfigure: Bool { canScan && !busy && !recorded }
     var canUndo: Bool { canScan && !busy && undoAvailable }
     var count: Int { filed.count }
@@ -125,7 +126,7 @@ final class ScanSessionModel {
     /// Still callbacks can overlap a slow catalogue lookup. Process the queued evidence
     /// in capture order, stopping at each decision until the user has dealt with it.
     func accept(_ evidence: CardEvidence, captureID: UUID) async {
-        guard prepared, !showingSummary, !Task.isCancelled, seen.insert(captureID).inserted else { return }
+        guard prepared, !ending, !showingSummary, !Task.isCancelled, seen.insert(captureID).inserted else { return }
         queue.append(Reading(id: captureID, evidence: evidence))
         await drain()
     }
@@ -257,6 +258,14 @@ final class ScanSessionModel {
         await drain()
     }
 
+    /// Failure to record a deferred reading must still allow a safe exit.
+    func discardChoice() async {
+        guard !busy, !showingSummary, choice != nil, message != nil else { return }
+        choice = nil
+        message = nil
+        await drain()
+    }
+
     func undo() async {
         guard canUndo, let latest = filed.last else { return }
         busy = true
@@ -279,6 +288,8 @@ final class ScanSessionModel {
         guard canScan, !busy else { return }
         busy = true
         message = nil
+        ending = true
+        defer { ending = false }
         let end = max(startedAt, Date.now)
         do {
             if recorded { try await repository.endScan(sessionID, at: end) }
@@ -306,6 +317,7 @@ final class ScanSessionModel {
         undoAvailable = false
         filed.removeAll()
         deferred.removeAll()
+        queue.removeAll()
         seen.removeAll()
         prices.reset()
         if let id = destination.deckID, !decks.contains(where: { $0.id == id }) { destination = .collection }

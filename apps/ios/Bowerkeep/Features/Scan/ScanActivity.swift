@@ -1,0 +1,82 @@
+import SwiftUI
+
+/// An overlay keeps confirmation feedback independent of the measured Vision crop.
+struct ScanActivity: View {
+    let session: ScanSessionModel
+    let paused: Bool
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var confirming: UUID?
+
+    var body: some View {
+        Group {
+            if !paused {
+                if let message = session.message {
+                    Text(message).font(.callout)
+                        .padding(12)
+                        .background(Paper.ink, in: RoundedRectangle(cornerRadius: 12))
+                        .accessibilityIdentifier("scan.error")
+                } else if let latest = session.recent.first, confirming == latest.id {
+                    toast(latest)
+                } else {
+                    VStack(spacing: 6) {
+                        ForEach(session.recent.prefix(typeSize.isAccessibilitySize ? 1 : 3)) { item in
+                            HStack(spacing: 10) {
+                                Text("+1").font(.caption.monospaced().bold())
+                                Text(item.printing.name)
+                                    .font(.system(.subheadline, design: .serif, weight: .semibold))
+                                    .lineLimit(1)
+                                Spacer(minLength: 0)
+                                Text(item.printing.setCode.uppercased()).font(.caption2.monospaced())
+                            }
+                            .padding(.vertical, 8)
+                            .padding(.horizontal, 11)
+                            .background(Paper.forest.opacity(0.94), in: RoundedRectangle(cornerRadius: 10))
+                            .accessibilityElement(children: .combine)
+                            .accessibilityLabel("Added \(item.printing.name), \(item.printing.printingLabel), \(item.copy.finish.label)")
+                        }
+                    }
+                }
+            }
+        }
+        .onChange(of: session.count) { old, new in
+            if new > old, let item = session.recent.first {
+                confirming = item.id
+                UIAccessibility.post(notification: .announcement, argument: "Added \(item.printing.name). \(session.countLabel).")
+            } else {
+                confirming = nil
+            }
+        }
+        .task(id: confirming) {
+            guard confirming != nil else { return }
+            try? await Task.sleep(for: .seconds(2.5))
+            if !Task.isCancelled { confirming = nil }
+        }
+    }
+
+    private func toast(_ item: FiledScan) -> some View {
+        let value = session.value(for: item.printing, finish: item.copy.finish)
+        return HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Added \(item.printing.name) · \(item.copy.finish.label)")
+                    .font(.subheadline.weight(.medium))
+                    .lineLimit(2)
+                if let value, let amount = value.audMinorUnits, amount >= session.threshold {
+                    Text("\(value.amountLabel) · Indicative")
+                        .font(.caption.monospaced().weight(.medium))
+                        .foregroundStyle(Paper.brass)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            if session.canUndo && !typeSize.isAccessibilitySize {
+                Button("Undo") { Task { await session.undo() } }
+                    .font(.subheadline.weight(.semibold))
+                    .frame(minWidth: 44, minHeight: 44)
+                    .foregroundStyle(Paper.brass)
+                    .accessibilityIdentifier("scan.toastUndo")
+            }
+        }
+        .padding(.horizontal, 15)
+        .padding(.vertical, 6)
+        .background(Paper.ink, in: RoundedRectangle(cornerRadius: 12))
+    }
+}

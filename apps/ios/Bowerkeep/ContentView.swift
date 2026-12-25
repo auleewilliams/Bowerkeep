@@ -1,12 +1,18 @@
+import AudioToolbox
 import SwiftUI
 
 struct ContentView: View {
     let openServices: @Sendable () async throws -> AppServices
+    var makeCamera: @MainActor (ScanSessionModel) -> ScanCameraModel = { session in
+        ScanCameraModel(permission: DeviceAuthorization(), camera: DeviceCamera()) { [weak session] id, evidence in
+            Task { await session?.accept(evidence, captureID: id) }
+        }
+    }
     @State private var startup = Startup.opening
 
     private enum Startup {
         case opening
-        case ready(ScanCameraModel, AppServices)
+        case ready(ScanCameraModel, ScanSessionModel, AppServices)
         case failed
     }
 
@@ -18,15 +24,21 @@ struct ContentView: View {
                     do {
                         let services = try await openServices()
                         guard !Task.isCancelled else { return }
-                        let model = ScanCameraModel(permission: DeviceAuthorization(), camera: DeviceCamera())
-                        startup = .ready(model, services)
+                        let session = ScanSessionModel(
+                            repository: services.repository, recognizer: PrintingResolver(catalog: services.catalog),
+                            valuation: services.valuation
+                        ) {
+                            UINotificationFeedbackGenerator().notificationOccurred(.success)
+                            AudioServicesPlaySystemSound(1104)
+                        }
+                        startup = .ready(makeCamera(session), session, services)
                     } catch {
                         if !Task.isCancelled { startup = .failed }
                     }
                 }
-        case let .ready(model, services):
+        case let .ready(model, session, services):
             // The scanner and optional price refresh share the same writer and request queue.
-            CameraFlow(model: model, catalog: services.catalog)
+            CameraFlow(model: model, session: session, catalog: services.catalog, artwork: services.artwork)
                 .task {
                     #if !targetEnvironment(simulator)
                     guard !DeviceAuthorization.isTestLaunch(ProcessInfo.processInfo.environment) else { return }

@@ -19,7 +19,7 @@ struct ScanRecord: Sendable {
     let resolvingDeferred: Bool
 }
 
-protocol ScanRepository: CollectionRepository {
+protocol ScanRepository: DeckListing {
     func fileScan(
         _ printing: CardPrinting, finish: CardFinish, record: ScanRecord, in session: ScanContext
     ) async throws -> OwnedCardCopy

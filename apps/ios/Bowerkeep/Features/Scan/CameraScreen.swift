@@ -2,11 +2,14 @@ import SwiftUI
 
 struct CameraScreen: View {
     let model: ScanCameraModel
+    let session: ScanSessionModel
     let paused: Bool
     let search: () -> Void
+    let configure: () -> Void
     @Environment(\.scenePhase) private var phase
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.openURL) private var openURL
+    @State private var closing = false
     @State private var retry = UUID()
     @State private var guideSpace = CGRect.zero
 
@@ -15,7 +18,7 @@ struct CameraScreen: View {
         let retry: UUID
     }
 
-    private var enabled: Bool { phase == .active && !paused }
+    private var enabled: Bool { phase == .active && !paused && !closing }
 
     var body: some View {
         ZStack {
@@ -107,7 +110,7 @@ struct CameraScreen: View {
         VStack(spacing: 0) {
             HStack(alignment: .top, spacing: 12) {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("Scan").font(.headline)
+                    doneButton
                     ProgressView(value: progress)
                         .tint(guideColor)
                         .accessibilityLabel("Title confidence")
@@ -128,43 +131,144 @@ struct CameraScreen: View {
                 }
                 .frame(maxWidth: typeSize.isAccessibilitySize ? .infinity : 150, alignment: .leading)
                 Spacer(minLength: 0)
-                manualButton
-                    .labelStyle(.iconOnly)
-                    .font(.title3)
-                    .foregroundStyle(Paper.brass)
+                if typeSize.isAccessibilitySize { manualIcon }
+                tally
+                    .frame(maxWidth: typeSize.isAccessibilitySize ? 138 : 180, alignment: .trailing)
             }
             .padding(.horizontal, 18)
             .padding(.top, 10)
-            .padding(.bottom, 26)
+            .padding(.bottom, typeSize.isAccessibilitySize ? 6 : 26)
             .background(LinearGradient(colors: [Paper.night.opacity(0.86), .clear],
                                        startPoint: .top, endPoint: .bottom).ignoresSafeArea())
             Spacer(minLength: 0)
                 .frame(maxWidth: .infinity)
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { guideSpace = $0 }
+                .overlay(alignment: .bottom) {
+                    ScanActivity(session: session, paused: paused)
+                        .padding(.horizontal, 18)
+                }
             VStack(spacing: 14) {
                 readout
-                Button(action: model.shutter) {
-                    Circle()
-                        .fill(Paper.cream)
-                        .frame(width: 76, height: 76)
-                        .overlay(Circle().stroke(Paper.ink.opacity(0.16), lineWidth: 1.5).padding(8))
-                        .background(Circle().fill(Paper.cream.opacity(0.16)).padding(-5))
-                        .overlay {
-                            if model.isCapturing { ProgressView().tint(Paper.ink) }
-                        }
+                ZStack {
+                    HStack {
+                        if !typeSize.isAccessibilitySize { manualIcon }
+                        Spacer()
+                        undoButton
+                    }
+                    shutter
                 }
-                .buttonStyle(ShutterStyle())
-                .disabled(!model.canShoot)
-                .accessibilityLabel("Capture card")
-                .accessibilityHint("Read the card inside the guide")
-                .accessibilityIdentifier("camera.shutter")
             }
             .padding(.horizontal, 18)
             .padding(.bottom, 22)
-            .padding(.top, 36)
+            .padding(.top, typeSize.isAccessibilitySize ? 8 : 24)
             .background(LinearGradient(colors: [.clear, Paper.night.opacity(0.9)],
                                        startPoint: .top, endPoint: .center).ignoresSafeArea())
         }
+    }
+
+    private var shutter: some View {
+        Button(action: model.shutter) {
+            Circle()
+                .fill(Paper.cream)
+                .frame(width: 76, height: 76)
+                .overlay(Circle().stroke(Paper.ink.opacity(0.16), lineWidth: 1.5).padding(8))
+                .background(Circle().fill(Paper.cream.opacity(0.16)).padding(-5))
+                .overlay {
+                    if model.isCapturing { ProgressView().tint(Paper.ink) }
+                }
+        }
+        .buttonStyle(ShutterStyle())
+        .disabled(!model.canShoot)
+        .accessibilityLabel("Capture card")
+        .accessibilityHint("Read the card inside the guide")
+        .accessibilityIdentifier("camera.shutter")
+    }
+
+    private var manualIcon: some View {
+        manualButton
+            .labelStyle(.iconOnly)
+            .font(.title3)
+            .foregroundStyle(Paper.brass)
+    }
+
+    private var tally: some View {
+        Button(action: configure) {
+            VStack(alignment: .trailing, spacing: 4) {
+                HStack(spacing: 6) {
+                    Text(verbatim: "\(session.count)")
+                        .font(.largeTitle.monospaced().bold())
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.55)
+                    // Keep the same header size while the tally changes or a look-up runs.
+                    Image(systemName: "chevron.down")
+                        .font(.caption2)
+                        .foregroundStyle(Paper.brass)
+                        .opacity(session.canConfigure ? 1 : 0)
+                        .overlay {
+                            if session.busy { ProgressView().tint(Paper.brass).controlSize(.small) }
+                        }
+                        .accessibilityHidden(true)
+                }
+                Text("Into \(session.destinationName)".uppercased())
+                    .font(.caption2.monospaced())
+                    .tracking(0.6)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.65)
+                    .foregroundStyle(Paper.cream.opacity(0.76))
+            }
+            .frame(minWidth: 44, minHeight: 44, alignment: .trailing)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!session.canConfigure || model.isCapturing)
+        .accessibilityLabel("Scan destination and condition")
+        .accessibilityValue("\(session.countLabel) · \(session.destinationLabel)")
+        .accessibilityHint(session.canConfigure ? "Choose where to file" : "Start a new session to change destination")
+        .accessibilityIdentifier("scan.configure")
+    }
+
+    private var doneButton: some View {
+        Button {
+            guard !closing else { return }
+            closing = true
+            model.stop()
+            Task {
+                await session.end()
+                closing = false
+            }
+        } label: {
+            Text("Done")
+                .font(.subheadline.weight(.semibold))
+                .lineLimit(1)
+                .minimumScaleFactor(0.65)
+                .foregroundStyle(Paper.brass)
+                .frame(minWidth: 44, minHeight: 44, alignment: .leading)
+                .contentShape(Rectangle())
+        }
+        .disabled(!session.canScan || session.busy || model.isCapturing)
+        .accessibilityHint("End scanning and show the session summary")
+        .accessibilityIdentifier("scan.done")
+    }
+
+    private var undoButton: some View {
+        Button {
+            Task { await session.undo() }
+        } label: {
+            Group {
+                if typeSize.isAccessibilitySize {
+                    Image(systemName: "arrow.uturn.backward")
+                } else {
+                    Text("Undo").font(.subheadline.weight(.semibold))
+                }
+            }
+            .frame(minWidth: 44, minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .accessibilityLabel("Undo")
+        .accessibilityHint("Remove the most recently filed copy")
+        .foregroundStyle(Paper.cream.opacity(session.canUndo ? 1 : 0.35))
+        .disabled(!session.canUndo || model.isCapturing)
+        .accessibilityIdentifier("scan.undo")
     }
 
     private var titleFont: Font { .system(.title2, design: .serif, weight: .semibold) }
@@ -244,6 +348,7 @@ struct CameraScreen: View {
                 .frame(minWidth: 44, minHeight: 44)
                 .contentShape(Rectangle())
         }
+        .disabled(!session.canScan || session.busy || model.isCapturing)
         .accessibilityLabel("Search manually")
         .accessibilityIdentifier("camera.manualSearch")
     }
@@ -251,6 +356,14 @@ struct CameraScreen: View {
     private var fallback: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
+                HStack {
+                    doneButton
+                    Spacer()
+                    tally
+                }
+                if let message = session.message {
+                    Text(message).font(.callout).foregroundStyle(Paper.brass)
+                }
                 Image(systemName: "camera")
                     .font(.largeTitle)
                     .foregroundStyle(Paper.brass)
@@ -268,6 +381,13 @@ struct CameraScreen: View {
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 5)
                     .background(Paper.cream, in: RoundedRectangle(cornerRadius: 12))
+                if session.count > 0 {
+                    HStack {
+                        Text(session.countLabel).font(.body.monospaced())
+                        Spacer()
+                        undoButton
+                    }
+                }
                 if model.access == .denied, let url = URL(string: UIApplication.openSettingsURLString) {
                     Button("Open iPhone Settings") { openURL(url) }
                         .frame(minHeight: 44)
