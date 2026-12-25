@@ -3,6 +3,7 @@ import Testing
 @testable import Bowerkeep
 
 /// Synthetic text only. Each input line comes from one crop on one side of a card.
+@Suite(.timeLimit(.minutes(1)))
 struct CardTextParserTests {
     struct Example: Sendable {
         let raw: String
@@ -241,6 +242,23 @@ struct CardTextParserTests {
         let combined = CardTextParser.parse([source, number])
         #expect(combined.collectorNumber.sources == [source, number])
         #expect(combined.setCode.state == .missing)
+    }
+
+    @Test(arguments: ["P 0248s • FR", "P 0248s•fr", "P 0248s★FR", "R 0042 · FR"])
+    func aLanguageBesideACollectorCannotHideAConflictingReading(_ raw: String) {
+        let edition = OCRLine(.footer, "TST • EN", confidence: 0.99)
+        let other = OCRLine(.footer, raw, confidence: 0.86)
+        let isolated = CardTextParser.parse([other])
+        #expect(isolated.setCode.state == .missing)
+        #expect(isolated.language.value == "fr")
+        #expect(isolated.language.sources == [other])
+        #expect(isolated.language.confidence == 0.86)
+        let combined = CardTextParser.parse([edition, other])
+        #expect(combined.setCode.value == "TST")
+        #expect(combined.setCode.sources == [edition])
+        #expect(combined.language.state == .conflict)
+        #expect(combined.language.sources == [edition, other])
+        #expect(combined.language.needsReview)
     }
 
     @Test func twoDifferentFractionsOnOneLineRemainConflicting() {
