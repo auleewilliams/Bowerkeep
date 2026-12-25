@@ -43,12 +43,15 @@ extension AppDatabase: BackupService {
               snapshot.inspection == inspection else { throw InventoryError.invalidRecord }
         defer { discardInspection(inspection) }
         try Task.checkCancellation()
-        guard try files.digest() == snapshot.digest,
+        guard try BackupFiles.digest(of: files.candidate) == snapshot.digest,
               try BackupContents.read(files.candidate) == snapshot.contents else {
             throw InventoryError.invalidRecord
         }
         try writeSnapshot(to: files.current, phase: .writingRollback)
         try backupCheckpoint(.beforeInstall)
+        guard try BackupFiles.digest(of: files.candidate) == snapshot.digest else {
+            throw InventoryError.invalidRecord
+        }
         try Task.checkCancellation()
         try store.close()
         do {
@@ -58,7 +61,15 @@ extension AppDatabase: BackupService {
             do {
                 try backupCheckpoint(.afterReopen)
                 let contents = try BackupContents.verify(replacement)
-                guard contents == snapshot.contents else { throw InventoryError.invalidRecord }
+                // SQLite can fall back to a read-only connection. Exercise the writer
+                // without changing a single row before committing the replacement.
+                try replacement.write { db in
+                    try db.execute(sql: "UPDATE settings SET value = value WHERE 0")
+                }
+                guard contents == snapshot.contents,
+                      try BackupFiles.digest(of: files.live) == snapshot.digest else {
+                    throw InventoryError.invalidRecord
+                }
                 try Task.checkCancellation()
                 try files.confirm()
                 useReopenedStore(replacement, deviceID: contents.deviceID)

@@ -63,14 +63,32 @@ struct BackupContents: Equatable, Sendable {
     private static func checkInventory(_ db: Database) throws {
         let printings = try Row.fetchCursor(db, sql: "SELECT * FROM printings")
         while let row = try printings.next() {
-            let card = try InventoryRows.printing(row)
-            guard card.language == "en", !card.finishes.isEmpty,
-                  [card.name, card.setCode, card.collectorNumber].allSatisfy({
-                      !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                  }) else {
-                throw InventoryError.invalidPrinting
+            try InventoryRows.validatePrinting(InventoryRows.printing(row))
+        }
+        let decoder = JSONDecoder()
+        let candidates = try String.fetchCursor(db, sql: "SELECT candidates FROM recognitionEvents")
+        while let value = try candidates.next() {
+            _ = try decoder.decode([UUID].self, from: Data(value.utf8))
+        }
+        let rates = try String.fetchCursor(db, sql: "SELECT rate FROM exchangeRates")
+        while let value = try rates.next() {
+            // Decimal(string:) alone accepts trailing nonnumeric characters.
+            guard value.wholeMatch(of: #/[0-9]+(?:\.[0-9]+)?/#) != nil,
+                  let rate = Decimal(string: value, locale: Locale(identifier: "en_US_POSIX")),
+                  rate > 0 else {
+                throw InventoryError.invalidRecord
             }
         }
+        // Check sync invariants explicitly even if SQLite accepted a file written
+        // with constraint checking disabled.
+        let invalidRevision = try Row.fetchOne(db, sql: """
+            SELECT 1 FROM copies WHERE revision < 1
+            UNION ALL SELECT 1 FROM decks WHERE revision < 1
+            UNION ALL SELECT 1 FROM scanSessions WHERE revision < 1
+            UNION ALL SELECT 1 FROM recognitionEvents WHERE revision < 1
+            LIMIT 1
+            """)
+        guard invalidRevision == nil else { throw InventoryError.invalidRecord }
         // These relationships cross tables and cannot be expressed by a single CHECK.
         let invalid = try Row.fetchOne(db, sql: """
             SELECT 1 FROM copies c

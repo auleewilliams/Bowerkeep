@@ -46,6 +46,8 @@ struct BackupFiles: Sendable {
         try Self.requireRegularFile(source)
         try manager.copyItem(at: source, to: candidate)
         try Self.requireRegularFile(candidate)
+        // Files can supply a read-only document. Only its private copy is ours to edit.
+        try manager.setAttributes([.posixPermissions: 0o600], ofItemAtPath: candidate.path)
         let sourceContents = try BackupContents.read(candidate)
         let migrated: BackupContents
         if sourceContents.version < AppDatabase.migrations.migrations.count {
@@ -62,7 +64,7 @@ struct BackupFiles: Sendable {
             id: UUID(), schemaVersion: sourceContents.version,
             copies: sourceContents.copies, decks: sourceContents.decks
         )
-        return try PendingImport(inspection: inspection, contents: migrated, digest: digest())
+        return try PendingImport(inspection: inspection, contents: migrated, digest: Self.digest(of: candidate))
     }
 
     private static func requireRegularFile(_ url: URL) throws {
@@ -71,9 +73,9 @@ struct BackupFiles: Sendable {
               let size = properties.fileSize, size > 0 else { throw InventoryError.invalidRecord }
     }
 
-    func digest() throws -> Data {
-        try Self.requireRegularFile(candidate)
-        let bytes = try Data(contentsOf: candidate, options: .mappedIfSafe)
+    static func digest(of file: URL) throws -> Data {
+        try requireRegularFile(file)
+        let bytes = try Data(contentsOf: file, options: .mappedIfSafe)
         return Data(SHA256.hash(data: bytes))
     }
 

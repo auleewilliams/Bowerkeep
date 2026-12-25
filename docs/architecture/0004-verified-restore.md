@@ -1,0 +1,30 @@
+# 0004 · Verified collection restore
+
+## Status
+
+Accepted for [issue #12](https://github.com/auleewilliams/Bowerkeep/issues/12).
+
+## Context
+
+A collection includes physical copies, deck membership, deleted records, recognition decisions, cached printings, prices, rates and settings. Exporting rows individually risks mixing records from different points in time. A document selected in Files can change between inspection and confirmation. A restore can also be interrupted after the replacement has been installed.
+
+## Decision
+
+The database actor uses the SQLite backup API through GRDB to create a single `.bowerkeep` file. It checks the result before exposing the temporary URL for sharing. The backup contains the application's private SQLite data, including stable identifiers. Treat exported files as private. Scan photographs never enter the database.
+
+Inspection copies a selected regular file into a private staging directory. Only this private copy receives owner read and write permissions. It validates the BOWK application identifier, schema version, schema objects and ordered migration history against the app's migrations. SQLite integrity and foreign key checks run alongside checks for readable printing metadata, valid finishes, active deck membership, positive revisions, candidate identifiers, decimal exchange rates and origin device identity. Migrations apply only to this staged copy. The confirmation shows the original schema version and the counts of active copies and decks. A one-use inspection identifier and a digest bind confirmation to those staged bytes. A new inspection or cancellation discards the previous candidate.
+
+On confirmation the database actor performs the following steps without suspending.
+
+1. Recheck the candidate. Snapshot and verify the current database, including edits made since inspection.
+2. Close the writer. Move the verified current snapshot to a private pending file, then atomically rename the staged database over the live path.
+3. Reopen and verify the replacement. Exercise the writer with a zero-row update and compare the installed bytes with the digest from inspection. Rename the pending file to the retained rollback path as the final commit. Adopt the restored database's origin device identity.
+4. If installation fails, recover the pending file and reopen the original collection. Launch also checks for the pending file before opening or creating any database. A process interruption before confirmation completes therefore recovers the old collection.
+
+## Consequences
+
+The live database and the staging area share a filesystem. The single-writer design uses SQLite's default delete journal and requires closed standalone files before replacement. A future change to WAL or a pool of readers must revisit this protocol. The app needs temporary space for the incoming database and the rollback snapshot. One previous collection remains private after a successful restore. A digest detects changes to the inspected snapshot and provides no proof of who authored an imported file.
+
+## Alternatives considered
+
+Replacing the live file immediately after the user picks a document would require trusting an unverified import. Restoring table by table makes it easy to lose tombstones or miss a new table. A rollback flag separate from the recovery snapshot would introduce a second file to keep consistent during interruption.

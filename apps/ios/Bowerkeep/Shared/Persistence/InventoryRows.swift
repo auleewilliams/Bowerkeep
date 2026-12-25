@@ -56,11 +56,15 @@ enum InventoryRows {
         return try printing(row)
     }
 
-    static func insertPrinting(_ card: CardPrinting, in db: Database) throws {
+    static func validatePrinting(_ card: CardPrinting) throws {
         guard card.language == "en", !card.name.isEmpty, !card.setCode.isEmpty,
               !card.collectorNumber.isEmpty, !card.finishes.isEmpty else {
             throw InventoryError.invalidPrinting
         }
+    }
+
+    static func insertPrinting(_ card: CardPrinting, in db: Database) throws {
+        try validatePrinting(card)
         let finishes = CardFinish.allCases.filter(card.finishes.contains)
         let finishJSON = String(decoding: try JSONEncoder().encode(finishes), as: UTF8.self)
         let faceJSON = String(decoding: try JSONEncoder().encode(card.faceNames), as: UTF8.self)
