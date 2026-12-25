@@ -220,6 +220,49 @@ struct CardTextParserTests {
         #expect(suffix.collectorNumber.value == "22a")
     }
 
+    @Test(arguments: ["042/269 R 40K • EN", "042/269 R 40K★EN", "042/269 R\n40K · EN"])
+    func aFractionAndRarityCannotConsumeTheFollowingNumericSet(_ raw: String) {
+        let source = OCRLine(.footer, raw, confidence: 0.93)
+        let card = CardTextParser.parse([source])
+        #expect(card.collectorNumber.value == "42")
+        #expect(card.collectorNumber.sources == [source])
+        #expect(card.setCode.value == "40K")
+        #expect(card.setCode.sources == [source])
+        #expect(card.language.value == "en")
+    }
+
+    @Test(arguments: ["P 248s•EN", "P 248s★EN", "P 248s· EN"])
+    func aCollectorTouchingASeparatorCannotBecomeAnEdition(_ raw: String) {
+        let source = OCRLine(.footer, raw, confidence: 0.99)
+        let number = OCRLine(.footer, "P 248s", confidence: 0.97)
+        let single = CardTextParser.parse([source])
+        #expect(single.collectorNumber.value == "248s")
+        #expect(single.setCode.state == .missing)
+        let combined = CardTextParser.parse([source, number])
+        #expect(combined.collectorNumber.sources == [source, number])
+        #expect(combined.setCode.state == .missing)
+    }
+
+    @Test func twoDifferentFractionsOnOneLineRemainConflicting() {
+        let card = CardTextParser.parse([OCRLine(.footer, "042/269 R 031/269 U", confidence: 0.96)])
+        #expect(card.collectorNumber.state == .conflict)
+        #expect(card.collectorNumber.value == nil)
+        #expect(card.collectorNumber.needsReview)
+    }
+
+    @Test(arguments: ["© 1993 / 2024", "© 1993/2024", "(c) 1993 – 2001 / 2002"])
+    func aBrokenDateDoesNotSupplyATrustedCopyrightYear(_ raw: String) {
+        let card = CardTextParser.parse([OCRLine(.footer, raw, confidence: 1)])
+        #expect(card.copyrightYear.state == .missing)
+        #expect(card.copyrightYear.confidence == nil)
+    }
+
+    @Test(arguments: ["R 0001 - 2", "M 0041 – 2", "P 0248 s", "U 0042 a"])
+    func aDetachedNumberOrSuffixCannotLeaveATrustedBaseNumber(_ raw: String) {
+        let card = CardTextParser.parse([OCRLine(.footer, raw, confidence: 0.99)])
+        #expect(card.collectorNumber.needsReview)
+    }
+
     @Test(arguments: ["Illus. Yan En Li", "Illus. Ana de Silva", "ANA DE SILVA",
                       "© 2024 Fan En Studio", "Sketch by Ben It"])
     func artistCreditsCannotSupplyACodeAndLanguage(_ credit: String) {
@@ -253,6 +296,17 @@ struct CardTextParserTests {
             OCRLine(.footer, "FR", confidence: 0.89)
         ])
         #expect(conflicting.language.state == .conflict)
+    }
+
+    @Test(arguments: ["• FR", "fr", "★fr", " · Fr "])
+    func anIsolatedLanguageDisagreementSurvivesCaseAndSeparatorChanges(_ raw: String) {
+        let edition = OCRLine(.footer, "TST • EN", confidence: 0.99)
+        let other = OCRLine(.footer, raw, confidence: 0.86)
+        let result = CardTextParser.parse([edition, other])
+        #expect(result.language.state == .conflict)
+        #expect(result.language.confidence == nil)
+        #expect(result.language.sources == [edition, other])
+        #expect(result.setCode.sources == [edition])
     }
 
     @Test func laterAgreementCannotEraseAConflictingOrRepairedReading() {
