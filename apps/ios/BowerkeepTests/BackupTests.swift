@@ -192,7 +192,7 @@ struct BackupTests {
     enum Invalid: CaseIterable {
         case empty, csv, truncated, future, foreign, incomplete, brokenIndex, orphan, trigger
         case unreadableFinish, badOrigin, violatedCheck, unsupportedFinish, deletedDeck
-        case badCandidateIDs, invalidRate, nonpositiveRate
+        case badCandidateIDs, invalidRate, nonpositiveRate, malformedReceipt, negativeReceipt
     }
 
     @Test(arguments: Invalid.allCases)
@@ -235,6 +235,12 @@ struct BackupTests {
                     try db.execute(sql: "UPDATE exchangeRates SET rate = '1.5oops'")
                 case .nonpositiveRate:
                     try db.execute(sql: "UPDATE exchangeRates SET rate = '-1'")
+                case .malformedReceipt:
+                    try db.execute(sql: "INSERT INTO settings (key, value) VALUES ('lastBackup', 'unreadable')")
+                case .negativeReceipt:
+                    try db.execute(sql: """
+                        INSERT INTO settings (key, value) VALUES ('lastBackup', '{"createdAt":500,"copies":-1}')
+                        """)
                 case .trigger:
                     try db.execute(sql: """
                         CREATE TRIGGER preventEdit BEFORE UPDATE ON copies

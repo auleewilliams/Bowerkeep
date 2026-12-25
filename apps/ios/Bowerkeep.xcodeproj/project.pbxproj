@@ -36,6 +36,9 @@
 		66BF3FC243734F90C118DAEE /* FrankfurterRates.swift in Sources */ = {isa = PBXBuildFile; fileRef = B4800E1A0EDE5D2DD20AA6AC /* FrankfurterRates.swift */; };
 		CCC1841CE0D204BAF116AC40 /* ValuationEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0A002AF92C2F13A606D59565 /* ValuationEngine.swift */; };
 		8D3839C9D91266F0C89809EF /* AppServices.swift in Sources */ = {isa = PBXBuildFile; fileRef = 652BCB48DB8B985E405A4E4B /* AppServices.swift */; };
+		76D68CD5840A14598DA89ADC /* CardTextParserTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5C605B747696B3E15E3D32AE /* CardTextParserTests.swift */; };
+		8B00F11FA43CBDA1BE021267 /* OCREvidence.swift in Sources */ = {isa = PBXBuildFile; fileRef = E846E969CDA1AD2B940E1461 /* OCREvidence.swift */; };
+		9196A22555CD579DD939DC28 /* CardTextParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4E7AEFBE6E52714DD2C0FB40 /* CardTextParser.swift */; };
 		D7691E9FC493B1E4FD16A2D1 /* BackupTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BC90F59E72B2EBB5F4ABCF0D /* BackupTests.swift */; };
 		CBC3F2858615CE2FCC040A02 /* BackupValidation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4D586574B8C96F18F6DA0ED8 /* BackupValidation.swift */; };
 		E5A5BB197BA59FA7FDB6D5B9 /* BackupFiles.swift in Sources */ = {isa = PBXBuildFile; fileRef = E160CD14A88C55B423EDB28E /* BackupFiles.swift */; };
@@ -93,6 +96,9 @@
 		B4800E1A0EDE5D2DD20AA6AC /* FrankfurterRates.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FrankfurterRates.swift; sourceTree = "<group>"; };
 		0A002AF92C2F13A606D59565 /* ValuationEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ValuationEngine.swift; sourceTree = "<group>"; };
 		652BCB48DB8B985E405A4E4B /* AppServices.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppServices.swift; sourceTree = "<group>"; };
+		5C605B747696B3E15E3D32AE /* CardTextParserTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CardTextParserTests.swift; sourceTree = "<group>"; };
+		E846E969CDA1AD2B940E1461 /* OCREvidence.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OCREvidence.swift; sourceTree = "<group>"; };
+		4E7AEFBE6E52714DD2C0FB40 /* CardTextParser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CardTextParser.swift; sourceTree = "<group>"; };
 		BC90F59E72B2EBB5F4ABCF0D /* BackupTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackupTests.swift; sourceTree = "<group>"; };
 		4D586574B8C96F18F6DA0ED8 /* BackupValidation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackupValidation.swift; sourceTree = "<group>"; };
 		E160CD14A88C55B423EDB28E /* BackupFiles.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackupFiles.swift; sourceTree = "<group>"; };
@@ -202,6 +208,8 @@
 				F102C4250BB3CDE2828FD947 /* Services.swift */,
 				7A6A9207DDDE0423CBFDD335 /* CatalogCache.swift */,
 				0D9935CAAEB28BD6FE9AB052 /* Valuation.swift */,
+				E846E969CDA1AD2B940E1461 /* OCREvidence.swift */,
+				4E7AEFBE6E52714DD2C0FB40 /* CardTextParser.swift */,
 			);
 			path = Domain;
 			sourceTree = "<group>";
@@ -246,6 +254,7 @@
 				250FEBD936699E0DCA7EC213 /* ScryfallClientTests.swift */,
 				DFC8E7A42511ED86B7C1327D /* CatalogCacheTests.swift */,
 				ACD35A2A0C456FEF352CD1E0 /* ValuationTests.swift */,
+				5C605B747696B3E15E3D32AE /* CardTextParserTests.swift */,
 				BC90F59E72B2EBB5F4ABCF0D /* BackupTests.swift */,
 				EF9F25B27C6D56A0959B3B2E /* BackupModelTests.swift */,
 			);
@@ -422,6 +431,8 @@
 				66BF3FC243734F90C118DAEE /* FrankfurterRates.swift in Sources */,
 				CCC1841CE0D204BAF116AC40 /* ValuationEngine.swift in Sources */,
 				8D3839C9D91266F0C89809EF /* AppServices.swift in Sources */,
+				8B00F11FA43CBDA1BE021267 /* OCREvidence.swift in Sources */,
+				9196A22555CD579DD939DC28 /* CardTextParser.swift in Sources */,
 				CBC3F2858615CE2FCC040A02 /* BackupValidation.swift in Sources */,
 				E5A5BB197BA59FA7FDB6D5B9 /* BackupFiles.swift in Sources */,
 				E2BCC6FC0E68C9DB53257BF7 /* DatabaseBackup.swift in Sources */,
@@ -438,6 +449,7 @@
 				919C49491BB392A6F44B7D7B /* ScryfallClientTests.swift in Sources */,
 				F05CAC785D5AAC5924B738A9 /* CatalogCacheTests.swift in Sources */,
 				CAB224D260E5647DBDF06685 /* ValuationTests.swift in Sources */,
+				76D68CD5840A14598DA89ADC /* CardTextParserTests.swift in Sources */,
 				D7691E9FC493B1E4FD16A2D1 /* BackupTests.swift in Sources */,
 				91C93974104AB358A9DFA8C0 /* BackupModelTests.swift in Sources */,
 			);
