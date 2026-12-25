@@ -28,6 +28,7 @@
 		039F650C8960ED7089E62FC3 /* CatalogCache.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7A6A9207DDDE0423CBFDD335 /* CatalogCache.swift */; };
 		39F1AF3C697DD3E918AE5E58 /* ScryfallCatalog.swift in Sources */ = {isa = PBXBuildFile; fileRef = 52F9D15D30CE859B2F6DBBA8 /* ScryfallCatalog.swift */; };
 		409450E3A615899DC4CE0A04 /* PrintingCache.swift in Sources */ = {isa = PBXBuildFile; fileRef = AF6BFD62C9F627EF9AC43AF8 /* PrintingCache.swift */; };
+		CAB224D260E5647DBDF06685 /* ValuationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = ACD35A2A0C456FEF352CD1E0 /* ValuationTests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -71,6 +72,7 @@
 		7A6A9207DDDE0423CBFDD335 /* CatalogCache.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CatalogCache.swift; sourceTree = "<group>"; };
 		52F9D15D30CE859B2F6DBBA8 /* ScryfallCatalog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScryfallCatalog.swift; sourceTree = "<group>"; };
 		AF6BFD62C9F627EF9AC43AF8 /* PrintingCache.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PrintingCache.swift; sourceTree = "<group>"; };
+		ACD35A2A0C456FEF352CD1E0 /* ValuationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ValuationTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -200,6 +202,7 @@
 				07C4C12E33AEF5762F661DB4 /* PersistenceTests.swift */,
 				250FEBD936699E0DCA7EC213 /* ScryfallClientTests.swift */,
 				DFC8E7A42511ED86B7C1327D /* CatalogCacheTests.swift */,
+				ACD35A2A0C456FEF352CD1E0 /* ValuationTests.swift */,
 			);
 			path = BowerkeepTests;
 			sourceTree = "<group>";
@@ -378,6 +381,7 @@
 				146903D3024A7702185D6816 /* PersistenceTests.swift in Sources */,
 				919C49491BB392A6F44B7D7B /* ScryfallClientTests.swift in Sources */,
 				F05CAC785D5AAC5924B738A9 /* CatalogCacheTests.swift in Sources */,
+				CAB224D260E5647DBDF06685 /* ValuationTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
