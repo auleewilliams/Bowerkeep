@@ -16,6 +16,8 @@ Repeated agreement uses the lowest confidence among supporting lines. A disagree
 
 Normalize typographic variants and whitespace in titles. Preserve meaningful punctuation, names, accents and digits. Treat a complete collector fraction or rarity-prefixed token as evidence. Strip numeric padding for lookup and keep the original text. Confusable characters in a numeric position can supply a review hint only. Use the closing year of an explicit copyright range. Never derive a set, language or year from the title or an isolated date.
 
+A rarity after a completed fraction belongs to that fraction when a marked set and language follow it. A second fraction still counts as independent evidence. A collector touching a separator cannot double as the set code. Keep a recognized language after the separator even if the set is missing. Isolated language observations can contradict that language regardless of case. Detached suffixes and number continuations require review, and malformed date ranges cannot supply a trusted year.
+
 ## Consequences
 
 An unsupported footer can require manual selection. A stamp or star does not choose a finish. This layer never selects a printing or changes inventory. The resolver is responsible for evaluating the 0.85 threshold, rejecting conflicting or repaired evidence for automatic addition, and offering manual review.
