@@ -9,7 +9,7 @@ struct CollectionCSVTests {
     private let now = Date(timeIntervalSince1970: 1_704_196_800.125)
     private let headers = [
         "quantity", "card", "set", "set_name", "collector_number", "finish", "condition",
-        "location", "location_type", "commander", "scryfall_id", "usd", "indicative_aud",
+        "location", "location_type", "deck_number", "commander", "scryfall_id", "usd", "indicative_aud",
         "price_timestamp", "price_status", "aud_status", "price_source",
         "aud_per_usd", "rate_status", "rate_source", "rate_effective", "rate_timestamp"
     ]
@@ -74,6 +74,10 @@ struct CollectionCSVTests {
         #expect(csv.hasSuffix("\r\n"))
         #expect(!csv.contains(first.id.uuidString))
         #expect(!csv.contains(first.sync.originDeviceID.uuidString))
+        for copy in copies {
+            #expect(!csv.lowercased().contains(copy.id.uuidString.lowercased()))
+            #expect(!csv.lowercased().contains(copy.sync.originDeviceID.uuidString.lowercased()))
+        }
         let records = try read(bytes)
         #expect(records.count == 2)
         for row in records {
@@ -96,6 +100,38 @@ struct CollectionCSVTests {
         #expect(ordinary.map { $0["quantity"] } == ["2"])
         let after = try await store.copies(of: nil, includeDeleted: true)
         #expect(after == before)
+    }
+
+    @Test func equalDeckNamesKeepSeparateGroupsWithoutExposingPrivateIdentifiers() async throws {
+        let store = try AppDatabase()
+        let first = try await store.createDeck(named: "Autumn frost")
+        let second = try await store.createDeck(named: first.name)
+        let card = CardPrinting.fixture()
+        for deck in [first, second] {
+            _ = try await store.add(card, finish: .foil, condition: .played, to: .deck(deck.id), quantity: 1)
+            _ = try await store.add(card, finish: .nonfoil, condition: .played, to: .deck(deck.id), quantity: 2)
+        }
+        _ = try await store.add(card, finish: .foil, condition: .played, to: .collection, quantity: 1)
+        let bytes = try await report(store)
+        let repeated = try await report(store)
+        #expect(bytes == repeated)
+        let csv = try #require(String(data: bytes, encoding: .utf8))
+        for deck in [first, second] {
+            #expect(!csv.lowercased().contains(deck.id.uuidString.lowercased()))
+        }
+        let rows = try read(bytes)
+        #expect(rows.count == 5)
+        let deckRows = rows.filter { $0["location_type"] == "deck" }
+        #expect(deckRows.count == 4)
+        #expect(deckRows.allSatisfy { $0["location"] == first.name })
+        let groups = Dictionary(grouping: deckRows) { $0["deck_number"] ?? "" }
+        #expect(Set(groups.keys) == ["1", "2"])
+        for group in groups.values {
+            #expect(group.map { $0["quantity"] ?? "" }.sorted() == ["1", "2"])
+            #expect(Set(group.compactMap { $0["finish"] }) == ["foil", "nonfoil"])
+        }
+        let collection = rows.filter { $0["location_type"] == "collection" }
+        #expect(collection.map { $0["deck_number"] ?? "missing" } == [""])
     }
 
     @Test func groupedQuantitiesReconcileAcrossTenThousandCopiesMovesAndTombstones() async throws {
