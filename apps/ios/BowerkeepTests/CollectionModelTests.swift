@@ -184,6 +184,11 @@ struct CollectionModelTests {
         #expect(!model.canUndoMove)
         let saved = try await model.copies(of: card.id)
         #expect(saved == [newer])
+        model.filters.quick = .inDecks
+        #expect(model.rows.map(\.location) == [.deck(other.id)])
+        #expect(model.visibleCount == 1)
+        #expect(model.copyCount == 1)
+        #expect(!model.needsRefresh)
     }
 
     @Test func staleDetailActionsAndInvalidChoicesCannotChangeAnotherCopy() async throws {
@@ -210,6 +215,38 @@ struct CollectionModelTests {
         #expect(remaining.count == 2)
         #expect(remaining.contains(newer))
         #expect(Set(remaining.map(\.id)) == Set(added.map(\.id)))
+        model.filters.condition = .damaged
+        #expect(model.visibleCount == 1)
+        #expect(model.rows.map(\.condition) == [.damaged])
+        #expect(!model.needsRefresh)
+    }
+
+    @Test func aRejectedEditOrMoveRefreshesRemovedCopiesAndDecks() async throws {
+        let store = try AppDatabase()
+        let deck = try await store.createDeck(named: "Morning mist")
+        let model = CollectionModel(repository: store)
+        let added = try await model.add(.fixture(), finish: .foil, condition: .played, to: .collection, quantity: 2)
+        let copy = try #require(added.first)
+        let other = try #require(added.last)
+        #expect(model.decks.map(\.id) == [deck.id])
+        try await store.deleteDeck(deck.id)
+        do {
+            _ = try await model.move(copy, to: .deck(deck.id))
+            Issue.record("A move targeted a deleted deck")
+        } catch InventoryError.invalidLocation {}
+        #expect(model.decks.isEmpty)
+        #expect(model.copyCount == 2)
+        #expect(!model.canUndoMove)
+        _ = try await store.update(copy.id, .delete)
+        do {
+            _ = try await model.edit(copy, finish: .nonfoil, condition: .nearMint)
+            Issue.record("A deleted copy was edited")
+        } catch InventoryError.missingCopy {}
+        #expect(model.copyCount == 1)
+        #expect(model.rows.map(\.quantity) == [1])
+        #expect(!model.needsRefresh)
+        let saved = try await model.copies(of: other.printingID)
+        #expect(saved == [other])
     }
 
     @Test func reopeningOfflineRetainsSearchDetailsAndDefaultCondition() async throws {
@@ -265,4 +302,130 @@ struct CollectionModelTests {
         let current = try await store.copies(of: card.id, includeDeleted: false)
         #expect(Set(current.map(\.id)) == Set(added.map(\.id)))
     }
+
+    @Test func aSameLocationMoveChecksTheCurrentRevisionWithoutWritingAnUnchangedCopy() async throws {
+        let store = try AppDatabase()
+        let deck = try await store.createDeck(named: "Clear pool")
+        let model = CollectionModel(repository: store)
+        let added = try await model.add(.fixture(), finish: .foil, condition: .played, to: .collection, quantity: 1)
+        let copy = try #require(added.first)
+        let unchanged = try await model.move(copy, to: .collection)
+        #expect(unchanged == copy)
+        #expect(!model.canUndoMove)
+        let original = try await model.copies(of: copy.printingID)
+        #expect(original == [copy])
+
+        let moved = try await store.update(copy.id, .move(.deck(deck.id)))
+        do {
+            _ = try await model.move(copy, to: .collection)
+            Issue.record("An out-of-date location appeared to succeed")
+        } catch InventoryError.staleCopy {}
+        #expect(model.rows.map(\.location) == [.deck(deck.id)])
+        #expect(!model.canUndoMove)
+        _ = try await store.update(copy.id, .delete)
+        do {
+            _ = try await model.move(moved, to: moved.location)
+            Issue.record("A deleted copy appeared to move")
+        } catch InventoryError.missingCopy {}
+        #expect(model.rows.isEmpty)
+        #expect(model.copyCount == 0)
+        #expect(!model.canUndoMove)
+    }
+
+    @Test func loadingGroupsAndDecksUsesOneInventorySnapshot() async throws {
+        let store = try AppDatabase()
+        let deck = try await store.createDeck(named: "Morning mist")
+        _ = try await store.add(.fixture(), finish: .foil, condition: .played, to: .deck(deck.id), quantity: 1)
+        let repository = SplitReadRepository(store: store, deckID: deck.id)
+        let model = CollectionModel(repository: repository)
+        try await model.reload()
+        let splitReads = await repository.splitReads
+        #expect(splitReads == 0)
+        #expect(model.copyCount == 1)
+        #expect(model.rows.map(\.location) == [.deck(deck.id)])
+        #expect(model.decks.map(\.id) == [deck.id])
+    }
+
+    @Test func delayedInitialSettingsLoadCannotOverwriteANewerPreference() async throws {
+        let preferences = DelayedPreferences()
+        let model = SettingsModel(preferences: preferences)
+        let load = Task { try await model.load() }
+        await preferences.waitForRead()
+        try await model.setDefaultCondition(.played)
+        await preferences.finishRead()
+        try await load.value
+        let saved = await preferences.saved
+        #expect(saved == .played)
+        #expect(model.defaultCondition == .played)
+    }
+}
+
+private actor DelayedPreferences: SettingsRepository {
+    private let started = AsyncStream<Void>.makeStream()
+    private var pending: CheckedContinuation<CardCondition, Never>?
+    private(set) var saved: CardCondition = .nearMint
+
+    func defaultCondition() async -> CardCondition {
+        await withCheckedContinuation { continuation in
+            pending = continuation
+            started.continuation.finish()
+        }
+    }
+
+    func waitForRead() async {
+        for await _ in started.stream {}
+    }
+
+    func finishRead() {
+        pending?.resume(returning: .nearMint)
+        pending = nil
+    }
+
+    func setDefaultCondition(_ condition: CardCondition) {
+        saved = condition
+    }
+}
+
+/// A deletion between separate repository calls must never produce an orphaned location on screen.
+private actor SplitReadRepository: CollectionRepository {
+    private let store: AppDatabase
+    private let deckID: UUID
+    private(set) var splitReads = 0
+
+    init(store: AppDatabase, deckID: UUID) {
+        self.store = store
+        self.deckID = deckID
+    }
+
+    func inventorySnapshot() async throws -> (groups: [InventoryGroup], decks: [Deck]) {
+        let groups = try await store.groups(matching: .init())
+        let locations = try await store.decks(includeDeleted: false)
+        return (groups, locations)
+    }
+
+    func groups(matching query: InventoryQuery) async throws -> [InventoryGroup] {
+        splitReads += 1
+        let groups = try await store.groups(matching: query)
+        try await store.deleteDeck(deckID)
+        return groups
+    }
+
+    func decks(includeDeleted: Bool) async throws -> [Deck] {
+        splitReads += 1
+        return try await store.decks(includeDeleted: includeDeleted)
+    }
+
+    func add(
+        _ printing: CardPrinting, finish: CardFinish, condition: CardCondition,
+        to location: InventoryLocation, quantity: Int
+    ) throws -> [OwnedCardCopy] { throw InventoryError.invalidRecord }
+
+    func update(_ id: UUID, _ change: CopyChange) throws -> OwnedCardCopy { throw InventoryError.invalidRecord }
+    func update(_ id: UUID, _ change: CopyChange, matchingRevision: Int64?) throws -> OwnedCardCopy {
+        throw InventoryError.invalidRecord
+    }
+
+    func copies(of printingID: UUID?, includeDeleted: Bool) throws -> [OwnedCardCopy] { throw InventoryError.invalidRecord }
+    func createDeck(named name: String) throws -> Deck { throw InventoryError.invalidRecord }
+    func deleteDeck(_ id: UUID) throws { throw InventoryError.invalidRecord }
 }
