@@ -94,6 +94,14 @@ extension CardEvidence {
         return nil
     }
 
+    /// A clear footer can distinguish two printings with the same name even
+    /// when the title was unreadable. It cannot authorize filing on its own.
+    var reliableFooter: (code: String, number: String)? {
+        guard issue(setCode, in: .footer) == nil, issue(collectorNumber, in: .footer) == nil,
+              let code = setCode.value, let number = collectorNumber.value else { return nil }
+        return (code.lowercased(), number.lowercased())
+    }
+
     /// A nil result is possible only for one exact, supported, fresh printing.
     fileprivate func reviewReason(for exact: CatalogResult) -> PrintingReview.Reason? {
         if let evidenceIssue { return evidenceIssue }

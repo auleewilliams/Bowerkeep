@@ -35,12 +35,46 @@ private struct Reading {
     }
 }
 
+/// Only match against a new, independently resolved printing. Never turn a
+/// partial reading or a fuzzy candidate into a choice on the user's behalf.
+private struct HeldCard {
+    let printingID: UUID?
+    let footer: (code: String, number: String)?
+    let title: String?
+    let face: OCRLine.Face
+
+    init(_ evidence: CardEvidence, printingID: UUID?) {
+        self.printingID = printingID
+        footer = evidence.reliableFooter
+        title = evidence.title.value
+        face = evidence.face
+    }
+
+    func matches(_ printing: CardPrinting) -> Bool {
+        if printing.id == printingID { return true }
+        if let footer {
+            return printing.setCode.lowercased() == footer.code && printing.collectorNumber.lowercased() == footer.number
+        }
+        guard let title else { return false }
+        return printing.agrees(with: title, on: face)
+    }
+}
+
 @MainActor @Observable
 final class ScanSessionModel {
     private struct Choice {
         let promptID = UUID()
         let reading: Reading
         let decision: PrintingDecision
+
+        var heldCard: HeldCard {
+            switch decision {
+            case let .ready(printing, _), let .chooseFinish(printing, _):
+                HeldCard(reading.evidence, printingID: printing.id)
+            case .review:
+                HeldCard(reading.evidence, printingID: nil)
+            }
+        }
     }
 
     /// A button can be tapped twice before SwiftUI replaces the sheet. Bind the action
@@ -128,6 +162,7 @@ final class ScanSessionModel {
     private var queue: [Reading] = []
     @ObservationIgnored private var seen = Set<UUID>()
     @ObservationIgnored private var lastConfirmedPrintingID: UUID?
+    @ObservationIgnored private var heldCard: HeldCard?
     var threshold: Int64 = 2_000
 
     init(
@@ -233,7 +268,7 @@ final class ScanSessionModel {
             if reading.trigger == .automatic {
                 switch decision {
                 case let .ready(printing, _), let .chooseFinish(printing, _):
-                    if printing.id == lastConfirmedPrintingID { continue }
+                    if printing.id == lastConfirmedPrintingID || heldCard?.matches(printing) == true { continue }
                 case .review:
                     break
                 }
@@ -320,6 +355,9 @@ final class ScanSessionModel {
             )
             recorded = true
             lastConfirmedPrintingID = printing.id
+            // A correction can name a different printing from the one originally
+            // read. Guard both until the next card is filed or set aside.
+            heldCard = reading.reviewed ? HeldCard(reading.evidence, printingID: printing.id) : nil
             choice = nil
             deferred.removeAll { $0.reading.id == reading.id }
             filed.append(FiledScan(printing: printing, copy: copy))
@@ -360,6 +398,7 @@ final class ScanSessionModel {
                 recorded = true
             }
             deferred.append(choice)
+            heldCard = choice.heldCard
             self.choice = nil
         } catch {
             message = "Couldn’t keep this card for review. Check your storage and try again."
@@ -370,8 +409,9 @@ final class ScanSessionModel {
 
     /// Failure to record a deferred reading must still allow a safe exit.
     func discardChoice() async {
-        guard !busy, !showingSummary, choice != nil, message != nil else { return }
-        choice = nil
+        guard !busy, !showingSummary, let choice, message != nil else { return }
+        heldCard = choice.heldCard
+        self.choice = nil
         message = nil
         await drain()
     }
@@ -436,6 +476,7 @@ final class ScanSessionModel {
         guard showingSummary, choice == nil, !busy else { return }
         manualSearch?.cancel()
         lastConfirmedPrintingID = nil
+        heldCard = nil
         sessionID = UUID()
         startedAt = .now
         endedAt = nil
