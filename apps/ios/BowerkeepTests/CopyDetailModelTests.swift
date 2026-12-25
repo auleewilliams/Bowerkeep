@@ -1,4 +1,5 @@
 import Foundation
+import GRDB
 import Testing
 @testable import Bowerkeep
 
@@ -47,6 +48,70 @@ struct CopyDetailModelTests {
         #expect(all.filter { $0.sync.deletedAt != nil }.map(\.id) == [selected.id])
     }
 
+    @Test func aVanishedGroupCannotSelectOrDeleteACopyFromADifferentGroup() async throws {
+        let store = try AppDatabase()
+        let deck = try await store.createDeck(named: "Morning mist")
+        let card = CardPrinting.fixture()
+        let original = try await store.add(card, finish: .nonfoil, condition: .played, to: .collection, quantity: 1)
+        let target = try await store.add(card, finish: .foil, condition: .nearMint, to: .deck(deck.id), quantity: 1)
+        let collection = CollectionModel(repository: store)
+        try await collection.reload()
+        collection.filters.location = .deck(deck.id)
+        let group = try #require(collection.rows.first)
+        let detail = CopyDetailModel(collection: collection, group: group)
+        let gone = try #require(target.first)
+        _ = try await store.update(gone.id, .delete)
+        await detail.load()
+        #expect(detail.notice == .changed)
+        #expect(detail.copies == original)
+        #expect(detail.selected == nil)
+        #expect(collection.rows.isEmpty)
+        #expect(collection.copyCount == 1)
+        await detail.delete()
+        let retained = try await store.copies(of: card.id, includeDeleted: false)
+        #expect(retained == original)
+        let copy = try #require(original.first)
+        detail.select(copy.id)
+        #expect(detail.selected == copy)
+        #expect(detail.notice == nil)
+    }
+
+    @Test func anInterruptedUndoCanStillReturnTheSameCommanderToItsDeck() async throws {
+        let queue = try DatabaseQueue()
+        let store = try AppDatabase(store: queue)
+        let deck = try await store.createDeck(named: "Morning mist")
+        let card = CardPrinting.fixture()
+        let added = try await store.add(card, finish: .foil, condition: .nearMint, to: .deck(deck.id), quantity: 1)
+        let first = try #require(added.first)
+        let commander = try await store.update(first.id, .commander(true))
+        let collection = CollectionModel(repository: store)
+        try await collection.reload()
+        let group = try #require(collection.rows.first)
+        let detail = CopyDetailModel(collection: collection, group: group)
+        await detail.load()
+        await detail.move(to: .collection)
+        #expect(detail.canUndoMove)
+        try await queue.write { db in
+            try db.execute(sql: """
+                CREATE TRIGGER interruptUndo BEFORE UPDATE OF deckID ON copies
+                BEGIN SELECT RAISE(ABORT, 'simulated interruption'); END
+                """)
+        }
+        await detail.undoMove()
+        #expect(detail.notice == .failed)
+        #expect(detail.selected?.location == .collection)
+        #expect(detail.canUndoMove)
+        try await queue.write { db in try db.execute(sql: "DROP TRIGGER interruptUndo") }
+        await detail.undoMove()
+        #expect(!detail.canUndoMove)
+        #expect(detail.notice == nil)
+        #expect(detail.selected?.id == commander.id)
+        #expect(detail.selected?.location == .deck(deck.id))
+        #expect(detail.selected?.isCommander == true)
+        #expect(detail.selected?.sync.revision == commander.sync.revision + 2)
+        #expect(collection.copyCount == 1)
+    }
+
     @Test func staleActionsRefreshCopiesWithoutApplyingTheEditToSomeoneElse() async throws {
         let store = try AppDatabase()
         let card = CardPrinting.fixture()
@@ -89,6 +154,21 @@ struct CopyDetailModelTests {
         #expect(model.name(of: .deck(third.id)) != "Collection")
         #expect(model.name(of: .deck(unique.id)) == unique.name)
         #expect(destinations.allSatisfy { model.count(at: $0) == 0 })
+    }
+
+    @Test func deckNamesCannotCollideWithFilterOptionsOrGeneratedLabels() async throws {
+        let store = try AppDatabase()
+        for name in ["All locations", "ALL LOCATIONS", "All locations (deck 1)", "Collection (deck 1)", "collection"] {
+            _ = try await store.createDeck(named: name)
+        }
+        let model = CollectionModel(repository: store)
+        try await model.reload()
+        let names = model.destinations.map { model.name(of: $0).lowercased() }
+        #expect(names.count == 6)
+        #expect(Set(names).count == 6)
+        #expect(!names.contains("all locations"))
+        #expect(names.contains("all locations (deck 1)"))
+        #expect(names.contains("collection (deck 1)"))
     }
 
     @Test func indicativeAmountsKeepCentsAndShowUnknownPricesExplicitly() {

@@ -2,9 +2,11 @@ import XCTest
 
 final class CollectionFlowTests: XCTestCase {
     @MainActor
-    private func launch(populated: Bool = false) throws -> XCUIApplication {
+    private func launch(populated: Bool = false, arguments: [String] = [], zone: String? = nil) throws -> XCUIApplication {
         let app = XCUIApplication()
         app.launchEnvironment["BOWERKEEP_UI_TEST"] = "1"
+        if let zone { app.launchEnvironment["TZ"] = zone }
+        app.launchArguments += arguments
         app.launchArguments += [
             "-BowerkeepSimulatedScanner", "-BowerkeepTestCatalogue",
             "-AppleLanguages", "(en)", "-AppleLocale", "en_AU",
@@ -156,6 +158,44 @@ final class CollectionFlowTests: XCTestCase {
         tap(app.buttons["collection.settings"])
         expect(app.buttons["settings.condition"], contains: "Played")
         expect(gate, contains: "0.85")
+    }
+
+    @MainActor
+    func testAnUnreadableStoreDoesNotPresentAnEmptyCollectionOrAZeroCount() throws {
+        let app = try launch(populated: true, arguments: ["-BowerkeepUnreadableExample"])
+        let retry = app.buttons["Reload collection"]
+        XCTAssertTrue(retry.waitForExistence(timeout: 6))
+        XCTAssertFalse(app.staticTexts["Your collection is empty"].exists)
+        XCTAssertFalse(app.staticTexts["collection.total"].exists)
+        XCTAssertFalse(app.buttons["collection.add"].isEnabled)
+    }
+
+    @MainActor
+    func testRejectedMoveStaysVisibleAboveActionsEvenWhenThereAreFiftyCopies() throws {
+        let app = try launch(populated: true, arguments: ["-BowerkeepRejectMove"])
+        let row = app.buttons["collection.row.TST.42"].firstMatch
+        expect(row, contains: "50 copies")
+        tap(row)
+        tap(app.buttons["detail.move"])
+        tap(app.buttons["move.Morning mist"])
+        let warning = app.staticTexts["detail.notice"]
+        XCTAssertTrue(warning.waitForExistence(timeout: 5))
+        XCTAssertTrue(warning.isHittable)
+        XCTAssertTrue(warning.label.contains("Couldn’t save"))
+        XCTAssertLessThanOrEqual(warning.frame.maxY, app.buttons["detail.move"].frame.minY)
+        XCTAssertFalse(app.buttons["move.undo"].exists)
+        tap(app.buttons["detail.back"])
+        expect(row, contains: "50 copies")
+    }
+
+    @MainActor
+    func testExchangeRateObservationUsesTheSameDayEastAndWestOfUTC() throws {
+        for zone in ["America/Los_Angeles", "Australia/Brisbane"] {
+            let app = try launch(populated: true, arguments: ["-BowerkeepFixedRateDay"], zone: zone)
+            tap(app.buttons["collection.row.TST.42"].firstMatch)
+            expect(app.staticTexts["detail.rate"], contains: "2024-01-02")
+            app.terminate()
+        }
     }
 
     @MainActor
