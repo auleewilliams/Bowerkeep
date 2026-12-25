@@ -40,25 +40,24 @@ private struct Reading {
 private struct HeldCard {
     let printingID: UUID?
     let footer: CardEvidence.Footer?
-    let title: String?
+    let fallbackTitle: String?
     let face: OCRLine.Face
 
     init(_ evidence: CardEvidence, printingID: UUID?) {
         self.printingID = printingID
-        // A partial still may have only a low-confidence set and number.
-        // Keep the pair solely to suppress an automatic repeat pending review.
-        footer = evidence.reliableFooter ?? (evidence.title.value == nil ? evidence.observedFooter : nil)
-        title = evidence.title.value
+        // A weak pair can suppress a repeat even when OCR misspelled the title.
+        // Only a reliable pair can distinguish two editions of the same title.
+        footer = evidence.observedFooter
+        fallbackTitle = evidence.reliableFooter == nil ? evidence.title.value : nil
         face = evidence.face
     }
 
     func matches(_ printing: CardPrinting) -> Bool {
         if printing.id == printingID { return true }
-        if let footer {
-            return printing.setCode.lowercased() == footer.code && printing.collectorNumber.lowercased() == footer.number
-        }
-        guard let title else { return false }
-        return printing.agrees(with: title, on: face)
+        if let footer, printing.setCode.lowercased() == footer.code,
+           printing.collectorNumber.lowercased() == footer.number { return true }
+        guard let fallbackTitle else { return false }
+        return printing.agrees(with: fallbackTitle, on: face)
     }
 }
 
