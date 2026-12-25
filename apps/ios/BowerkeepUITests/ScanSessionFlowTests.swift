@@ -23,6 +23,8 @@ final class ScanSessionFlowTests: XCTestCase {
         check(tally, value: "0 cards filed")
         tap(shutter)
         check(tally, value: "1 card filed")
+        XCTAssertFalse(tally.isEnabled)
+        check(tally, value: "Collection")
         capture(app, "Scan with tally")
 
         tap(shutter)

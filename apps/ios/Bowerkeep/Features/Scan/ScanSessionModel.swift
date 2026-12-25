@@ -167,8 +167,9 @@ final class ScanSessionModel {
     private var choice: Choice?
     private var queue: [Reading] = []
     @ObservationIgnored private var seen = Set<UUID>()
-    @ObservationIgnored private var lastConfirmedPrintingID: UUID?
-    @ObservationIgnored private var heldCard: HeldCard?
+    // A manual decision or a partial reading can occur while the original
+    // card is still in the guide. Keep each of those possible readings.
+    @ObservationIgnored private var heldCards: [HeldCard] = []
     var threshold: Int64 = 2_000
 
     init(
@@ -270,11 +271,10 @@ final class ScanSessionModel {
             switch decision {
             case let .ready(printing, _), let .chooseFinish(printing, _):
                 // The shutter can file a second copy deliberately, even after Undo.
-                if reading.trigger == .automatic,
-                   printing.id == lastConfirmedPrintingID || heldCard?.matches(printing) == true { continue }
-                // An intervening exact camera capture changes the card in view,
-                // even if its finish is deferred. Manual searches never enter here.
-                if printing.id != lastConfirmedPrintingID { lastConfirmedPrintingID = nil }
+                if reading.trigger == .automatic, heldCards.contains(where: { $0.matches(printing) }) { continue }
+                // A different exact reading or an explicit shutter capture starts
+                // a new copy, even if its finish is deferred. Searches bypass this.
+                heldCards.removeAll(keepingCapacity: true)
                 reading.footerMatchesTitle = true
             case let .review(review):
                 // A conflicting number may be perfectly legible. Keep the title as
@@ -366,10 +366,9 @@ final class ScanSessionModel {
                 printing, finish: finish, record: reading.record(resolvingDeferred: showingSummary), in: context
             )
             recorded = true
-            lastConfirmedPrintingID = printing.id
-            // A correction can name a different printing from the one originally
-            // read. Guard both until the next card is filed or set aside.
-            heldCard = reading.reviewed ? HeldCard(reading, printingID: printing.id) : nil
+            if !showingSummary {
+                heldCards.append(HeldCard(reading, printingID: printing.id))
+            }
             choice = nil
             deferred.removeAll { $0.reading.id == reading.id }
             filed.append(FiledScan(printing: printing, copy: copy))
@@ -408,9 +407,9 @@ final class ScanSessionModel {
             } else {
                 try await repository.deferScan(choice.reading.record(resolvingDeferred: false), in: context)
                 recorded = true
+                heldCards.append(choice.heldCard)
             }
             deferred.append(choice)
-            heldCard = choice.heldCard
             self.choice = nil
         } catch {
             message = "Couldn’t keep this card for review. Check your storage and try again."
@@ -422,7 +421,7 @@ final class ScanSessionModel {
     /// Failure to record a deferred reading must still allow a safe exit.
     func discardChoice() async {
         guard !busy, !showingSummary, let choice, message != nil else { return }
-        heldCard = choice.heldCard
+        heldCards.append(choice.heldCard)
         self.choice = nil
         message = nil
         await drain()
@@ -487,8 +486,7 @@ final class ScanSessionModel {
     func scanAgain() {
         guard showingSummary, choice == nil, !busy else { return }
         manualSearch?.cancel()
-        lastConfirmedPrintingID = nil
-        heldCard = nil
+        heldCards.removeAll()
         sessionID = UUID()
         startedAt = .now
         endedAt = nil

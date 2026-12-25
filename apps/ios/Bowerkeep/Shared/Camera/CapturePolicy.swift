@@ -88,7 +88,15 @@ struct CaptureGate {
     mutating func finish(title: String? = nil, footer: CardEvidence.Footer? = nil) {
         // Commit only after delivery. A still cancelled by another card’s review
         // must remain eligible without forgetting the last delivered card.
-        delivered = Delivered(titles: [previous], liveFooter: previousFooter, stillFooter: footer)
+        // The shutter can beat live OCR after a card swap. When the still
+        // changes printing, a live frame held by the preceding capture belongs
+        // to that capture. Do not attach its title or number to the new card.
+        let oldFrame = delivered.titles.contains(previous) && !delivered.permitsChange(to: previousFooter)
+        if oldFrame, let footer, footer != delivered.stillFooter {
+            delivered = Delivered(stillFooter: footer)
+        } else {
+            delivered = Delivered(titles: [previous], liveFooter: previousFooter, stillFooter: footer)
+        }
         // Fast live OCR can keep returning the same typo after accurate OCR corrected it.
         // Suppress both readings until a new capture replaces this pair.
         if let title {

@@ -165,8 +165,15 @@ jobs:
           compression-level: 0
           if-no-files-found: error
 
-      - name: Summarize UI tests
+      # Once the raw logs and result bundle are safe, release the simulator
+      # before xcresulttool reads the UI summary and exports attachments.
+      - name: Free simulator resources after testing
         timeout-minutes: 2
+        if: always() && steps.boot.outcome == 'success'
+        run: xcrun simctl shutdown "${DESTINATION##*id=}"
+
+      - name: Summarize UI tests
+        timeout-minutes: 5
         if: always()
         run: |
           test -s Bowerkeep.xcresult/Info.plist || { echo "::error::Incomplete Xcode result bundle"; exit 1; }
@@ -174,7 +181,7 @@ jobs:
           jq -e '.passedTests > 0 and .failedTests == 0 and .skippedTests == 0' ui-summary.json
 
       - name: Export UI test attachments
-        timeout-minutes: 2
+        timeout-minutes: 5
         if: always()
         run: |
           if [[ ! -s Bowerkeep.xcresult/Info.plist ]]; then
@@ -210,11 +217,6 @@ jobs:
           name: UI-screenshots
           path: Screenshots
           if-no-files-found: error
-
-      - name: Free simulator resources before Release
-        if: always() && steps.boot.outcome == 'success'
-        timeout-minutes: 2
-        run: xcrun simctl shutdown "${DESTINATION##*id=}"
 
       # Preserve the test evidence first. A failing assertion still needs a Release check.
       - name: Compile unsigned Release for iPhone

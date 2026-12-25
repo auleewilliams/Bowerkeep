@@ -206,6 +206,14 @@ struct CameraScreen: View {
             .foregroundStyle(Paper.brass)
     }
 
+    // Locking the destination hides its chevron. The count and destination
+    // remain useful throughout the session, so keep both at full contrast.
+    private struct TallyStyle: ButtonStyle {
+        func makeBody(configuration: Configuration) -> some View {
+            configuration.label.opacity(configuration.isPressed ? 0.7 : 1)
+        }
+    }
+
     private var tally: some View {
         Button(action: configure) {
             VStack(alignment: .trailing, spacing: 4) {
@@ -234,7 +242,7 @@ struct CameraScreen: View {
             .frame(minWidth: 44, minHeight: 44, alignment: .trailing)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(TallyStyle())
         .disabled(!session.canConfigure || model.isCapturing)
         .accessibilityLabel("Scan destination and condition")
         .accessibilityValue("\(session.countLabel) · \(session.destinationLabel)")
