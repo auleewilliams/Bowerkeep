@@ -92,6 +92,31 @@ struct ManualSearchTests {
         #expect(requests.isEmpty)
     }
 
+    @Test func printedPaddingFindsTheCorrectCachedCollectorAndPreservesSuffixesOffline() async throws {
+        let store = try AppDatabase()
+        let numbers = ["42", "42a", "42★", "0", "A007"]
+        let cards = numbers.map { CardPrinting.fixture(number: $0) }
+        let date = Date(timeIntervalSinceReferenceDate: 500)
+        try await store.cachePrintings(cards, alias: nil, at: date)
+        let offline = CatalogStub()
+        let catalog = ScryfallCatalog(
+            client: ScryfallClient(transport: offline, clock: offline), cache: store, now: { date }
+        )
+        let model = ManualSearchModel(catalog: catalog)
+        model.setCode = "TST"
+        for (input, card) in zip(["0042", "0042a", "0042★", "0000", "A007"], cards) {
+            model.collectorNumber = input
+            await model.search()
+            #expect(model.collectorNumber == input)
+            #expect(model.matches == [card])
+            #expect(model.message == nil)
+        }
+        let requests = await offline.requests
+        #expect(requests.isEmpty)
+        let copies = try await store.copies(of: nil, includeDeleted: true)
+        #expect(copies.isEmpty)
+    }
+
     #if DEBUG && targetEnvironment(simulator)
     @Test func thePrintedDemoNumberCanBeEnteredLiterallyInManualSearch() async {
         let model = ManualSearchModel(catalog: SimulatedCatalog())

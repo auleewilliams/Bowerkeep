@@ -166,4 +166,48 @@ struct CameraModelTests {
         await model.start()
         #expect(source.layouts == [current, invalid, current, current])
     }
+
+    @Test func fastReadingsOfTheSameCardDoNotEraseAnAccurateCorrection() async throws {
+        let source = CameraDouble()
+        let model = ScanCameraModel(permission: AccessResult(access: .authorized), camera: source)
+        await model.start()
+        let callback = try #require(source.callbacks.first)
+        let fast = CameraText(title: [.init(text: "Mist Fali", confidence: 0.73)], footer: [])
+        let accurate = CameraText(title: [.init(text: "Mist Fall", confidence: 0.97)], footer: reading.footer)
+        callback(.live(fast, stable: true))
+        callback(.capturing)
+        callback(.recognized(accurate))
+        let identifier = try #require(model.captureID)
+        for title in ["Mist Fali", "mist   FALL", " MIST  FALI "] {
+            let next = CameraText(title: [.init(text: title, confidence: 0.82)], footer: [])
+            callback(.live(next, stable: true))
+            #expect(model.still == accurate)
+            #expect(model.captureID == identifier)
+        }
+        callback(.live(fast, stable: false))
+        #expect(model.still == nil)
+        #expect(model.captureID == nil)
+    }
+
+    @Test func aConsistentlyDifferentFooterInvalidatesThePreviousLockEvenWithTheSameTitle() async throws {
+        let source = CameraDouble()
+        let model = ScanCameraModel(permission: AccessResult(access: .authorized), camera: source)
+        await model.start()
+        let callback = try #require(source.callbacks.first)
+        let other = CameraText(title: reading.title, footer: [.init(text: "ALT • EN", confidence: 0.86)])
+        let repeated = CameraText(title: reading.title, footer: [.init(text: "ALT • EN", confidence: 0.89)])
+        callback(.live(reading, stable: true))
+        callback(.capturing)
+        callback(.recognized(reading))
+        callback(.live(other, stable: true))
+        callback(.live(reading, stable: true))
+        callback(.live(other, stable: true))
+        #expect(model.still == reading)
+        callback(.live(repeated, stable: true))
+        #expect(model.still == nil)
+        #expect(model.captureID == nil)
+        #expect(model.live == repeated)
+        #expect(model.canShoot)
+        #expect(source.shutters == 0)
+    }
 }
