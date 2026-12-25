@@ -1120,6 +1120,96 @@ extension ScanSessionTests {
         #expect(model.recent.map(\.id) == [next])
     }
 
+    @Test(arguments: ["R 0091", "R 0047"], [false, true])
+    func aClearButUncorroboratedFooterCannotFileADeferredCardTwice(
+        number: String, expand: Bool
+    ) async throws {
+        let store = try AppDatabase()
+        var confirmations = 0
+        let model = scanner(store) { confirmations += 1 }
+        await model.prepare()
+        func frame(_ number: String) -> CameraText {
+            CameraText(
+                title: [.init(text: "River Gate", confidence: 0.98)],
+                footer: [.init(text: "TST • EN", confidence: 0.99), .init(text: number, confidence: 0.98)]
+            )
+        }
+        var gate = CaptureGate()
+        let first = frame(number)
+        let corrected = frame("R 0042")
+        let deferred = UUID()
+        for _ in 0..<2 { #expect(gate.observe(first, focusStable: true, exposureStable: true) == false) }
+        try #require(gate.observe(first, focusStable: true, exposureStable: true) == true)
+        gate.finish(still: first)
+        await model.accept(first.evidence, captureID: deferred, trigger: .automatic)
+        // TST 91 is Green Glade. TST 47 has no exact catalogue entry.
+        let reason: PrintingReview.Reason = number == "R 0091" ? .conflictingEvidence : .noExactMatch
+        try #require(model.review?.reason == reason)
+        if expand {
+            await model.viewAllPrintings(of: catalog.river.id)
+            try #require(model.review?.reason == .manual)
+        }
+        await model.deferChoice()
+        gate.suspend()
+        for _ in 0..<2 { #expect(gate.observe(corrected, focusStable: true, exposureStable: true) == false) }
+        try #require(gate.observe(corrected, focusStable: true, exposureStable: true) == true)
+        gate.finish(still: corrected)
+        await model.accept(corrected.evidence, captureID: UUID(), trigger: .automatic)
+        #expect(model.canScan)
+        #expect(model.count == 0)
+        #expect(model.unresolvedCount == 1)
+        #expect(confirmations == 0)
+        let before = try await store.copies(of: nil, includeDeleted: true)
+        #expect(before.isEmpty)
+        await model.end()
+        model.reviewNext()
+        await model.choosePrinting(catalog.river.id)
+        #expect(model.unresolvedCount == 0)
+        #expect(confirmations == 1)
+        let after = try await store.copies(of: nil, includeDeleted: true)
+        #expect(after.map(\.id) == [deferred])
+        #expect(after.first?.printingID == catalog.river.id)
+    }
+
+    @Test(arguments: ["automatic", "shutter", "incomplete", "manual"])
+    func onlyADifferentExactCameraReadingRearmsThePreviousPrinting(intervening: String) async throws {
+        let store = try AppDatabase()
+        let model = scanner(store)
+        await model.prepare()
+        let first = UUID()
+        await model.accept(reading(catalog.river), captureID: first, trigger: .automatic)
+        try #require(model.count == 1)
+        switch intervening {
+        case "incomplete":
+            await model.accept(CardEvidence(face: .front), captureID: UUID(), trigger: .automatic)
+            try #require(model.review?.reason == .missingEvidence)
+        case "manual":
+            await model.manualSelection().choose(catalog.glade)
+            try #require(model.finishPrinting == catalog.glade)
+        default:
+            let trigger: ScanTrigger = intervening == "automatic" ? .automatic : .shutter
+            await model.accept(reading(catalog.glade), captureID: UUID(), trigger: trigger)
+            try #require(model.finishPrinting == catalog.glade)
+        }
+        await model.deferChoice()
+        try #require(model.unresolvedCount == 1)
+        let next = UUID()
+        await model.accept(reading(catalog.river), captureID: next, trigger: .automatic)
+        let differentCard = intervening == "automatic" || intervening == "shutter"
+        #expect(model.count == (differentCard ? 2 : 1))
+        #expect(model.canScan)
+        #expect(model.unresolvedCount == 1)
+        let copies = try await store.copies(of: nil, includeDeleted: true)
+        let expected: Set<UUID> = differentCard ? [first, next] : [first]
+        #expect(Set(copies.map(\.id)) == expected)
+        #expect(copies.allSatisfy { $0.printingID == catalog.river.id && $0.sync.deletedAt == nil })
+        if differentCard {
+            await model.undo()
+            let remaining = try await store.copies(of: nil, includeDeleted: false)
+            #expect(remaining.map(\.id) == [first])
+        }
+    }
+
     @Test func aWeakMisreadFooterCannotDisplaceADeferredTitle() async throws {
         let store = try AppDatabase()
         let model = scanner(store)
