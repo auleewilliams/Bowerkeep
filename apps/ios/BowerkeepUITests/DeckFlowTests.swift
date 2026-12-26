@@ -122,23 +122,45 @@ final class DeckFlowTests: XCTestCase {
     }
 
     @MainActor
-    func testLargestTextKeepsDeckNamesStatsAndIndividualCopiesReadable() {
+    func testLargestTextKeepsDeckNamesStatsAndIndividualCopiesReadable() throws {
         let app = launch("-BowerkeepExampleCollection", extra: [
             "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"
         ])
         tap(app.buttons["tab.decks"])
         let deck = app.buttons["deck.open.Morning mist"]
-        check(deck, label: "Morning mist")
-        XCTAssertGreaterThanOrEqual(deck.frame.height, 44)
-        tap(deck)
-        check(app.staticTexts["deck.count"], label: "2 physical cards")
-        check(app.staticTexts["deck.commanders"], label: "0 commanders")
+        XCTAssertTrue(deck.waitForExistence(timeout: 15))
+        let row = try deck.snapshot()
+        XCTAssertTrue(row.label.contains("Morning mist"))
+        XCTAssertGreaterThanOrEqual(row.frame.height, 44)
+        XCTAssertTrue(row.isEnabled || deck.wait(for: \.isEnabled, toEqual: true, timeout: 10))
+        deck.tap()
+
+        // Prices arrive after the physical copies. Wait for that result in a
+        // single query, then verify all three statistics from the same frame.
+        let priced = app.staticTexts.matching(NSPredicate(
+            format: "identifier == %@ AND label == %@", "deck.value", "Indicative value A$56.70"
+        )).firstMatch
+        XCTAssertTrue(priced.waitForExistence(timeout: 15))
+        var pending = [try app.snapshot()]
+        var labels: [String: [String]] = [:]
+        while let node = pending.popLast() {
+            if node.elementType == .staticText {
+                labels[node.identifier, default: []].append(node.label)
+            }
+            pending.append(contentsOf: node.children)
+        }
+        XCTAssertEqual(labels["deck.count"], ["2 physical cards"])
+        XCTAssertEqual(labels["deck.commanders"], ["0 commanders"])
+        XCTAssertEqual(labels["deck.value"], ["Indicative value A$56.70"])
+
         app.swipeUp()
         let card = app.buttons["deck.card.MST.38"]
-        check(card, label: "Cloudfall")
-        check(card, label: "Foil")
-        check(card, label: "Played")
-        XCTAssertGreaterThanOrEqual(card.frame.height, 44)
+        XCTAssertTrue(card.waitForExistence(timeout: 15))
+        let copy = try card.snapshot()
+        XCTAssertTrue(copy.label.contains("Cloudfall"))
+        XCTAssertTrue(copy.label.contains("Foil"))
+        XCTAssertTrue(copy.label.contains("Played"))
+        XCTAssertGreaterThanOrEqual(copy.frame.height, 44)
     }
 
     @MainActor

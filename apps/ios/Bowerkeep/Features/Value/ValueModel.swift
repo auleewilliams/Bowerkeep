@@ -10,7 +10,7 @@ final class ValueModel: ScanInventoryObserver {
     private let valuation: any ValuationService
     private let didRefresh: @MainActor (MarketSnapshot?) async -> Void
     @ObservationIgnored private var readID = UUID()
-    @ObservationIgnored private var inventory: [InventoryGroup] = []
+    @ObservationIgnored private var inventory: [InventoryGroup]?
     @ObservationIgnored private var quotes: MarketSnapshot?
     private(set) var list: ValueList?
     private(set) var needsReload = false
@@ -28,22 +28,17 @@ final class ValueModel: ScanInventoryObserver {
         self.didRefresh = didRefresh
     }
 
-    /// Reclassify the last complete snapshot, including the non-qualifying
-    /// rows. A threshold change or an expiry never requires a network request.
+    /// Reclassify all known copies, including those without prices, locally.
     func updateAge(at date: Date) {
-        guard let quotes else { return }
-        let market = quotes.evaluated(at: date)
-        self.quotes = market
-        list = ValueList(groups: inventory, market: market, threshold: settings.threshold)
+        quotes = quotes?.evaluated(at: date)
+        publish()
     }
 
     func reload(after refresh: MarketSnapshot? = nil) async {
         // Apply a successful manual check to the last known quantities first.
         // The subsequent inventory read can fail or be superseded by a write.
-        if let refresh, list != nil, refresh.isNewer(than: quotes) {
-            publish(inventory, using: refresh)
-        } else if let quotes, list?.threshold != settings.threshold {
-            updateAge(at: quotes.asOf)
+        if refresh != nil || list?.threshold != settings.threshold {
+            publish(using: refresh)
         }
         let request = UUID()
         readID = request
@@ -52,19 +47,20 @@ final class ValueModel: ScanInventoryObserver {
             let cached = try? await valuation.cached(for: Set(groups.map(\.printing.id)))
             guard request == readID else { return }
             needsReload = cached == nil
-            if let market = cached ?? refresh {
-                publish(groups, using: market)
-            }
+            inventory = groups
+            publish(using: cached)
         } catch {
             if request == readID { needsReload = true }
         }
     }
 
-    private func publish(_ groups: [InventoryGroup], using market: MarketSnapshot) {
-        if market.isNewer(than: quotes) { quotes = market }
-        guard let quotes else { return }
-        inventory = groups
-        list = ValueList(groups: groups, market: quotes, threshold: settings.threshold)
+    private func publish(using market: MarketSnapshot? = nil) {
+        if let market, market.isNewer(than: quotes) { quotes = market }
+        guard let inventory else { return }
+        // An unavailable price must not hide a copy or resurrect a deletion.
+        // Never retain this placeholder as a read newer than a real quote.
+        let available = quotes ?? MarketSnapshot(prices: [:], rate: nil, asOf: .now)
+        list = ValueList(groups: inventory, market: available, threshold: settings.threshold)
     }
 
     func refresh() async {
