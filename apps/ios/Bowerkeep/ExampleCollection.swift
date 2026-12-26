@@ -149,4 +149,24 @@ enum ExampleCollection {
         }
     }
 }
+
+// Only synthetic fixtures populate the cache without a network round trip.
+// Live callers must supply the generation captured before awaiting the response.
+extension AppDatabase {
+    func cachePrintings(
+        _ printings: [CardPrinting], alias: String?, at date: Date, prices: [PriceRecord] = []
+    ) throws {
+        try cachePrintings(printings, alias: alias, at: date, prices: prices, generation: collectionGeneration)
+    }
+
+    func cacheEditionSearch(
+        _ printings: [CardPrinting], for seed: CardPrinting, at date: Date, prices: [PriceRecord]
+    ) throws {
+        try cacheEditionSearch(printings, for: seed, at: date, prices: prices, generation: collectionGeneration)
+    }
+
+    func cacheRate(_ rate: ExchangeRate) throws {
+        try cacheRate(rate, generation: collectionGeneration)
+    }
+}
 #endif

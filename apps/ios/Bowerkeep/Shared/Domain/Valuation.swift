@@ -92,9 +92,9 @@ struct MarketSnapshot: Sendable {
     }
 }
 
-protocol ExchangeRateCache: Sendable {
+protocol ExchangeRateCache: CollectionCache {
     func cachedRate() async throws -> ExchangeRate?
-    func cacheRate(_ rate: ExchangeRate) async throws
+    func cacheRate(_ rate: ExchangeRate, generation: UUID) async throws
 }
 
 protocol MarketStore: CatalogCache, ExchangeRateCache {

@@ -1,6 +1,12 @@
 import Foundation
 import Observation
 
+/// Opening the same URL again may refer to different file contents.
+struct BackupDocument: Identifiable, Equatable {
+    let id = UUID()
+    let url: URL
+}
+
 /// A prepared document and a confirmed restore are separate, one-use operations.
 @MainActor @Observable
 final class BackupModel {
@@ -10,6 +16,8 @@ final class BackupModel {
 
     private let service: any BackupService
     private(set) var busy = false
+    private(set) var inspecting = false
+    private var nextDocument: URL?
     private(set) var lastBackup: BackupReceipt?
     private(set) var exportURL: URL?
     private(set) var inspection: BackupInspection?
@@ -23,10 +31,14 @@ final class BackupModel {
         guard !busy, exportURL == nil, inspection == nil else { return }
         busy = true
         defer { busy = false }
+        await readReceipt()
+    }
+
+    private func readReceipt() async {
         do {
             lastBackup = try await service.lastBackup()
+            if notice == .receiptUnavailable { notice = nil }
         } catch {
-            lastBackup = nil
             notice = .receiptUnavailable
         }
     }
@@ -70,22 +82,40 @@ final class BackupModel {
     }
 
     func inspect(_ url: URL) async {
+        if inspecting {
+            nextDocument = url
+            return
+        }
         guard !busy, exportURL == nil else { return }
         busy = true
+        inspecting = true
+        defer {
+            inspecting = false
+            busy = false
+        }
+        let previous = inspection
         inspection = nil
         notice = nil
-        defer { busy = false }
-        do {
-            let report = try await service.inspect(url)
-            if Task.isCancelled {
-                await service.discardInspection(report)
-                return
+        if let previous { await service.discardInspection(previous) }
+        // Opening from Files can arrive before the first visit to Settings.
+        await readReceipt()
+
+        var candidate: URL? = url
+        while let current = candidate {
+            do {
+                let report = try await service.inspect(current)
+                if Task.isCancelled || nextDocument != nil {
+                    await service.discardInspection(report)
+                } else {
+                    inspection = report
+                }
+            } catch is CancellationError {
+                // Cancellation leaves the current collection untouched.
+            } catch {
+                if nextDocument == nil, !Task.isCancelled { notice = .invalidBackup }
             }
-            inspection = report
-        } catch is CancellationError {
-            return
-        } catch {
-            notice = .invalidBackup
+            candidate = nextDocument
+            nextDocument = nil
         }
     }
 

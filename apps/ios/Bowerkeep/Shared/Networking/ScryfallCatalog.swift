@@ -9,8 +9,9 @@ struct ScryfallCatalog: PrintingCatalog {
         let code = setCode.trimmingCharacters(in: .whitespacesAndNewlines)
         let number = collectorNumber.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !code.isEmpty, !number.isEmpty else { throw CatalogError.invalidQuery }
+        let generation = await cache.collectionGeneration
         let hits = try await cache.cachedPrintings(for: .exact(setCode: code, collectorNumber: number))
-        return try await lookup(hits, alias: nil) {
+        return try await lookup(hits, alias: nil, generation: generation) {
             try await client.exact(setCode: code, collectorNumber: number)
         }
     }
@@ -19,13 +20,17 @@ struct ScryfallCatalog: PrintingCatalog {
         let title = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !title.isEmpty else { throw CatalogError.invalidQuery }
         let alias = title.lowercased().precomposedStringWithCanonicalMapping
+        let generation = await cache.collectionGeneration
         let hits = try await cache.cachedPrintings(for: .fuzzy(alias))
-        return try await lookup(hits, alias: alias) { try await client.fuzzy(name: title) }
+        return try await lookup(hits, alias: alias, generation: generation) {
+            try await client.fuzzy(name: title)
+        }
     }
 
     func allPrintings(of printing: CardPrinting) async throws -> CatalogResult {
         try Task.checkCancellation()
         guard printing.isSelectable else { throw CatalogError.invalidQuery }
+        let generation = await cache.collectionGeneration
         let hits = try await cache.cachedPrintings(for: .editions(printing))
         let date = now()
         let previous = hits.map(\.printing)
@@ -44,7 +49,8 @@ struct ScryfallCatalog: PrintingCatalog {
             let results = try response.map { try $0.printing() }
             let retrieved = now()
             try await cache.cacheEditionSearch(
-                results, for: printing, at: retrieved, prices: response.flatMap { $0.priceRecords(at: retrieved) }
+                results, for: printing, at: retrieved,
+                prices: response.flatMap { $0.priceRecords(at: retrieved) }, generation: generation
             )
             return CatalogResult(printings: results, isStale: false)
         } catch let error as CatalogError {
@@ -58,7 +64,7 @@ struct ScryfallCatalog: PrintingCatalog {
     }
 
     private func lookup(
-        _ hits: [CachedPrinting], alias: String?, fetch: () async throws -> ScryfallCard?
+        _ hits: [CachedPrinting], alias: String?, generation: UUID, fetch: () async throws -> ScryfallCard?
     ) async throws -> CatalogResult {
         try Task.checkCancellation()
         let date = now()
@@ -79,7 +85,8 @@ struct ScryfallCatalog: PrintingCatalog {
             }
             let retrieved = now()
             try await cache.cachePrintings(
-                [printing], alias: alias, at: retrieved, prices: card.priceRecords(at: retrieved)
+                [printing], alias: alias, at: retrieved, prices: card.priceRecords(at: retrieved),
+                generation: generation
             )
             // Other lookups can populate the cache during HTTP. Re-read the whole
             // match set so a second exact identity cannot be silently discarded.
@@ -102,6 +109,7 @@ struct ScryfallCatalog: PrintingCatalog {
         try Task.checkCancellation()
         var seen = Set<UUID>()
         let ordered = ids.filter { seen.insert($0).inserted }
+        let generation = await cache.collectionGeneration
         let cached = try await cache.cachedPrintings(for: .ids(ordered))
         var available: [UUID: CachedPrinting] = [:]
         for entry in cached { available[entry.printing.id] = entry }
@@ -117,7 +125,9 @@ struct ScryfallCatalog: PrintingCatalog {
                 let printings = try response.map { try $0.printing() }
                 let retrieved = now()
                 let prices = response.flatMap { $0.priceRecords(at: retrieved) }
-                try await cache.cachePrintings(printings, alias: nil, at: retrieved, prices: prices)
+                try await cache.cachePrintings(
+                    printings, alias: nil, at: retrieved, prices: prices, generation: generation
+                )
                 for printing in printings {
                     available[printing.id] = CachedPrinting(printing: printing, cachedAt: retrieved)
                 }

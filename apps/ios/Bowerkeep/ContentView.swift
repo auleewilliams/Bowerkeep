@@ -12,13 +12,8 @@ struct ContentView: View {
     @State private var startup = Startup.opening
     @State private var tab = LibraryTab.scan
     @State private var showingSettings = false
-    @State private var offeredBackup: Document?
-    @State private var document: URL?
-
-    private struct Document: Identifiable {
-        let id = UUID()
-        let url: URL
-    }
+    @State private var offeredBackup: BackupDocument?
+    @State private var document: BackupDocument?
 
     private enum Startup {
         case opening
@@ -30,7 +25,7 @@ struct ContentView: View {
         library
             .onOpenURL { url in
                 guard url.isFileURL, url.pathExtension.lowercased() == "bowerkeep" else { return }
-                offeredBackup = Document(url: url)
+                offeredBackup = BackupDocument(url: url)
             }
             .alert(item: $offeredBackup) { file in
                 Alert(
@@ -39,7 +34,7 @@ struct ContentView: View {
                     primaryButton: .default(Text("Review backup")) {
                         tab = .collection
                         showingSettings = true
-                        document = file.url
+                        document = file
                     },
                     secondaryButton: .cancel()
                 )

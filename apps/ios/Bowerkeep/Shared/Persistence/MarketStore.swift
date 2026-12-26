@@ -95,7 +95,8 @@ extension AppDatabase: MarketStore {
         )
     }
 
-    func cacheRate(_ rate: ExchangeRate) throws {
+    func cacheRate(_ rate: ExchangeRate, generation: UUID) throws {
+        guard generation == collectionGeneration else { throw CancellationError() }
         guard !rate.audPerUSD.isNaN, rate.audPerUSD > 0 else { throw InventoryError.invalidRecord }
         var value = rate.audPerUSD
         let decimalText = NSDecimalString(&value, Locale(identifier: "en_US_POSIX"))

@@ -5,10 +5,11 @@ import UniformTypeIdentifiers
 struct BackupActions {
     let model: BackupModel
     let scan: ScanSessionModel
-    @Binding var document: URL?
+    @Binding var document: BackupDocument?
     let didRestore: @MainActor () async -> Void
 
     func restore(_ report: BackupInspection) async {
+        guard document == nil, model.inspection == report else { return }
         let restored = await scan.replacingCollection { await model.confirm(report) }
         if restored { await didRestore() }
     }
@@ -21,7 +22,14 @@ struct BackupPanel: View {
     @State private var reviewing = false
 
     private var model: BackupModel { actions.model }
-    private var occupied: Bool { model.busy || model.exportURL != nil || model.inspection != nil }
+    private var occupied: Bool {
+        model.busy || model.exportURL != nil || model.inspection != nil || actions.document != nil
+    }
+
+    private var incoming: BackupDocument? {
+        guard !choosing, !sharing, model.exportURL == nil, !model.busy || model.inspecting else { return nil }
+        return actions.document
+    }
 
     var body: some View {
         CollectionPanel(heading: "BACKUP") {
@@ -60,12 +68,17 @@ struct BackupPanel: View {
             .padding(.top, 3)
             .padding(.bottom, 14)
         }
-        .task(id: actions.document) {
-            if let url = actions.document, !occupied {
-                await inspect(url)
-                if actions.document == url { actions.document = nil }
-            } else {
-                await model.load()
+        .task {
+            if actions.document == nil { await model.load() }
+        }
+        .onChange(of: incoming, initial: true) { _, document in
+            guard let document else { return }
+            // Consume the request once the model can accept it. Clearing the
+            // binding must not cancel an inspection already copying a file.
+            Task { @MainActor in
+                guard incoming == document else { return }
+                actions.document = nil
+                await model.inspect(document.url)
             }
         }
         .fileImporter(
@@ -74,7 +87,7 @@ struct BackupPanel: View {
         ) { result in
             Task { @MainActor in
                 switch result {
-                case .success(let url): await inspect(url)
+                case .success(let url): await model.inspect(url)
                 case .failure: model.importFailed()
                 }
             }
@@ -85,16 +98,17 @@ struct BackupPanel: View {
                     .interactiveDismissDisabled()
             }
         }
-        .sheet(isPresented: $sharing, onDismiss: cancelUnfinishedShare) {
+        .sheet(isPresented: $sharing) {
             if let url = model.exportURL {
                 BackupShareSheet(file: url) { completed in
+                    guard model.exportURL == url else { return }
                     await model.finishSharing(url, completed: completed)
-                    sharing = false
+                    if model.exportURL == nil { sharing = false }
                 }
                 .interactiveDismissDisabled()
             }
         }
-        .onChange(of: model.inspection) { _, report in reviewing = report != nil }
+        .onChange(of: model.inspection, initial: true) { _, report in reviewing = report != nil }
     }
 
     private var createButton: some View {
@@ -155,21 +169,11 @@ struct BackupPanel: View {
     private func choose() {
         #if DEBUG
         if let example = ExampleCollection.selectedBackup {
-            Task { await inspect(example) }
+            Task { await model.inspect(example) }
             return
         }
         #endif
         choosing = true
-    }
-
-    private func inspect(_ url: URL) async {
-        guard !occupied else { return }
-        await model.inspect(url)
-    }
-
-    private func cancelUnfinishedShare() {
-        guard let url = model.exportURL else { return }
-        Task { await model.finishSharing(url, completed: false) }
     }
 }
 

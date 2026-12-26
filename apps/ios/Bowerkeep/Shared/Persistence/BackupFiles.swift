@@ -2,6 +2,7 @@ import CryptoKit
 import Darwin
 import Foundation
 import GRDB
+import Synchronization
 
 enum BackupCheckpoint: Sendable {
     case writingExport, writingRollback, beforeInstall, afterInstall, afterReopen
@@ -44,8 +45,7 @@ struct BackupFiles: Sendable {
 
         // Never open a document provider's original with SQLite. Only the private
         // snapshot shown in the confirmation may be migrated and eventually installed.
-        try Self.requireRegularFile(source)
-        try manager.copyItem(at: source, to: candidate)
+        try copyDocument(source)
         try Self.requireRegularFile(candidate)
         // Files can supply a read-only document. Only its private copy is ours to edit.
         try manager.setAttributes([.posixPermissions: 0o600], ofItemAtPath: candidate.path)
@@ -66,6 +66,27 @@ struct BackupFiles: Sendable {
             copies: sourceContents.copies, decks: sourceContents.decks
         )
         return try PendingImport(inspection: inspection, contents: migrated, digest: Self.digest(of: candidate))
+    }
+
+    private func copyDocument(_ source: URL) throws {
+        // Reject a link even if the file coordinator would resolve its target.
+        guard try source.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink != true else {
+            throw InventoryError.invalidRecord
+        }
+        let coordinator = NSFileCoordinator(filePresenter: nil)
+        var coordinationError: NSError?
+        let copyError = Mutex<(any Error)?>(nil)
+        let target = candidate
+        coordinator.coordinate(readingItemAt: source, options: .withoutChanges, error: &coordinationError) { url in
+            do {
+                try Self.requireRegularFile(url)
+                try FileManager.default.copyItem(at: url, to: target)
+            } catch {
+                copyError.withLock { $0 = error }
+            }
+        }
+        if let coordinationError { throw coordinationError }
+        if let error = copyError.withLock({ $0 }) { throw error }
     }
 
     private static func requireRegularFile(_ url: URL, allowEmpty: Bool = false) throws {
