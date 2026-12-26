@@ -39,13 +39,12 @@ final class ScanPrices {
         pending[id] = Task { [weak self, valuation] in
             let updated = try? await valuation.refresh(.automatic, for: [id])
             guard let self, generation == token, !Task.isCancelled else { return }
-            if let updated, request > marketOrder {
-                publish(updated, for: [id], request: request)
-            } else {
-                // The refresh may have committed after an intervening read or
-                // written only part of its result. Consult the shared store.
-                await read([id])
-            }
+            // Keep any successful quote even if a follow-up read fails.
+            if let updated { publish(updated, for: [id], request: request) }
+            // A read started during the refresh can still be holding an old
+            // price. Read again after the commit so that result cannot win.
+            // A failed refresh may also have committed part of its work.
+            if request != order || updated == nil { await read([id]) }
             guard generation == token, !Task.isCancelled else { return }
             pending[id] = nil
             await onRefresh()

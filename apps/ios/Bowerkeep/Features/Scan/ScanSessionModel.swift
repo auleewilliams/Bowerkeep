@@ -241,6 +241,8 @@ final class ScanSessionModel {
         let request = UUID()
         preparationID = request
         if canConfigure && !configured && manualSearch == nil { prepared = false }
+        await prices.reloadCached()
+        guard request == preparationID, !Task.isCancelled else { return }
         do {
             let destinations = try await repository.decks(includeDeleted: false)
             guard request == preparationID, !Task.isCancelled else { return }
