@@ -349,7 +349,7 @@ struct ValueTests {
 
 /// An in-memory market that can release an old snapshot after a later one.
 private actor PausedScanMarket: ValuationService {
-    enum Pause: Equatable, Sendable { case read, refresh }
+    enum Pause: Equatable, Sendable { case read, refresh, beforeCommit }
 
     private var current: MarketSnapshot?
     private var pause: Pause?
@@ -384,6 +384,11 @@ private actor PausedScanMarket: ValuationService {
 
     func refresh(_ trigger: PriceRefresh, for ids: Set<UUID>?) async throws -> MarketSnapshot {
         refreshCount += 1
+        if pause == .beforeCommit {
+            pause = nil
+            started.continuation.finish()
+            for await _ in release.stream {}
+        }
         if let replacement {
             // Suspend the refresh until an overlapping read captures the old
             // quote, then commit and return before that read is released.
@@ -411,6 +416,56 @@ private actor PausedScanMarket: ValuationService {
 }
 
 extension ValueTests {
+    @Test func aCompletedReadBeforeCommitCannotHideTheRefreshedAmountWhenTheRecheckFails() async {
+        let card = CardPrinting.fixture()
+        let source = PausedScanMarket()
+        let scan = ScanPrices(valuation: source)
+        await source.set(market([quote(card, .foil, 700)]))
+        await source.hold(.beforeCommit)
+        let watchdog = Task {
+            try await Task.sleep(for: .seconds(15))
+            Issue.record("The automatic refresh did not start")
+            await source.unblock()
+        }
+        defer { watchdog.cancel() }
+        await scan.load(card.id) {}
+        await source.waitForSnapshot()
+        let pending = scan.pending[card.id]
+        await scan.reloadCached()
+        #expect(scan.value(for: card.id, finish: .foil)?.audMinorUnits == 700)
+        // The local read finished before this commit. Retrieval timestamps tie.
+        await source.set(market([quote(card, .foil, 1_500)], rate: 2))
+        await source.failReads(true)
+        await source.resume()
+        await pending?.value
+        #expect(scan.value(for: card.id, finish: .foil)?.audMinorUnits == 3_000)
+        #expect(scan.value(for: card.id, finish: .foil)?.rate?.audPerUSD == 2)
+    }
+
+    @Test func aSuccessfulManualQuoteSurvivesFailedLocalReadsInBothValueAndScan() async throws {
+        let store = try AppDatabase()
+        let card = CardPrinting.fixture()
+        _ = try await store.add(card, finish: .foil, condition: .nearMint, to: .collection, quantity: 2)
+        let source = PausedScanMarket()
+        let scan = ScanPrices(valuation: source)
+        let value = ValueModel(repository: store, valuation: source, settings: SettingsModel(preferences: store)) {
+            await scan.reloadCached()
+        }
+        await source.set(market([quote(card, .foil, 700)]))
+        await scan.load(card.id) {}
+        await scan.pending[card.id]?.value
+        await value.reload()
+        #expect(value.list?.nearMint.isEmpty == true)
+        #expect(scan.value(for: card.id, finish: .foil)?.audMinorUnits == 700)
+        await source.set(market([quote(card, .foil, 1_500)], rate: 2))
+        await source.failReads(true)
+        await value.refresh()
+        #expect(!value.refreshFailed && value.checked)
+        #expect(value.list?.nearMint.first?.total == 6_000)
+        #expect(scan.value(for: card.id, finish: .foil)?.audMinorUnits == 3_000)
+        #expect(scan.value(for: card.id, finish: .foil)?.rate?.audPerUSD == 2)
+    }
+
     @Test func aManualRefreshCanPriceAScanEvenIfBothOriginalLookupsFailed() async throws {
         let store = try AppDatabase()
         let catalog = SessionCatalog()
@@ -441,8 +496,8 @@ extension ValueTests {
         #expect(scan.value(for: card, finish: .nonfoil) == nil)
     }
 
-    @Test(arguments: ["initial", "reload", "automatic"])
-    func anOlderSnapshotCannotReplaceANewerScanQuote(operation: String) async throws {
+    @Test(arguments: ["initial", "reload", "automatic"], [false, true])
+    func anOlderSnapshotCannotReplaceANewerScanQuote(operation: String, failRecheck: Bool) async throws {
         let card = CardPrinting.fixture()
         let source = PausedScanMarket()
         let scan = ScanPrices(valuation: source)
@@ -467,6 +522,7 @@ extension ValueTests {
         await source.set(market([quote(card, .foil, 1_500)], rate: 2))
         await scan.reloadCached()
         #expect(scan.value(for: card.id, finish: .foil)?.audMinorUnits == 3_000)
+        await source.failReads(failRecheck)
         await source.resume()
         await older.value
         await scan.pending[card.id]?.value

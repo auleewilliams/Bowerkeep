@@ -1436,6 +1436,50 @@ extension ScanSessionTests {
         #expect(session.condition == .damaged)
     }
 
+    @Test(arguments: [false, true])
+    func theSummaryUsesPricesFromADeferredReviewWithoutFilingIt(priceRemoved: Bool) async throws {
+        let store = try AppDatabase()
+        let card = catalog.river
+        let date = Date.now
+        let old = date.addingTimeInterval(-2 * MarketState.quoteLifetime)
+        let previous = PriceRecord(
+            printingID: card.id, finish: .nonfoil, usdMinorUnits: priceRemoved ? 3_000 : 700,
+            retrievedAt: old, source: "Fixture"
+        )
+        try await store.cachePrintings([card], alias: nil, at: old, prices: [previous])
+        try await store.cacheRate(ExchangeRate(audPerUSD: 1, effectiveAt: date, retrievedAt: date, source: "Fixture"))
+        let cards = CatalogStub()
+        let rates = CatalogStub()
+        let services = AppServices(database: store, cards: cards, rates: rates, isExpensive: { true }, now: { date })
+        let resolver = HeldRecognition(catalog)
+        let scan = ScanSessionModel(repository: store, recognizer: resolver, valuation: services.valuation)
+        await scan.prepare()
+        await scan.selectManually(card)
+        await scan.prices.pending[card.id]?.value
+        let original = try #require(scan.recent.first)
+        #expect(scan.highValue.count == (priceRemoved ? 1 : 0))
+        let capture = Task { await scan.accept(reading(card, confidence: 0.84), captureID: UUID()) }
+        await resolver.waitForStart()
+        let updated = PriceRecord(
+            printingID: card.id, finish: .nonfoil, usdMinorUnits: priceRemoved ? nil : 3_000,
+            retrievedAt: date, source: "Fixture"
+        )
+        try await store.cachePrintings([card], alias: nil, at: date, prices: [updated])
+        await resolver.release()
+        await capture.value
+        #expect(scan.review?.reason == .lowConfidence)
+        await scan.deferChoice()
+        await scan.end()
+        #expect(scan.showingSummary && scan.count == 1 && scan.unresolvedCount == 1)
+        #expect(scan.highValue.map(\.id) == (priceRemoved ? [] : [original.id]))
+        #expect(scan.value(for: card, finish: .nonfoil)?.price == updated)
+        let live = try await store.copies(of: nil, includeDeleted: false)
+        #expect(live == [original.copy])
+        let lookups = await cards.requests
+        let conversions = await rates.requests
+        #expect(lookups.isEmpty && conversions.isEmpty)
+    }
+
     @Test func aDelayedReviewRefreshesTheVisibleValueListWithoutFilingAnotherCopy() async throws {
         let store = try AppDatabase()
         let card = catalog.river
