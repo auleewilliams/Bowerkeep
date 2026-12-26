@@ -20,43 +20,12 @@ final class CollectionFlowTests: XCTestCase {
             "-AppleLanguages", "(en)", "-AppleLocale", "en_AU",
             populated ? "-BowerkeepExampleCollection" : "-BowerkeepExampleDeck"
         ]
-        app.launch()
-        // launch() otherwise tries to terminate the previous test's foreground
-        // process, even when that test stopped partway through navigation.
-        addTeardownBlock { @MainActor in
-            Self.close(app)
-        }
+        InventoryTestApp.launch(app, in: self)
         let tab = app.buttons["tab.collection"]
         let collection = try XCTUnwrap(tab.waitForExistence(timeout: 10) ? tab : nil, "Missing Collection tab")
         XCTAssertEqual(collection.label, "Collection")
         collection.tap()
         return app
-    }
-
-    @MainActor
-    private static func close(_ app: XCUIApplication) {
-        let wasForeground = app.state == .runningForeground
-        if wasForeground {
-            XCUIDevice.shared.press(.home)
-            // On a busy simulator XCTest can still report foreground after
-            // SpringBoard appears. Observe both background states as it settles.
-            let deadline = ContinuousClock.now + .seconds(45)
-            while app.state == .runningForeground && ContinuousClock.now < deadline {
-                _ = app.wait(for: .runningBackground, timeout: 1)
-            }
-        }
-        // Reap this process before reporting a failure. Otherwise a failed
-        // assertion aborts teardown and the next test inherits a live app.
-        let background = app.state
-        if background != .notRunning { app.terminate() }
-        let terminated = app.wait(for: .notRunning, timeout: 15)
-        if wasForeground {
-            XCTAssertTrue(
-                background == .runningBackground || background == .runningBackgroundSuspended,
-                "Unexpected state after Home: \(background.rawValue)"
-            )
-        }
-        XCTAssertTrue(terminated)
     }
 
     @MainActor
@@ -454,7 +423,7 @@ final class CollectionFlowTests: XCTestCase {
             let app = try launch(populated: true, arguments: ["-BowerkeepFixedRateDay"], zone: zone)
             tap(app.buttons["collection.row.TST.42"].firstMatch)
             expect(app.staticTexts["detail.rate"], contains: "2024-01-02")
-            Self.close(app)
+            InventoryTestApp.close(app)
         }
     }
 

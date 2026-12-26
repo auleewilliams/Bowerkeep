@@ -65,7 +65,14 @@ jobs:
                       choices.append((version, device["name"], device["udid"]))
           if not choices:
               raise SystemExit("No compatible iPhone 15 or newer with iOS 18+ installed")
-          version, name, udid = max(choices)
+          # Prefer a standard-size iPhone on the newest usable runtime. The
+          # full suite captures the screen throughout each launch. Avoid the
+          # extra rendering and capture work of a Max on the shared runner.
+          def preference(choice):
+              version, name, _ = choice
+              model = int(name.split()[1])
+              return (version, name == f"iPhone {model}", "Max" not in name and "Plus" not in name, model)
+          version, name, udid = max(choices, key=preference)
           print(f"{name}, iOS {version[0]}.{version[1]}, {udid}")
           with open(os.environ["GITHUB_ENV"], "a") as env:
               print(f"DESTINATION=platform=iOS Simulator,id={udid}", file=env)

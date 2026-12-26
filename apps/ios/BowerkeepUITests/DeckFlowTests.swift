@@ -11,7 +11,7 @@ final class DeckFlowTests: XCTestCase {
             "-BowerkeepSimulatedScanner", "-BowerkeepTestCatalogue", fixture,
             "-AppleLanguages", "(en)", "-AppleLocale", "en_AU"
         ] + extra
-        app.launch()
+        InventoryTestApp.launch(app, in: self)
         return app
     }
 
@@ -52,8 +52,11 @@ final class DeckFlowTests: XCTestCase {
         tap(deck)
         check(app.staticTexts["deck.value"], label: "A$56.70")
         tap(app.buttons["deck.card.MST.69"])
+        let mark = app.buttons["deck.commander"]
+        check(mark, label: "Mark as commander")
+        XCTAssertTrue(mark.isHittable)
         capture(app, "Deck copy")
-        tap(app.buttons["deck.commander"])
+        tap(mark)
         check(app.staticTexts["deck.commanders"], label: "1 commander")
         tap(app.buttons["deck.card.MST.38"])
         tap(app.buttons["deck.commander"])
