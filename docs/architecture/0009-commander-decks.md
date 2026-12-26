@@ -12,7 +12,7 @@ Decks and Collection both edit the same physical cards. A scan or its Undo can c
 
 The deck repository reads deck names, live copies and their exact printings in one SQLite snapshot. The picker includes only copies currently in Collection. A move or commander edit checks the individual copy revision. Renaming and deleting check the deck revision. The existing deletion transaction clears commander flags, returns every live resident to Collection and tombstones the deck.
 
-Deleting the active destination requires explicit confirmation. The scan must finish first. Unresolved choices stay with the original session until the user deals with them in Scan. After successful deletion, the next session starts in Collection. Only the visible inventory subscribes to late scan writes and cached price updates.
+Deleting the active destination requires explicit confirmation. The transaction also ends the recorded scan session. A failed deletion preserves the active session and its Undo. Unresolved choices stay with the original session until the user deals with them in Scan. After successful deletion, the next session starts in Collection. Only the visible inventory subscribes to late writes from Scan or Collection and cached price updates.
 
 ## Consequences
 

@@ -269,25 +269,24 @@ final class ScanSessionModel {
         configured = true
     }
 
-    /// Deleting a destination is an explicit end to that session. Keep
-    /// unfiled decisions attached to their original deck until reviewed.
-    func removingDeck(_ id: UUID, perform remove: @MainActor () async throws -> Void) async throws {
+    /// Freeze the destination while the repository closes its session and
+    /// returns the cards in one transaction. A failure leaves Undo available.
+    func removingDeck(_ id: UUID, perform remove: @MainActor (UUID?) async throws -> Void) async throws {
         let current = destination == .deck(id)
         if current {
-            guard !busy, manualSearch == nil, choice == nil, deferred.isEmpty, queue.isEmpty else {
+            guard !busy, !ending, manualSearch == nil, choice == nil, deferred.isEmpty, queue.isEmpty else {
                 throw DeckError.pendingScan
-            }
-            if recorded && !showingSummary {
-                await end()
-                guard showingSummary else { throw DeckError.pendingScan }
             }
             busy = true
             ending = true
         }
         do {
-            try await remove()
+            try await remove(current && recorded && !showingSummary ? sessionID : nil)
         } catch {
-            if current { busy = false; ending = false }
+            if current {
+                busy = false
+                ending = false
+            }
             throw error
         }
         preparationID = UUID()
@@ -296,13 +295,8 @@ final class ScanSessionModel {
         if current {
             busy = false
             ending = false
-            if showingSummary {
-                scanAgain()
-            } else {
-                destination = .collection
-                configured = false
-                heldCards.removeAll()
-            }
+            endedAt = max(startedAt, .now)
+            scanAgain()
         }
     }
 

@@ -57,9 +57,13 @@ struct ContentView: View {
                 }
             } decks: {
                 DeckScreen(model: decks, scan: session)
-                    .onAppear { session.inventoryObserver = decks }
+                    .onAppear {
+                        session.inventoryObserver = decks
+                        collection.inventoryObserver = decks
+                    }
                     .onDisappear {
                         if session.inventoryObserver === decks { session.inventoryObserver = nil }
+                        if collection.inventoryObserver === decks { collection.inventoryObserver = nil }
                     }
             }
             .task {

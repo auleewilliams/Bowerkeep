@@ -21,5 +21,5 @@ enum DeckError: Error, Equatable {
 protocol DeckRepository: CollectionRepository {
     func deckSnapshot() async throws -> DeckSnapshot
     func renameDeck(_ deck: Deck, to name: String) async throws -> Deck
-    func deleteDeck(_ deck: Deck) async throws
+    func deleteDeck(_ deck: Deck, finishing sessionID: UUID?) async throws
 }

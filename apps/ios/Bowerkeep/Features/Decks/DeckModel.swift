@@ -12,6 +12,30 @@ final class DeckModel: ScanInventoryObserver {
     private(set) var busy = false
     private(set) var decks: [CommanderDeck] = []
     private(set) var available: [DeckCard] = []
+    private var repeatedLabels: Set<String> = []
+    private var multipleEditions: Set<String> = []
+
+    func disambiguation(for card: DeckCard) -> String? {
+        let label = card.printing.printingLabel
+        guard repeatedLabels.contains(label) else { return nil }
+        let copyID = "Copy \(card.id.uuidString.prefix(8))"
+        return multipleEditions.contains(label) ? "\(card.printing.confirmedEdition) · \(copyID)" : copyID
+    }
+
+    private func indexLabels(_ cards: [DeckCard]) {
+        var seen: [String: UUID] = [:]
+        var repeated: Set<String> = []
+        var editions: Set<String> = []
+        for card in cards {
+            let label = card.printing.printingLabel
+            if let previous = seen.updateValue(card.printing.id, forKey: label) {
+                repeated.insert(label)
+                if previous != card.printing.id { editions.insert(label) }
+            }
+        }
+        repeatedLabels = repeated
+        multipleEditions = editions
+    }
 
     init(repository: any DeckRepository, valuation: (any ValuationService)? = nil) {
         self.repository = repository
@@ -28,6 +52,7 @@ final class DeckModel: ScanInventoryObserver {
             guard readID == token else { return }
             let ordered = Dictionary(grouping: snapshot.cards, by: \.copy.location)
             let names = Deck.labels(for: snapshot.decks)
+            indexLabels(snapshot.cards)
             decks = snapshot.decks.map { deck in
                 CommanderDeck(deck: deck, label: names[deck.id] ?? deck.name,
                               cards: ordered[.deck(deck.id)] ?? [])
@@ -70,9 +95,9 @@ final class DeckModel: ScanInventoryObserver {
     func delete(_ deck: Deck, scan: ScanSessionModel? = nil) async throws {
         try await write {
             if let scan {
-                try await scan.removingDeck(deck.id) { try await repository.deleteDeck(deck) }
+                try await scan.removingDeck(deck.id) { try await repository.deleteDeck(deck, finishing: $0) }
             } else {
-                try await repository.deleteDeck(deck)
+                try await repository.deleteDeck(deck, finishing: nil)
             }
         }
     }

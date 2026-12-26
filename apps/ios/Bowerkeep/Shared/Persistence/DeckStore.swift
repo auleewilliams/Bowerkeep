@@ -44,7 +44,7 @@ extension AppDatabase: DeckRepository {
         }
     }
 
-    func deleteDeck(_ deck: Deck) throws {
-        try deleteDeck(deck.id, matchingRevision: deck.sync.revision)
+    func deleteDeck(_ deck: Deck, finishing sessionID: UUID?) throws {
+        try deleteDeck(deck.id, matchingRevision: deck.sync.revision, finishing: sessionID)
     }
 }

@@ -139,8 +139,8 @@ struct DeckScreen: View {
             .font(.subheadline.weight(.semibold))
             VStack(alignment: .leading, spacing: 5) {
                 title(deck.label)
-                let updated = deck.updatedAt.formatted(.relative(presentation: .named))
-                Text("COMMANDER DECK · UPDATED \(updated.uppercased())")
+                let created = deck.deck.sync.createdAt.formatted(.relative(presentation: .named))
+                Text("COMMANDER DECK · CREATED \(created.uppercased())")
                     .font(.caption2.monospaced().weight(.medium))
                     .tracking(0.7)
                     .foregroundStyle(Paper.muted)
@@ -179,7 +179,9 @@ struct DeckScreen: View {
             DeckCardHeading()
             LazyVStack(spacing: 0) {
                 ForEach(deck.cards) { card in
-                    DeckCardRow(card: card, loose: false) { action = .copy(deck, card) }
+                    DeckCardRow(card: card, loose: false, detail: model.disambiguation(for: card)) {
+                        action = .copy(deck, card)
+                    }
                     Divider()
                 }
             }

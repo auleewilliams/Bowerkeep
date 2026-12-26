@@ -239,7 +239,9 @@ private struct AvailableCards: View {
                 DeckCardHeading()
                 LazyVStack(spacing: 0) {
                     ForEach(cards) { card in
-                        DeckCardRow(card: card, loose: true) { select(card) }
+                        DeckCardRow(card: card, loose: true, detail: model.disambiguation(for: card)) {
+                            select(card)
+                        }
                         Divider()
                     }
                 }

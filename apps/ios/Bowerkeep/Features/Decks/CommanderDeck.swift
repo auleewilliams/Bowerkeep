@@ -12,17 +12,26 @@ struct CommanderDeck: Identifiable {
         let unpriced: Int
         let stale: Bool
         let overflow: Bool
+        let sources: [String]
+        let oldestQuote: Date?
+        let rate: ExchangeRate?
 
         init(cards: [DeckCard], market: MarketSnapshot?) {
             var sum: Int64 = 0
             var missing = 0
             var isStale = false
             var outOfRange = false
+            var priceSources: Set<String> = []
+            var oldest: Date?
             for card in cards {
                 let value = market?.value(for: card.printing.id, finish: card.copy.finish)
                 guard let value, let price = value.audMinorUnits else {
                     missing += 1
                     continue
+                }
+                if let quote = value.price {
+                    priceSources.insert(quote.source)
+                    oldest = min(oldest ?? quote.retrievedAt, quote.retrievedAt)
                 }
                 let next = sum.addingReportingOverflow(price)
                 outOfRange = outOfRange || next.overflow
@@ -33,6 +42,9 @@ struct CommanderDeck: Identifiable {
             unpriced = missing
             stale = isStale
             overflow = outOfRange
+            sources = priceSources.sorted()
+            oldestQuote = oldest
+            rate = oldest == nil ? nil : market?.rate
         }
 
         var amount: String { cents.map { CollectionText.thresholdLabel($0) } ?? "—" }
@@ -49,7 +61,6 @@ struct CommanderDeck: Identifiable {
     let deck: Deck
     let label: String
     let cards: [DeckCard]
-    let updatedAt: Date
     let commanderCount: Int
     let duplicates: [Duplicate]
     var total: Total
@@ -79,7 +90,6 @@ struct CommanderDeck: Identifiable {
         self.deck = deck
         self.label = label
         self.cards = cards
-        updatedAt = cards.reduce(deck.sync.modifiedAt) { max($0, $1.copy.sync.modifiedAt) }
         commanderCount = cards.filter(\.copy.isCommander).count
         total = Total(cards: cards, market: nil)
         // Only a printed Basic supertype exempts a card. A land subtype, rules

@@ -23,6 +23,21 @@ struct DeckStats: View {
                     stat(deck.total.amount, "indicative", label: "Indicative value \(value)", id: "value")
                 }
             }
+            if let oldest = deck.total.oldestQuote, let rate = deck.total.rate {
+                DisclosureGroup("Price sources") {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("\(deck.total.sources.joined(separator: ", ")) · USD")
+                        Text("Oldest price \(oldest.formatted(date: .abbreviated, time: .shortened))")
+                        Text("\(rate.source) · USD to AUD · \(rate.effectiveAt.formatted(.iso8601.year().month().day()))")
+                        Text("Rate retrieved \(rate.retrievedAt.formatted(date: .abbreviated, time: .shortened))")
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.vertical, 6)
+                }
+                .font(.caption)
+                .foregroundStyle(Paper.muted)
+                .frame(minHeight: 44)
+            }
             if let note = deck.total.note {
                 Text(note)
                     .font(.caption)
@@ -74,6 +89,7 @@ struct DeckCardHeading: View {
 struct DeckCardRow: View {
     let card: DeckCard
     let loose: Bool
+    let detail: String?
     let open: () -> Void
     @Environment(\.dynamicTypeSize) private var textSize
 
@@ -96,9 +112,13 @@ struct DeckCardRow: View {
                             .tracking(1)
                             .foregroundStyle(Paper.forest)
                     }
-                    if loose || copy.finish != .nonfoil || expanded {
-                        let description = loose ? "\(copy.finish.label) · \(identity)" : copy.finish.label
-                        Text(description)
+                    if loose || copy.finish != .nonfoil || expanded || detail != nil {
+                        Text(copy.finish.label)
+                            .font(.caption)
+                            .foregroundStyle(Paper.muted)
+                    }
+                    if let detail {
+                        Text(detail)
                             .font(.caption)
                             .foregroundStyle(Paper.muted)
                     }
@@ -126,7 +146,7 @@ struct DeckCardRow: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("\(role)\(printing.name), \(edition), \(copy.finish.label), \(copy.condition.label), \(identity)")
+        .accessibilityLabel("\(role)\(printing.name), \(edition), \(copy.finish.label), \(copy.condition.label), \(detail ?? identity)")
         .accessibilityHint(loose ? "Review this copy before moving it" : "Edit commander status or return to Collection")
         .accessibilityIdentifier("deck.\(loose ? "loose" : "card").\(printing.setCode.uppercased()).\(printing.collectorNumber)")
     }
