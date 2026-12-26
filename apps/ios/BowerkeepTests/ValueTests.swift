@@ -353,33 +353,53 @@ private actor PausedScanMarket: ValuationService {
 
     private var current: MarketSnapshot?
     private var pause: Pause?
+    private var replacement: MarketSnapshot?
+    private var readsUnavailable = false
+    private let readCaptured = AsyncStream<Void>.makeStream()
     private let started = AsyncStream<Void>.makeStream()
     private let release = AsyncStream<Void>.makeStream()
     private(set) var reads: [Set<UUID>?] = []
+    private(set) var refreshCount = 0
 
     func set(_ snapshot: MarketSnapshot) { current = snapshot }
+    func failReads(_ fail: Bool) { readsUnavailable = fail }
     func hold(_ operation: Pause) { pause = operation }
+    func commitDuringRead(_ snapshot: MarketSnapshot) { replacement = snapshot }
     func waitForSnapshot() async { for await _ in started.stream {} }
     func resume() { release.continuation.finish() }
 
     func unblock() {
         started.continuation.finish()
+        readCaptured.continuation.finish()
         resume()
     }
 
     func cached(for ids: Set<UUID>?) async throws -> MarketSnapshot {
         reads.append(ids)
+        guard !readsUnavailable else { throw MarketProblem.unavailable }
         return try await snapshot(.read)
     }
 
     func refresh(_ trigger: PriceRefresh, for ids: Set<UUID>?) async throws -> MarketSnapshot {
-        try await snapshot(.refresh)
+        refreshCount += 1
+        if let replacement {
+            // Suspend the refresh until an overlapping read captures the old
+            // quote, then commit and return before that read is released.
+            pause = .read
+            started.continuation.finish()
+            for await _ in readCaptured.stream {}
+            current = replacement
+            self.replacement = nil
+            return replacement
+        }
+        return try await snapshot(.refresh)
     }
 
     private func snapshot(_ operation: Pause) async throws -> MarketSnapshot {
         guard let current else { throw MarketProblem.unavailable }
         if pause == operation {
             pause = nil
+            if operation == .read { readCaptured.continuation.finish() }
             started.continuation.finish()
             for await _ in release.stream {}
         }
@@ -453,6 +473,84 @@ extension ValueTests {
 }
 
 extension ValueTests {
+    @Test func returningToScanChecksTheAgeOfRetainedQuotesWithoutRefreshingTheNetwork() async throws {
+        let store = try AppDatabase()
+        let catalog = SessionCatalog()
+        let card = catalog.river
+        let source = PausedScanMarket()
+        let scan = ScanSessionModel(
+            repository: store, recognizer: PrintingResolver(catalog: catalog), valuation: source
+        )
+        let fresh = market([quote(card, .nonfoil, 2_000)])
+        await source.set(fresh)
+        await scan.prepare()
+        await scan.selectManually(card)
+        await scan.prices.pending[card.id]?.value
+        #expect(scan.value(for: card, finish: .nonfoil)?.isStale == false)
+        let later = MarketSnapshot(
+            prices: fresh.prices, rate: fresh.rate, asOf: now.addingTimeInterval(MarketState.quoteLifetime)
+        )
+        await source.set(later)
+        let refreshes = await source.refreshCount
+        await scan.prepare()
+        #expect(scan.value(for: card, finish: .nonfoil)?.isStale == true)
+        #expect(scan.count == 1 && scan.highValue.count == 1)
+        let afterReturn = await source.refreshCount
+        #expect(afterReturn == refreshes)
+    }
+
+    @Test func anUnrelatedReadAndFailedRecheckCannotDiscardASuccessfulAutomaticQuote() async {
+        let first = CardPrinting.fixture()
+        let second = CardPrinting.fixture()
+        let source = PausedScanMarket()
+        let scan = ScanPrices(valuation: source)
+        await source.set(market([quote(first, .foil, 700)]))
+        await source.failReads(true)
+        await source.hold(.refresh)
+        let watchdog = Task {
+            try await Task.sleep(for: .seconds(15))
+            Issue.record("No held automatic quote")
+            await source.unblock()
+        }
+        defer { watchdog.cancel() }
+        await scan.load(first.id) {}
+        await source.waitForSnapshot()
+        let older = scan.pending[first.id]
+        await source.failReads(false)
+        await source.set(market([quote(second, .nonfoil, 1_500)], rate: 2))
+        await scan.load(second.id) {}
+        await scan.pending[second.id]?.value
+        await source.failReads(true)
+        await source.resume()
+        await older?.value
+        #expect(scan.value(for: first.id, finish: .foil)?.audMinorUnits == 1_400)
+        #expect(scan.value(for: second.id, finish: .nonfoil)?.audMinorUnits == 3_000)
+    }
+
+    @Test func aReadCapturedBeforeAnAutomaticCommitCannotReplaceItsNewerPrices() async {
+        let card = CardPrinting.fixture()
+        let source = PausedScanMarket()
+        let scan = ScanPrices(valuation: source)
+        await source.set(market([quote(card, .foil, 700)]))
+        await source.commitDuringRead(market([quote(card, .foil, 1_500)], rate: 2))
+        let watchdog = Task {
+            try await Task.sleep(for: .seconds(15))
+            Issue.record("The automatic refresh did not complete during the held read")
+            await source.unblock()
+        }
+        defer { watchdog.cancel() }
+        await scan.load(card.id) {}
+        await source.waitForSnapshot()
+        let automatic = scan.pending[card.id]
+        let overlapping = Task { await scan.reloadCached() }
+        await automatic?.value
+        #expect(scan.value(for: card.id, finish: .foil)?.audMinorUnits == 3_000)
+        await source.resume()
+        await overlapping.value
+        #expect(scan.value(for: card.id, finish: .foil)?.audMinorUnits == 3_000)
+        #expect(scan.value(for: card.id, finish: .foil)?.rate?.audPerUSD == 2)
+    }
+
     @Test(arguments: [false, true])
     func aDelayedRefreshNeverRevertsAnotherPrintingsRateOrRevivesAClearedScan(reset: Bool) async {
         let first = CardPrinting.fixture()
