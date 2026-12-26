@@ -31,6 +31,7 @@ struct CSVExportPanel: View {
                 .foregroundStyle(Paper.forest)
                 .disabled(preparing != nil || model.share != nil)
                 .accessibilityLabel("Export CSV")
+                .accessibilityValue(Text(model.share?.provider.suggestedName ?? ""))
                 .accessibilityHint("Share an inventory snapshot. Use a Bowerkeep backup to restore your collection.")
                 .accessibilityIdentifier("settings.exportCSV")
                 Text("For inspection and sharing. Not a restore format.")
@@ -76,9 +77,9 @@ private struct CSVActivitySheet: UIViewControllerRepresentable {
 
     func makeUIViewController(context: Context) -> UIActivityViewController {
         let configuration = UIActivityItemsConfiguration(itemProviders: [provider])
-        let controller = UIActivityViewController(activityItemsConfiguration: configuration)
-        controller.view.accessibilityIdentifier = "share.collectionCSV"
-        return controller
+        let name = provider.suggestedName
+        configuration.metadataProvider = { key in key == .title ? name : nil }
+        return UIActivityViewController(activityItemsConfiguration: configuration)
     }
 
     func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
