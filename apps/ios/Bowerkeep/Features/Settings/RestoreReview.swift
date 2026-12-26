@@ -36,12 +36,18 @@ struct RestoreReview: View {
                 .buttonStyle(CollectionButtonStyle())
                 .disabled(!actions.scan.canReplaceCollection || actions.model.busy)
                 .accessibilityIdentifier("restore.confirm")
-                Button("Cancel") { Task { await actions.model.cancel(report) } }
-                    .font(.subheadline.weight(.semibold))
-                    .frame(maxWidth: .infinity, minHeight: 48)
-                    .foregroundStyle(Paper.forest)
-                    .disabled(actions.model.busy)
-                    .accessibilityIdentifier("restore.cancel")
+                Button(role: .cancel) {
+                    Task { await actions.model.cancel(report) }
+                } label: {
+                    Text("Cancel")
+                        .font(.subheadline.weight(.semibold))
+                        .frame(maxWidth: .infinity, minHeight: 48)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(Paper.forest)
+                .disabled(actions.model.busy)
+                .accessibilityIdentifier("restore.cancel")
             }
             .padding(.horizontal, 20)
             .padding(.top, 26)

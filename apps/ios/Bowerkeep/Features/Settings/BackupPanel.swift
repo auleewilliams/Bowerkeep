@@ -54,12 +54,16 @@ struct BackupPanel: View {
             createButton
             Divider()
             VStack(alignment: .leading, spacing: 2) {
-                Button("Restore from backup…", action: choose)
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(Paper.forest)
-                    .frame(minHeight: 44)
-                    .disabled(occupied)
-                    .accessibilityIdentifier("backup.restore")
+                Button(action: choose) {
+                    Text("Restore from backup…")
+                        .font(.subheadline.weight(.semibold))
+                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(Paper.forest)
+                .disabled(occupied)
+                .accessibilityIdentifier("backup.restore")
                 Text("Counts are shown for review first. The current database is kept as a rollback.")
                     .font(.caption)
                     .foregroundStyle(Paper.muted)
@@ -139,6 +143,7 @@ struct BackupPanel: View {
         .font(.subheadline.weight(.semibold))
         .foregroundStyle(Paper.forest)
         .accessibilityLabel("Create .bowerkeep backup")
+        .accessibilityValue(Text(model.exportURL?.lastPathComponent ?? ""))
         .accessibilityHint("Check integrity, then share with Files or AirDrop")
         .accessibilityIdentifier("backup.create")
         .disabled(occupied)
@@ -183,7 +188,6 @@ private struct BackupShareSheet: UIViewControllerRepresentable {
 
     func makeUIViewController(context: Context) -> UIActivityViewController {
         let controller = UIActivityViewController(activityItems: [file], applicationActivities: nil)
-        controller.view.accessibilityIdentifier = "share.backup"
         controller.completionWithItemsHandler = { _, completed, _, error in
             let success = completed && error == nil
             Task { @MainActor in await finish(success) }

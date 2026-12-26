@@ -68,6 +68,12 @@ struct BackupFiles: Sendable {
         return try PendingImport(inspection: inspection, contents: migrated, digest: Self.digest(of: candidate))
     }
 
+    // The coordinator captures its accessor. Keep the noncopyable mutex on
+    // one shared object so the caller can retrieve any copy failure afterwards.
+    private final class DocumentCopy: Sendable {
+        let failure = Mutex<(any Error)?>(nil)
+    }
+
     private func copyDocument(_ source: URL) throws {
         // Reject a link even if the file coordinator would resolve its target.
         guard try source.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink != true else {
@@ -75,18 +81,18 @@ struct BackupFiles: Sendable {
         }
         let coordinator = NSFileCoordinator(filePresenter: nil)
         var coordinationError: NSError?
-        let copyError = Mutex<(any Error)?>(nil)
+        let copy = DocumentCopy()
         let target = candidate
         coordinator.coordinate(readingItemAt: source, options: .withoutChanges, error: &coordinationError) { url in
             do {
                 try Self.requireRegularFile(url)
                 try FileManager.default.copyItem(at: url, to: target)
             } catch {
-                copyError.withLock { $0 = error }
+                copy.failure.withLock { $0 = error }
             }
         }
         if let coordinationError { throw coordinationError }
-        if let error = copyError.withLock({ $0 }) { throw error }
+        if let error = copy.failure.withLock({ $0 }) { throw error }
     }
 
     private static func requireRegularFile(_ url: URL, allowEmpty: Bool = false) throws {
