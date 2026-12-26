@@ -300,6 +300,37 @@ struct DeckModelTests {
         #expect(stored.first?.location == .deck(renamed.id) && stored.first?.condition == .played)
     }
 
+    @Test func aPendingFinishAndNextReadingSurviveDestinationRetry() async throws {
+        let queue = try DatabaseQueue()
+        let store = try AppDatabase(store: queue)
+        let catalog = SessionCatalog()
+        let services = AppServices(database: store, cards: CatalogStub(), rates: CatalogStub(), isExpensive: { true })
+        let scan = ScanSessionModel(
+            repository: store, recognizer: PrintingResolver(catalog: catalog), valuation: services.valuation
+        )
+        let deck = try await store.createDeck(named: "Morning mist")
+        await scan.prepare()
+        scan.configure(destination: .deck(deck.id), condition: .damaged)
+        await scan.selectManually(catalog.glade)
+        let actions = scan.decisionActions
+        let next = UUID()
+        await scan.accept(CardEvidence(face: .front), captureID: next)
+        try await queue.write { try $0.execute(sql: "ALTER TABLE decks RENAME TO unavailableDecks") }
+        await scan.prepare()
+        try await queue.write { try $0.execute(sql: "ALTER TABLE unavailableDecks RENAME TO decks") }
+        #expect(!actions.isCurrent && scan.pendingCount == 1)
+        await actions.chooseFinish(.etched)
+        #expect(scan.count == 0 && scan.finishPrinting == catalog.glade)
+        await scan.prepare()
+        #expect(scan.finishPrinting == catalog.glade && scan.pendingCount == 1)
+        await scan.decisionActions.chooseFinish(.etched)
+        #expect(scan.count == 1 && scan.recent.first?.copy.location == .deck(deck.id))
+        #expect(scan.recent.first?.copy.condition == .damaged)
+        #expect(scan.pendingCount == 0 && scan.review != nil)
+        await scan.selectManually(catalog.river)
+        #expect(scan.count == 2 && scan.recent.first?.id == next)
+    }
+
     @Test func openDeckPicksUpLateScansAndUndoAndDeletingTheDestinationStartsFresh() async throws {
         let store = try AppDatabase()
         let catalog = SessionCatalog()
