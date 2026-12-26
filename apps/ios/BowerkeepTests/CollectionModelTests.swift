@@ -650,6 +650,10 @@ struct CollectionModelTests {
 }
 
 private actor DelayedPreferences: SettingsRepository {
+    private var threshold = ValueThreshold.defaultCents
+    func valueThreshold() -> Int64 { threshold }
+    func setValueThreshold(_ cents: Int64) { threshold = cents }
+
     private let started = AsyncStream<Void>.makeStream()
     private var pending: CheckedContinuation<CardCondition, Never>?
     private(set) var saved: CardCondition = .nearMint

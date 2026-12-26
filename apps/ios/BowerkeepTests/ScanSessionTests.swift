@@ -1506,6 +1506,10 @@ extension ScanSessionTests {
 }
 
 private actor ScanDefaults: SettingsRepository {
+    private var threshold = ValueThreshold.defaultCents
+    func valueThreshold() -> Int64 { threshold }
+    func setValueThreshold(_ cents: Int64) { threshold = cents }
+
     private var condition = CardCondition.nearMint
     private var seenRead = false
     private let started = AsyncStream<Void>.makeStream()

@@ -23,6 +23,8 @@ protocol CollectionRepository: DeckListing {
 protocol SettingsRepository: Sendable {
     func defaultCondition() async throws -> CardCondition
     func setDefaultCondition(_ condition: CardCondition) async throws
+    func valueThreshold() async throws -> Int64
+    func setValueThreshold(_ cents: Int64) async throws
 }
 
 enum CatalogError: Error, Equatable {

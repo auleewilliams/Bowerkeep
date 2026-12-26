@@ -172,13 +172,20 @@ struct ValueTests {
         let date = now
         let services = AppServices(database: store, cards: cards, rates: rates, isExpensive: { true }, now: { date })
         let settings = SettingsModel(preferences: store)
-        let model = ValueModel(repository: store, valuation: services.valuation, settings: settings)
+        let retained = ScanPrices(valuation: services.valuation)
+        await retained.load(id) {}
+        await retained.pending[id]?.value
+        #expect(retained.value(for: id, finish: .foil)?.audMinorUnits == nil)
+        let model = ValueModel(repository: store, valuation: services.valuation, settings: settings) {
+            await retained.reloadCached()
+        }
         await model.reload()
         #expect(model.list?.unconfirmed.first?.quantity == 3)
         let before = await cards.requests
         #expect(before.isEmpty)
         await model.refresh()
         #expect(model.list?.nearMint.first?.total == 6_000)
+        #expect(retained.value(for: id, finish: .foil)?.audMinorUnits == 2_000)
         #expect(model.list?.nearMint.first?.value.rate?.source == "Frankfurter (ECB)")
         #expect(model.list?.nearMint.first?.value.price?.source == "Scryfall")
         #expect(model.list?.unconfirmed.isEmpty == true)

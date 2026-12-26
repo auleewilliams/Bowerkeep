@@ -13,7 +13,7 @@ struct ContentView: View {
 
     private enum Startup {
         case opening
-        case ready(ScanCameraModel, ScanSessionModel, CollectionModel, AppServices)
+        case ready(ScanCameraModel, ScanSessionModel, CollectionModel, ValueModel, AppServices)
         case failed
     }
 
@@ -33,12 +33,26 @@ struct ContentView: View {
                             UINotificationFeedbackGenerator().notificationOccurred(.success)
                             AudioServicesPlaySystemSound(1104)
                         }
-                        startup = .ready(makeCamera(session), session, collection, services)
+                        let settings = SettingsModel(preferences: services.preferences) { cents in
+                            collection.threshold = cents
+                            session.threshold = cents
+                        }
+                        // A damaged preference is repairable from Settings. Keep the
+                        // inventory available and flag the fallback amount in Value.
+                        try? await settings.loadThreshold()
+                        guard !Task.isCancelled else { return }
+                        let value = ValueModel(
+                            repository: services.repository, valuation: services.valuation, settings: settings
+                        ) {
+                            await session.prices.reloadCached()
+                            await collection.reloadValues()
+                        }
+                        startup = .ready(makeCamera(session), session, collection, value, services)
                     } catch {
                         if !Task.isCancelled { startup = .failed }
                     }
                 }
-        case let .ready(model, session, collection, services):
+        case let .ready(model, session, collection, value, services):
             // Tabs share the same SQLite writer, catalogue and request queue.
             LibraryTabs {
                 CameraFlow(model: model, session: session, catalog: services.catalog, artwork: services.artwork)
@@ -46,17 +60,31 @@ struct ContentView: View {
             } collection: {
                 CollectionScreen(
                     model: collection, catalog: services.catalog,
-                    artwork: services.artwork, preferences: services.preferences
+                    artwork: services.artwork, settings: value.settings
                 )
                 // A still or rate request can outlive the camera tab. Subscribe only
                 // while browsing so ordinary scans never reload the whole collection.
                 .onAppear { session.inventoryObserver = collection }
-                .onDisappear { session.inventoryObserver = nil }
+                .onDisappear {
+                    if session.inventoryObserver === collection { session.inventoryObserver = nil }
+                }
+            } value: {
+                ValueScreen(model: value)
+                    .onAppear {
+                        session.inventoryObserver = value
+                        collection.valueObserver = value
+                    }
+                    .onDisappear {
+                        if session.inventoryObserver === value { session.inventoryObserver = nil }
+                        collection.valueObserver = nil
+                    }
             }
             .task {
                 #if !targetEnvironment(simulator)
                 guard !DeviceAuthorization.isTestLaunch(ProcessInfo.processInfo.environment) else { return }
                 await services.refreshOnLaunch(updating: collection)
+                await collection.valueObserver?.reloadValues()
+                await session.prices.reloadCached()
                 #endif
             }
         case .failed:

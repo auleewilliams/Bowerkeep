@@ -180,7 +180,7 @@ final class ScanSessionModel {
     // A manual decision or a partial reading can occur while the original
     // card is still in the guide. Keep each of those possible readings.
     @ObservationIgnored private var heldCards: [HeldCard] = []
-    var threshold: Int64 = 2_000
+    var threshold = ValueThreshold.defaultCents
 
     init(
         repository: any ScanRepository, recognizer: any PrintingRecognizing,
