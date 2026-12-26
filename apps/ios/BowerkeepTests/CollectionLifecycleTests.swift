@@ -91,6 +91,32 @@ struct CollectionLifecycleTests {
         #expect(Set(saved) == Set(added))
     }
 
+    @Test func manualAddFinishesPricingAfterOpeningTheTargetDeck() async throws {
+        let store = try AppDatabase()
+        let now = Date(timeIntervalSince1970: 1_704_196_800)
+        let deck = try await store.createDeck(named: "Late winter")
+        let card = CardPrinting.fixture(finishes: [.foil])
+        let price = PriceRecord(printingID: card.id, finish: .foil, usdMinorUnits: 1_000,
+                                retrievedAt: now, source: "Sample")
+        try await store.cachePrintings([card], alias: nil, at: now, prices: [price])
+        let rates = HeldRate()
+        let watchdog = rates.failIfStalled()
+        defer { watchdog.cancel() }
+        let services = AppServices(database: store, cards: CatalogStub(), rates: rates,
+                                   isExpensive: { false }, now: { now })
+        let collection = CollectionModel(repository: store, valuation: services.valuation)
+        let decks = DeckModel(repository: store, valuation: services.valuation)
+        _ = try await collection.add(card, finish: .foil, condition: .nearMint, to: .deck(deck.id), quantity: 2)
+        await rates.waitForRequest()
+        collection.inventoryObserver = decks
+        await decks.reload()
+        #expect(decks.deck(deck.id)?.total.unpriced == 2)
+        await rates.finish()
+        await collection.latestPriceUpdate?.value
+        #expect(decks.deck(deck.id)?.total.cents == 3_000)
+        #expect(decks.deck(deck.id)?.total.unpriced == 0)
+    }
+
     @Test func firstScansLateRateRefreshesAnAlreadyOpenFilteredCollection() async throws {
         let store = try AppDatabase()
         let now = Date(timeIntervalSince1970: 1_704_196_800)

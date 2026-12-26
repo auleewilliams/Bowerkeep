@@ -203,6 +203,10 @@ struct DeckModelTests {
         #expect(total.cents == 1_504)
         #expect(total.unpriced == 1)
         #expect(total.stale)
+        #expect(total.sources == ["Example"])
+        #expect(total.oldestQuote == price.retrievedAt)
+        #expect(total.rate?.source == "Sample")
+        #expect(total.rate?.effectiveAt == now)
         let large = PriceRecord(
             printingID: card.id, finish: .foil, usdMinorUnits: Int64.max / 2, retrievedAt: now, source: "Example"
         )
@@ -269,6 +273,67 @@ struct DeckModelTests {
         await scan.chooseFinish(.etched)
         await model.reload()
         #expect(model.deck(deck.id)?.cards.first?.copy.finish == .etched)
+        #expect(model.available.isEmpty)
+    }
+
+    @Test func collidingRowsIncludeAnEditionAndAnIndividualCopyLabel() async throws {
+        let store = try AppDatabase()
+        var early = CardPrinting.fixture()
+        early.releaseYear = 1999
+        var late = CardPrinting.fixture()
+        late.releaseYear = 2026
+        let deck = try await store.createDeck(named: "Mist")
+        _ = try await store.add(early, finish: .foil, condition: .played, to: .deck(deck.id), quantity: 2)
+        _ = try await store.add(late, finish: .foil, condition: .played, to: .collection, quantity: 1)
+        let model = DeckModel(repository: store)
+        await model.reload()
+        let resident = try #require(model.deck(deck.id))
+        let loose = try #require(model.available.first)
+        let labels = resident.cards.compactMap { model.disambiguation(for: $0) }
+        #expect(Set(labels).count == 2)
+        for card in resident.cards {
+            let label = try #require(model.disambiguation(for: card))
+            #expect(label.contains("1999") && label.contains(card.id.uuidString.prefix(8)))
+        }
+        #expect(model.disambiguation(for: loose)?.contains("2026") == true)
+    }
+
+    @Test func failedDeletionRollsBackTheActiveSessionAndPreservesUndo() async throws {
+        let queue = try DatabaseQueue()
+        let store = try AppDatabase(store: queue)
+        let catalog = SessionCatalog()
+        let services = AppServices(database: store, cards: CatalogStub(), rates: CatalogStub(), isExpensive: { true })
+        let scan = ScanSessionModel(
+            repository: store, recognizer: PrintingResolver(catalog: catalog), valuation: services.valuation
+        )
+        let model = DeckModel(repository: store)
+        let deck = try await model.create("Open session")
+        await scan.prepare()
+        scan.configure(destination: .deck(deck.id), condition: .played)
+        await scan.selectManually(catalog.river)
+        #expect(scan.canUndo)
+        try await queue.write { db in
+            try db.execute(sql: """
+                CREATE TRIGGER haltDeletion BEFORE UPDATE OF deletedAt ON decks
+                BEGIN SELECT RAISE(ABORT, 'simulated interruption'); END
+                """)
+        }
+        await #expect(throws: DatabaseError.self) { try await model.delete(deck, scan: scan) }
+        #expect(!scan.showingSummary && scan.canUndo && scan.count == 1)
+        #expect(scan.destination == .deck(deck.id))
+        let open = try await queue.read { db in
+            try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM scanSessions WHERE endedAt IS NULL")
+        }
+        #expect(open == 1)
+        await scan.undo()
+        #expect(scan.count == 0 && scan.failedUndos.isEmpty)
+        try await queue.write { try $0.execute(sql: "DROP TRIGGER haltDeletion") }
+        try await model.delete(deck, scan: scan)
+        let ended = try await queue.read { db in
+            try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM scanSessions WHERE endedAt IS NOT NULL")
+        }
+        #expect(ended == 1)
+        #expect(scan.canConfigure && scan.destination == .collection)
         #expect(model.available.isEmpty)
     }
 
