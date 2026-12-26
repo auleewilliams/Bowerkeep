@@ -13,7 +13,7 @@ struct ContentView: View {
 
     private enum Startup {
         case opening
-        case ready(ScanCameraModel, ScanSessionModel, CollectionModel, DeckModel, AppServices)
+        case ready(ScanCameraModel, ScanSessionModel, CollectionModel, DeckModel, ValueModel, AppServices)
         case failed
     }
 
@@ -34,12 +34,28 @@ struct ContentView: View {
                             UINotificationFeedbackGenerator().notificationOccurred(.success)
                             AudioServicesPlaySystemSound(1104)
                         }
-                        startup = .ready(makeCamera(session), session, collection, decks, services)
+                        collection.scanSession = session
+                        let settings = SettingsModel(preferences: services.preferences) { cents in
+                            collection.threshold = cents
+                            session.threshold = cents
+                        }
+                        // A damaged preference is repairable from Settings. Keep the
+                        // inventory available and flag the fallback amount in Value.
+                        try? await settings.loadThreshold()
+                        guard !Task.isCancelled else { return }
+                        let value = ValueModel(
+                            repository: services.repository, valuation: services.valuation, settings: settings
+                        ) { market in
+                            await session.prices.reloadCached(after: market)
+                            await collection.reloadValues()
+                            if collection.inventoryObserver === decks { await decks.reloadValues() }
+                        }
+                        startup = .ready(makeCamera(session), session, collection, decks, value, services)
                     } catch {
                         if !Task.isCancelled { startup = .failed }
                     }
                 }
-        case let .ready(model, session, collection, decks, services):
+        case let .ready(model, session, collection, decks, value, services):
             // Tabs share the same SQLite writer, catalogue and request queue.
             LibraryTabs {
                 CameraFlow(model: model, session: session, catalog: services.catalog, artwork: services.artwork)
@@ -47,7 +63,7 @@ struct ContentView: View {
             } collection: {
                 CollectionScreen(
                     model: collection, catalog: services.catalog,
-                    artwork: services.artwork, preferences: services.preferences
+                    artwork: services.artwork, settings: value.settings
                 )
                 // A still or rate request can outlive the camera tab. Subscribe only
                 // while browsing so ordinary scans never reload the whole collection.
@@ -65,12 +81,23 @@ struct ContentView: View {
                         if session.inventoryObserver === decks { session.inventoryObserver = nil }
                         if collection.inventoryObserver === decks { collection.inventoryObserver = nil }
                     }
+            } value: {
+                ValueScreen(model: value)
+                    .onAppear {
+                        session.inventoryObserver = value
+                        collection.inventoryObserver = value
+                    }
+                    .onDisappear {
+                        if session.inventoryObserver === value { session.inventoryObserver = nil }
+                        if collection.inventoryObserver === value { collection.inventoryObserver = nil }
+                    }
             }
             .task {
                 #if !targetEnvironment(simulator)
                 guard !DeviceAuthorization.isTestLaunch(ProcessInfo.processInfo.environment) else { return }
                 await services.refreshOnLaunch(updating: collection)
-                if session.inventoryObserver === decks { await decks.reloadValues() }
+                await collection.inventoryObserver?.reloadValues()
+                await session.prices.reloadCached()
                 #endif
             }
         case .failed:

@@ -1436,6 +1436,93 @@ extension ScanSessionTests {
         #expect(session.condition == .damaged)
     }
 
+    @Test(arguments: [false, true])
+    func theSummaryUsesPricesFromADeferredReviewWithoutFilingIt(priceRemoved: Bool) async throws {
+        let store = try AppDatabase()
+        let card = catalog.river
+        let date = Date.now
+        let old = date.addingTimeInterval(-2 * MarketState.quoteLifetime)
+        let previous = PriceRecord(
+            printingID: card.id, finish: .nonfoil, usdMinorUnits: priceRemoved ? 3_000 : 700,
+            retrievedAt: old, source: "Fixture"
+        )
+        try await store.cachePrintings([card], alias: nil, at: old, prices: [previous])
+        try await store.cacheRate(ExchangeRate(audPerUSD: 1, effectiveAt: date, retrievedAt: date, source: "Fixture"))
+        let cards = CatalogStub()
+        let rates = CatalogStub()
+        let services = AppServices(database: store, cards: cards, rates: rates, isExpensive: { true }, now: { date })
+        let resolver = HeldRecognition(catalog)
+        let scan = ScanSessionModel(repository: store, recognizer: resolver, valuation: services.valuation)
+        await scan.prepare()
+        await scan.selectManually(card)
+        await scan.prices.pending[card.id]?.value
+        let original = try #require(scan.recent.first)
+        #expect(scan.highValue.count == (priceRemoved ? 1 : 0))
+        let capture = Task { await scan.accept(reading(card, confidence: 0.84), captureID: UUID()) }
+        await resolver.waitForStart()
+        let updated = PriceRecord(
+            printingID: card.id, finish: .nonfoil, usdMinorUnits: priceRemoved ? nil : 3_000,
+            retrievedAt: date, source: "Fixture"
+        )
+        try await store.cachePrintings([card], alias: nil, at: date, prices: [updated])
+        await resolver.release()
+        await capture.value
+        #expect(scan.review?.reason == .lowConfidence)
+        await scan.deferChoice()
+        await scan.end()
+        #expect(scan.showingSummary && scan.count == 1 && scan.unresolvedCount == 1)
+        #expect(scan.highValue.map(\.id) == (priceRemoved ? [] : [original.id]))
+        #expect(scan.value(for: card, finish: .nonfoil)?.price == updated)
+        let live = try await store.copies(of: nil, includeDeleted: false)
+        #expect(live == [original.copy])
+        let lookups = await cards.requests
+        let conversions = await rates.requests
+        #expect(lookups.isEmpty && conversions.isEmpty)
+    }
+
+    @Test func aDelayedReviewRefreshesTheVisibleValueListWithoutFilingAnotherCopy() async throws {
+        let store = try AppDatabase()
+        let card = catalog.river
+        let date = Date.now
+        let old = date.addingTimeInterval(-2 * MarketState.quoteLifetime)
+        let previous = PriceRecord(
+            printingID: card.id, finish: .nonfoil, usdMinorUnits: 700, retrievedAt: old, source: "Fixture"
+        )
+        try await store.cachePrintings([card], alias: nil, at: old, prices: [previous])
+        try await store.cacheRate(ExchangeRate(audPerUSD: 1, effectiveAt: date, retrievedAt: date, source: "Fixture"))
+        let owned = try await store.add(card, finish: .nonfoil, condition: .nearMint, to: .collection, quantity: 1)
+        let cards = CatalogStub()
+        let rates = CatalogStub()
+        let services = AppServices(database: store, cards: cards, rates: rates, isExpensive: { false }, now: { date })
+        let resolver = HeldRecognition(catalog)
+        let scan = ScanSessionModel(repository: store, recognizer: resolver, valuation: services.valuation)
+        await scan.prepare()
+        let capture = Task { await scan.accept(reading(card, confidence: 0.84), captureID: UUID()) }
+        await resolver.waitForStart()
+        let value = ValueModel(
+            repository: store, valuation: services.valuation, settings: SettingsModel(preferences: store)
+        )
+        scan.inventoryObserver = value
+        await value.reload()
+        #expect(value.list?.unconfirmed.first?.total == 700)
+        // The catalogue can commit a price before the resolver asks for review.
+        let updated = PriceRecord(
+            printingID: card.id, finish: .nonfoil, usdMinorUnits: 3_000, retrievedAt: date, source: "Fixture"
+        )
+        try await store.cachePrintings([card], alias: nil, at: date, prices: [updated])
+        await resolver.release()
+        await capture.value
+        #expect(scan.review?.reason == .lowConfidence)
+        #expect(scan.count == 0 && !scan.canUndo)
+        #expect(value.list?.nearMint.first?.total == 3_000)
+        #expect(value.list?.unconfirmed.isEmpty == true)
+        let live = try await store.copies(of: nil, includeDeleted: false)
+        #expect(live == owned)
+        let lookups = await cards.requests
+        let conversions = await rates.requests
+        #expect(lookups.isEmpty && conversions.isEmpty)
+    }
+
     @Test func openingCollectionDuringRecognitionKeepsTheListAndOpenDetailInSyncThroughUndo() async throws {
         let store = try AppDatabase()
         let original = try await store.add(
@@ -1506,6 +1593,10 @@ extension ScanSessionTests {
 }
 
 private actor ScanDefaults: SettingsRepository {
+    private var threshold = ValueThreshold.defaultCents
+    func valueThreshold() -> Int64 { threshold }
+    func setValueThreshold(_ cents: Int64) { threshold = cents }
+
     private var condition = CardCondition.nearMint
     private var seenRead = false
     private let started = AsyncStream<Void>.makeStream()
@@ -1635,5 +1726,176 @@ extension ScanSessionTests {
         #expect(session.canScan)
         let existing = try await store.copies(of: nil, includeDeleted: false)
         #expect(existing.map(\.condition) == [.played])
+    }
+}
+
+extension ScanSessionTests {
+    @Test(arguments: [false, true], [false, true])
+    func reopeningAReviewFromTheSummaryRechecksOtherEditions(keepUnresolved: Bool, removePrice: Bool) async throws {
+        let store = try AppDatabase()
+        let card = catalog.river
+        let date = Date.now
+        let initial = PriceRecord(
+            printingID: card.id, finish: .nonfoil, usdMinorUnits: removePrice ? 3_000 : 700,
+            retrievedAt: date, source: "Fixture"
+        )
+        try await store.cachePrintings([card], alias: nil, at: date, prices: [initial])
+        try await store.cacheRate(ExchangeRate(audPerUSD: 1, effectiveAt: date, retrievedAt: date, source: "Fixture"))
+        let scan = scanner(store)
+        await scan.prepare()
+        await scan.selectManually(card)
+        await scan.prices.pending[card.id]?.value
+        let first = try #require(scan.recent.first)
+        await scan.accept(reading(card, footer: false), captureID: UUID())
+        await scan.deferChoice()
+        await scan.end()
+        #expect(scan.showingSummary && scan.unresolvedCount == 1)
+        #expect(scan.highValue.count == (removePrice ? 1 : 0))
+        scan.reviewNext()
+        // An edition search can write a new quote for the first copy even
+        // if the user doesn't choose that printing for the second card.
+        let revised = PriceRecord(
+            printingID: card.id, finish: .nonfoil, usdMinorUnits: removePrice ? nil : 3_000,
+            retrievedAt: date, source: "Fixture"
+        )
+        try await store.cachePrintings([card], alias: nil, at: date, prices: [revised])
+        await scan.viewAllPrintings(of: card.id)
+        #expect(scan.review?.candidates.count == 3)
+        if keepUnresolved {
+            await scan.deferChoice()
+        } else {
+            await scan.choosePrinting(catalog.older.id)
+            await scan.prices.pending[catalog.older.id]?.value
+        }
+        #expect(scan.showingSummary && !scan.needsChoice)
+        #expect(scan.unresolvedCount == (keepUnresolved ? 1 : 0))
+        #expect(scan.highValue.map(\.id) == (removePrice ? [] : [first.id]))
+        #expect(scan.value(for: card, finish: .nonfoil)?.price == revised)
+        let copies = try await store.copies(of: nil, includeDeleted: false)
+        #expect(copies.count == (keepUnresolved ? 1 : 2))
+        #expect(copies.filter { $0.printingID == card.id } == [first.copy])
+    }
+
+    @Test(arguments: [false, true])
+    func suppressingAnAutomaticRepeatStillUpdatesTheOwnedPrice(multipleFinishes: Bool) async throws {
+        let store = try AppDatabase()
+        let card = multipleFinishes ? catalog.glade : catalog.river
+        let date = Date.now
+        let old = date.addingTimeInterval(-2 * MarketState.quoteLifetime)
+        let previous = PriceRecord(
+            printingID: card.id, finish: .nonfoil, usdMinorUnits: 700, retrievedAt: old, source: "Fixture"
+        )
+        try await store.cachePrintings([card], alias: nil, at: old, prices: [previous])
+        try await store.cacheRate(ExchangeRate(audPerUSD: 1, effectiveAt: date, retrievedAt: date, source: "Fixture"))
+        let cards = CatalogStub()
+        let rates = CatalogStub()
+        let services = AppServices(database: store, cards: cards, rates: rates, isExpensive: { true }, now: { date })
+        let resolver = HeldRecognition(catalog)
+        let scan = ScanSessionModel(repository: store, recognizer: resolver, valuation: services.valuation)
+        await scan.prepare()
+        await scan.selectManually(card)
+        if multipleFinishes { await scan.chooseFinish(.nonfoil) }
+        await scan.prices.pending[card.id]?.value
+        let first = try #require(scan.recent.first)
+        let capture = Task { await scan.accept(reading(card), captureID: UUID(), trigger: .automatic) }
+        await resolver.waitForStart()
+        let value = ValueModel(
+            repository: store, valuation: services.valuation, settings: SettingsModel(preferences: store)
+        )
+        scan.inventoryObserver = value
+        await value.reload()
+        #expect(value.list?.unconfirmed.first?.total == 700)
+        let updated = PriceRecord(
+            printingID: card.id, finish: .nonfoil, usdMinorUnits: 3_000, retrievedAt: date, source: "Fixture"
+        )
+        try await store.cachePrintings([card], alias: nil, at: date, prices: [updated])
+        await resolver.release()
+        await capture.value
+        #expect(!scan.needsChoice && scan.count == 1 && scan.canUndo)
+        #expect(value.list?.nearMint.first?.total == 3_000)
+        #expect(value.list?.unconfirmed.isEmpty == true)
+        #expect(scan.highValue.map(\.id) == [first.id])
+        let copies = try await store.copies(of: nil, includeDeleted: true)
+        #expect(copies == [first.copy])
+        let priceRequests = await cards.requests
+        let rateRequests = await rates.requests
+        #expect(priceRequests.isEmpty && rateRequests.isEmpty)
+    }
+
+    @Test func aFailedSaveStillPublishesTheCataloguePriceWithoutAddingACopy() async throws {
+        let queue = try DatabaseQueue()
+        let store = try AppDatabase(store: queue)
+        let card = catalog.river
+        let date = Date.now
+        let scan = scanner(store)
+        await scan.prepare()
+        await scan.selectManually(card)
+        await scan.prices.pending[card.id]?.value
+        let first = try #require(scan.recent.first)
+        let service = AppServices(database: store, cards: CatalogStub(), rates: CatalogStub())
+        let values = ValueModel(
+            repository: store, valuation: service.valuation, settings: SettingsModel(preferences: store)
+        )
+        scan.inventoryObserver = values
+        await values.reload()
+        #expect(scan.highValue.isEmpty && values.list?.nearMint.isEmpty == true)
+        try await queue.write { db in
+            try db.execute(sql: """
+                CREATE TRIGGER stopSave BEFORE INSERT ON recognitionEvents
+                BEGIN SELECT RAISE(ABORT, 'simulated interruption'); END
+                """)
+        }
+        let price = PriceRecord(
+            printingID: card.id, finish: .nonfoil, usdMinorUnits: 3_000, retrievedAt: date, source: "Fixture"
+        )
+        try await store.cachePrintings([card], alias: nil, at: date, prices: [price])
+        try await store.cacheRate(ExchangeRate(audPerUSD: 1, effectiveAt: date, retrievedAt: date, source: "Fixture"))
+        await scan.accept(reading(card), captureID: UUID())
+        #expect(scan.unsaved?.printing.id == card.id)
+        #expect(scan.count == 1 && scan.highValue.map(\.id) == [first.id])
+        #expect(values.list?.nearMint.first?.total == 3_000)
+        let copies = try await store.copies(of: nil, includeDeleted: true)
+        #expect(copies == [first.copy])
+    }
+
+    @Test func alertsFollowCorrectionsAndDeletionsWithoutGrantingUndoOfAnEditedCopy() async throws {
+        let store = try AppDatabase()
+        let date = Date.now
+        let card = catalog.glade
+        try await store.cachePrintings([card], alias: nil, at: date, prices: [
+            PriceRecord(printingID: card.id, finish: .nonfoil, usdMinorUnits: 500, retrievedAt: date, source: "Fixture"),
+            PriceRecord(printingID: card.id, finish: .foil, usdMinorUnits: 3_000, retrievedAt: date, source: "Fixture")
+        ])
+        try await store.cacheRate(ExchangeRate(audPerUSD: 1, effectiveAt: date, retrievedAt: date, source: "Fixture"))
+        let scan = scanner(store)
+        let collection = CollectionModel(repository: store)
+        collection.scanSession = scan
+        await scan.prepare()
+        for finish in [CardFinish.foil, .foil, .nonfoil] {
+            await scan.selectManually(card)
+            await scan.chooseFinish(finish)
+        }
+        await scan.prices.pending[card.id]?.value
+        let filed = Array(scan.recent.reversed())
+        try #require(filed.count == 3)
+        #expect(scan.highValue.map(\.id) == [filed[0].id, filed[1].id])
+        let lower = try await collection.edit(filed[0].copy, finish: .nonfoil, condition: .nearMint)
+        #expect(scan.highValue.map(\.id) == [filed[1].id])
+        try await collection.delete(filed[1].copy)
+        #expect(scan.highValue.isEmpty)
+        let higher = try await collection.edit(filed[2].copy, finish: .foil, condition: .played)
+        // An earlier callback with the original finish can arrive after a correction.
+        scan.copyChanged(filed[2].copy)
+        await scan.prepare()
+        #expect(scan.highValue.map(\.copy) == [higher])
+        await scan.undo()
+        #expect(scan.failedUndos.map(\.id) == [higher.id])
+        await scan.end()
+        #expect(scan.showingSummary && scan.count == 3)
+        #expect(scan.highValue.map(\.copy) == [higher])
+        let copies = try await store.copies(of: nil, includeDeleted: false)
+        #expect(Set(copies) == [lower, higher])
+        scan.scanAgain()
+        #expect(scan.count == 0 && scan.highValue.isEmpty)
     }
 }
