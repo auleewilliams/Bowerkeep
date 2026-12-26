@@ -91,6 +91,15 @@
 		C5E71BBEB1F3EA4D27D869A6 /* CopyActionSheets.swift in Sources */ = {isa = PBXBuildFile; fileRef = F4C506A9B7C61AF3DF50BB01 /* CopyActionSheets.swift */; };
 		C8A26456E949267842CF869A /* CopyDetailScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = BFF64920061ECB64E9FCBD5E /* CopyDetailScreen.swift */; };
 		28C9A94F4FFDBEFF67DB4CAD /* CollectionLifecycleTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7EE09C32F38CC9C3239B6A9B /* CollectionLifecycleTests.swift */; };
+		403C3C9EAD9D2FB7E6B8CF7A /* DeckModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C51658F325B55053E14D0CFE /* DeckModelTests.swift */; };
+		FCA35A088138660AD0984B3A /* DeckFlowTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5E643F9C662204562A52B0D3 /* DeckFlowTests.swift */; };
+		16E3E09F9D20CE6833DD3A87 /* DeckInventory.swift in Sources */ = {isa = PBXBuildFile; fileRef = ECF7EC5560D665DF0B25E09D /* DeckInventory.swift */; };
+		2BBF6F699EF552C5FD4FBE7E /* DeckStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA430E639512718011845CFD /* DeckStore.swift */; };
+		7BCA150B708D9B910FB29A92 /* CommanderDeck.swift in Sources */ = {isa = PBXBuildFile; fileRef = EFD2F1382D7B51324A5C5462 /* CommanderDeck.swift */; };
+		093FD28C793EE7EE17319EB0 /* DeckModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 46DBB7DE84B64CE3DC117C58 /* DeckModel.swift */; };
+		44F7AA892B2C50FF0F077839 /* DeckScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = C656DC918E929B27E2882500 /* DeckScreen.swift */; };
+		ACB3E186115FACBF49B81070 /* DeckRows.swift in Sources */ = {isa = PBXBuildFile; fileRef = AF8FD40DF99C79FCCC55899E /* DeckRows.swift */; };
+		BD4C1CCDC2F707ACA0B4B124 /* DeckActionSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5FF70F733BCBCDB55B5E003B /* DeckActionSheet.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -197,6 +206,15 @@
 		F4C506A9B7C61AF3DF50BB01 /* CopyActionSheets.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CopyActionSheets.swift; sourceTree = "<group>"; };
 		BFF64920061ECB64E9FCBD5E /* CopyDetailScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CopyDetailScreen.swift; sourceTree = "<group>"; };
 		7EE09C32F38CC9C3239B6A9B /* CollectionLifecycleTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CollectionLifecycleTests.swift; sourceTree = "<group>"; };
+		C51658F325B55053E14D0CFE /* DeckModelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeckModelTests.swift; sourceTree = "<group>"; };
+		5E643F9C662204562A52B0D3 /* DeckFlowTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeckFlowTests.swift; sourceTree = "<group>"; };
+		ECF7EC5560D665DF0B25E09D /* DeckInventory.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeckInventory.swift; sourceTree = "<group>"; };
+		AA430E639512718011845CFD /* DeckStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeckStore.swift; sourceTree = "<group>"; };
+		EFD2F1382D7B51324A5C5462 /* CommanderDeck.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CommanderDeck.swift; sourceTree = "<group>"; };
+		46DBB7DE84B64CE3DC117C58 /* DeckModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeckModel.swift; sourceTree = "<group>"; };
+		C656DC918E929B27E2882500 /* DeckScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeckScreen.swift; sourceTree = "<group>"; };
+		AF8FD40DF99C79FCCC55899E /* DeckRows.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeckRows.swift; sourceTree = "<group>"; };
+		5FF70F733BCBCDB55B5E003B /* DeckActionSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeckActionSheet.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -310,7 +328,18 @@
 			path = Collection;
 			sourceTree = "<group>";
 		};
-		C10000000000000000000007 /* Decks */ = {isa = PBXGroup; children = (); path = Decks; sourceTree = "<group>"; };
+		C10000000000000000000007 /* Decks */ = {
+			isa = PBXGroup;
+			children = (
+				EFD2F1382D7B51324A5C5462 /* CommanderDeck.swift */,
+				46DBB7DE84B64CE3DC117C58 /* DeckModel.swift */,
+				C656DC918E929B27E2882500 /* DeckScreen.swift */,
+				AF8FD40DF99C79FCCC55899E /* DeckRows.swift */,
+				5FF70F733BCBCDB55B5E003B /* DeckActionSheet.swift */,
+			);
+			path = Decks;
+			sourceTree = "<group>";
+		};
 		C10000000000000000000008 /* Value */ = {isa = PBXGroup; children = (); path = Value; sourceTree = "<group>"; };
 		C10000000000000000000009 /* Settings */ = {
 			isa = PBXGroup;
@@ -344,6 +373,7 @@
 				8F1184D4E3C347C1D016C434 /* PrintingDecision.swift */,
 				F1548A533BA8183CD9CC089C /* PrintingResolver.swift */,
 				B14F420C9653F269F87E0070 /* ScanRepository.swift */,
+				ECF7EC5560D665DF0B25E09D /* DeckInventory.swift */,
 			);
 			path = Domain;
 			sourceTree = "<group>";
@@ -359,6 +389,7 @@
 				8F2D6989584D0C1C6197BA55 /* MarketStore.swift */,
 				04E42D4786C597E89C8EC1C5 /* ScanHistory.swift */,
 				977083CF98C4AC9654DC1CE9 /* ScanningPreferences.swift */,
+				AA430E639512718011845CFD /* DeckStore.swift */,
 			);
 			path = Persistence;
 			sourceTree = "<group>";
@@ -410,6 +441,7 @@
 				11308A80D37AAD89303559AE /* CollectionModelTests.swift */,
 				37EA15E76DDE2E649375767B /* CopyDetailModelTests.swift */,
 				7EE09C32F38CC9C3239B6A9B /* CollectionLifecycleTests.swift */,
+				C51658F325B55053E14D0CFE /* DeckModelTests.swift */,
 			);
 			path = BowerkeepTests;
 			sourceTree = "<group>";
@@ -421,6 +453,7 @@
 				549A35FB18B7A4C7337833A7 /* CameraFlowTests.swift */,
 				A83C5088FD668238E36AD825 /* ScanSessionFlowTests.swift */,
 				0B8E02BA4CC90799A055B416 /* CollectionFlowTests.swift */,
+				5E643F9C662204562A52B0D3 /* DeckFlowTests.swift */,
 			);
 			path = BowerkeepUITests;
 			sourceTree = "<group>";
@@ -628,6 +661,13 @@
 				27516E4C6C8A1903E712CE07 /* CollectionScreen.swift in Sources */,
 				C5E71BBEB1F3EA4D27D869A6 /* CopyActionSheets.swift in Sources */,
 				C8A26456E949267842CF869A /* CopyDetailScreen.swift in Sources */,
+				16E3E09F9D20CE6833DD3A87 /* DeckInventory.swift in Sources */,
+				2BBF6F699EF552C5FD4FBE7E /* DeckStore.swift in Sources */,
+				7BCA150B708D9B910FB29A92 /* CommanderDeck.swift in Sources */,
+				093FD28C793EE7EE17319EB0 /* DeckModel.swift in Sources */,
+				44F7AA892B2C50FF0F077839 /* DeckScreen.swift in Sources */,
+				ACB3E186115FACBF49B81070 /* DeckRows.swift in Sources */,
+				BD4C1CCDC2F707ACA0B4B124 /* DeckActionSheet.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -651,6 +691,7 @@
 				169BD56DC794CC77275EF468 /* CollectionModelTests.swift in Sources */,
 				E4136F829F58483B405524AA /* CopyDetailModelTests.swift in Sources */,
 				28C9A94F4FFDBEFF67DB4CAD /* CollectionLifecycleTests.swift in Sources */,
+				403C3C9EAD9D2FB7E6B8CF7A /* DeckModelTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -662,6 +703,7 @@
 				0443782A02764150B81984BB /* CameraFlowTests.swift in Sources */,
 				F78577DE4930685C7D35FF70 /* ScanSessionFlowTests.swift in Sources */,
 				7932FDCA2018B9F806133B04 /* CollectionFlowTests.swift in Sources */,
+				FCA35A088138660AD0984B3A /* DeckFlowTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

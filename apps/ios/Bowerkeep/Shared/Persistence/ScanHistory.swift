@@ -92,14 +92,16 @@ extension AppDatabase: ScanRepository {
     }
 
     func endScan(_ sessionID: UUID, at date: Date) throws {
+        try store.write { try Self.endScan(sessionID, at: date, in: $0) }
+    }
+
+    static func endScan(_ sessionID: UUID, at date: Date, requiringDeck deckID: UUID? = nil, in db: Database) throws {
         let stamp = date.timeIntervalSinceReferenceDate
-        try store.write { db in
-            try db.execute(sql: """
-                UPDATE scanSessions SET endedAt = max(startedAt, ?), modifiedAt = max(modifiedAt, ?),
-                    revision = revision + 1
-                WHERE id = ? AND endedAt IS NULL AND deletedAt IS NULL
-                """, arguments: [stamp, stamp, sessionID])
-            guard db.changesCount == 1 else { throw InventoryError.invalidRecord }
-        }
+        try db.execute(sql: """
+            UPDATE scanSessions SET endedAt = max(startedAt, ?), modifiedAt = max(modifiedAt, ?),
+                revision = revision + 1
+            WHERE id = ? AND endedAt IS NULL AND deletedAt IS NULL AND (? IS NULL OR deckID = ?)
+            """, arguments: [stamp, stamp, sessionID, deckID, deckID])
+        guard db.changesCount == 1 else { throw InventoryError.invalidRecord }
     }
 }
