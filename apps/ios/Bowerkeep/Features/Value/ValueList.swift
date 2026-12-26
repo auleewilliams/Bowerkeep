@@ -29,10 +29,20 @@ struct ValueList: Sendable {
     private(set) var otherConditions: [Line] = []
     private(set) var unconfirmed: [Line] = []
     private(set) var latestPrice: Date?
+    private(set) var nextChange: Date?
     let rate: ExchangeRate?
+    let threshold: Int64
 
     init(groups: [InventoryGroup], market: MarketSnapshot, threshold: Int64) {
+        self.threshold = threshold
         rate = market.rate
+        if let rate, !groups.isEmpty {
+            let until = min(
+                rate.retrievedAt.addingTimeInterval(MarketState.quoteLifetime),
+                rate.effectiveAt.addingTimeInterval(MarketState.effectiveRateLifetime)
+            )
+            trackFreshness(from: max(rate.retrievedAt, rate.effectiveAt), until: until, at: market.asOf)
+        }
         // Location and commander designation do not affect a physical copy's price.
         var quantities: [Line.ID: Int] = [:]
         var printings: [UUID: CardPrinting] = [:]
@@ -48,8 +58,10 @@ struct ValueList: Sendable {
         for (key, count) in quantities {
             guard let card = printings[key.printingID] else { continue }
             let value = market.value(for: card.id, finish: key.finish)
-            if let date = value.price?.retrievedAt {
+            if let price = value.price, price.usdMinorUnits != nil {
+                let date = price.retrievedAt
                 latestPrice = max(latestPrice ?? date, date)
+                trackFreshness(from: date, until: date.addingTimeInterval(MarketState.quoteLifetime), at: market.asOf)
             }
             let variant = labels[card.printingLabel, default: 0] > 1 ? card.confirmedEdition : nil
             let line = Line(printing: card, finish: key.finish, condition: key.condition,
@@ -64,6 +76,14 @@ struct ValueList: Sendable {
         nearMint.sort(by: Self.before)
         otherConditions.sort(by: Self.before)
         unconfirmed.sort(by: Self.before)
+    }
+
+    // A clock correction can put a cached quote in the future. Its status
+    // changes when the clock reaches that timestamp and again when it expires.
+    private mutating func trackFreshness(from start: Date, until end: Date, at date: Date) {
+        guard start < end, date < end else { return }
+        let boundary = date < start ? start : end
+        nextChange = min(nextChange ?? boundary, boundary)
     }
 
     private static func before(_ lhs: Line, _ rhs: Line) -> Bool {

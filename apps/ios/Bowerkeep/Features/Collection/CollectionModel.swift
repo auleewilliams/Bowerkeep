@@ -20,6 +20,7 @@ final class CollectionModel: ScanInventoryObserver {
     @ObservationIgnored private var writeOrder = 0
     @ObservationIgnored private var lastSuccessfulOrder = 0
     @ObservationIgnored weak var visibleDetail: CopyDetailModel?
+    @ObservationIgnored weak var scanPrices: ScanPrices?
     @ObservationIgnored weak var valueObserver: (any ScanInventoryObserver)?
     @ObservationIgnored private var refreshID = UUID()
     @ObservationIgnored private var priceRequest = UUID()
@@ -167,6 +168,7 @@ final class CollectionModel: ScanInventoryObserver {
                 _ = try? await valuation.refresh(.automatic, for: [printing.id])
                 await self?.reloadValues()
                 await self?.valueObserver?.reloadValues()
+                await self?.scanPrices?.reloadCached()
             }
         }
         return added
@@ -272,5 +274,6 @@ final class CollectionModel: ScanInventoryObserver {
             // A failed read must never invite the user to repeat a committed write.
             try? await reload()
         }
+        await valueObserver?.refreshAfterWrite(to: printingID)
     }
 }

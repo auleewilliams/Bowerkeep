@@ -90,6 +90,25 @@ struct ValueTests {
         #expect(list.unconfirmed.first?.value.price?.retrievedAt == now)
     }
 
+    @Test func aClockCorrectionSchedulesTheNextActualChangeForOwnedPrices() {
+        let card = CardPrinting.fixture()
+        let future = now.addingTimeInterval(10)
+        let price = PriceRecord(printingID: card.id, finish: .foil, usdMinorUnits: 1_500,
+                                retrievedAt: future, source: "Fixture")
+        let rate = ExchangeRate(audPerUSD: 1, effectiveAt: now, retrievedAt: future, source: "Sample")
+        func list(at date: Date) -> ValueList {
+            let quotes = MarketSnapshot(prices: [price.key: price], rate: rate, asOf: date)
+            return ValueList(groups: [group(card, .foil)], market: quotes, threshold: 2_000)
+        }
+        let expiry = future.addingTimeInterval(86_400)
+        #expect(list(at: now).nextChange == future)
+        #expect(list(at: now).unconfirmed.first?.value.isStale == true)
+        #expect(list(at: future).unconfirmed.isEmpty)
+        #expect(list(at: future).nextChange == expiry)
+        #expect(list(at: expiry).unconfirmed.first?.value.isStale == true)
+        #expect(list(at: expiry).nextChange == nil)
+    }
+
     @Test func stalePricesAndRatesAppearWithoutAnExplicitRefreshOrASecondNetworkCall() async throws {
         let store = try AppDatabase()
         let card = CardPrinting.fixture()

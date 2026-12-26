@@ -14,7 +14,7 @@ Store the threshold in the existing settings table as a canonical, nonnegative c
 
 Group live copies by printing ID, finish and condition across all locations, including commanders. Apply the inclusive threshold to the [converted and rounded unit price](0005-indicative-values.md) and multiply that amount by quantity for the line total. Keep an unrepresentable total unavailable. List higher unit values first. Retain the stale label on qualifying cached prices and keep stale lower prices and missing inputs in a separate section. Fresh prices below the threshold remain in Collection.
 
-Opening Value reads the local cache. Explicit refresh checks the shared service and its 24-hour freshness policy, even on mobile data. Read back the committed inventory and market after the check so a partial outage retains useful results. Refresh any retained scan quotes as well.
+Opening Value reads the local cache. The last complete inventory and its quotes remain available for a threshold change even if a read fails. While Value is visible, the next price or rate expiry triggers local reclassification. Returning to the foreground also refreshes the displayed age. Explicit refresh checks the shared service and its 24-hour freshness policy, even on mobile data. Read back the committed inventory and market after the check so a partial outage retains useful results. Refresh any retained scan quotes as well.
 
 The buylist button hands a fixed public URL to the system. It sends no card, price, quantity or collection data. Only the debug UI test host can intercept that handoff.
 

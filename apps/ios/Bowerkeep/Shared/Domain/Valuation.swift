@@ -20,9 +20,12 @@ enum MarketProblem: Error, Equatable, Sendable {
 enum MarketState: Sendable {
     case current, stale, missing
 
+    static let quoteLifetime: TimeInterval = 86_400
+    static let effectiveRateLifetime = 6 * quoteLifetime
+
     static func isFresh(_ date: Date?, at now: Date) -> Bool {
         guard let date else { return false }
-        return (0..<86_400).contains(now.timeIntervalSince(date))
+        return (0..<quoteLifetime).contains(now.timeIntervalSince(date))
     }
 
     static func rateState(_ rate: ExchangeRate?, at now: Date) -> Self {
@@ -30,7 +33,7 @@ enum MarketState: Sendable {
         // Effective dates are UTC midnights. Allow today and five prior days for long
         // weekends, independently of how recently the provider was contacted.
         guard isFresh(rate.retrievedAt, at: now),
-              (0..<(6 * 86_400.0)).contains(now.timeIntervalSince(rate.effectiveAt)) else { return .stale }
+              (0..<effectiveRateLifetime).contains(now.timeIntervalSince(rate.effectiveAt)) else { return .stale }
         return .current
     }
 }

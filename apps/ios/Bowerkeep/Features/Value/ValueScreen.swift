@@ -3,7 +3,10 @@ import SwiftUI
 struct ValueScreen: View {
     let model: ValueModel
     @Environment(\.openURL) private var openURL
+    @Environment(\.scenePhase) private var phase
     @State private var linkFailed = false
+
+    private var deadline: Date? { phase == .active ? model.list?.nextChange : nil }
 
     var body: some View {
         ScrollView {
@@ -47,7 +50,22 @@ struct ValueScreen: View {
         .background(Paper.background.ignoresSafeArea())
         .foregroundStyle(Paper.ink)
         .tint(Paper.forest)
-        .task { await model.reload() }
+        .task(id: phase) {
+            guard phase == .active else { return }
+            model.updateAge(at: .now)
+            await model.reload()
+        }
+        .onChange(of: model.settings.threshold) { model.updateAge(at: .now) }
+        .task(id: deadline) { [deadline] in
+            guard let deadline else { return }
+            let delay = deadline.timeIntervalSinceNow
+            if delay > 0 {
+                do { try await Task.sleep(for: .seconds(delay)) }
+                catch { return }
+            }
+            guard !Task.isCancelled else { return }
+            model.updateAge(at: .now)
+        }
     }
 
     private var heading: some View {

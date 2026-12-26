@@ -33,6 +33,7 @@ struct ContentView: View {
                             UINotificationFeedbackGenerator().notificationOccurred(.success)
                             AudioServicesPlaySystemSound(1104)
                         }
+                        collection.scanPrices = session.prices
                         let settings = SettingsModel(preferences: services.preferences) { cents in
                             collection.threshold = cents
                             session.threshold = cents
