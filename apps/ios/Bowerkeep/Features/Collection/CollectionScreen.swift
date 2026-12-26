@@ -5,6 +5,7 @@ struct CollectionScreen: View {
     @State private var settings: SettingsModel
     private let catalog: any PrintingCatalog
     private let artwork: any ArtworkProviding
+    private let csv: any CollectionCSVExporting
     @Environment(\.dynamicTypeSize) private var textSize
     @FocusState private var searching: Bool
     @State private var loading = true
@@ -15,12 +16,13 @@ struct CollectionScreen: View {
 
     init(
         model: CollectionModel, catalog: any PrintingCatalog,
-        artwork: any ArtworkProviding, preferences: any SettingsRepository
+        artwork: any ArtworkProviding, preferences: any SettingsRepository, csv: any CollectionCSVExporting
     ) {
         self.model = model
         _settings = State(initialValue: SettingsModel(preferences: preferences))
         self.catalog = catalog
         self.artwork = artwork
+        self.csv = csv
     }
 
     var body: some View {
@@ -58,7 +60,9 @@ struct CollectionScreen: View {
             .navigationDestination(item: $selected) { group in
                 CopyDetailScreen(model: CopyDetailModel(collection: model, group: group), artwork: artwork)
             }
-            .navigationDestination(isPresented: $showingSettings) { SettingsScreen(settings: settings) }
+            .navigationDestination(isPresented: $showingSettings) {
+                SettingsScreen(settings: settings, csv: csv)
+            }
             .sheet(isPresented: $showingFilters) { CollectionFilterSheet(model: model) }
             .sheet(isPresented: $adding) {
                 CollectionEntry(model: model, catalog: catalog, settings: settings)
