@@ -450,8 +450,19 @@ final class CollectionFlowTests: XCTestCase {
     @MainActor
     func testRejectedMoveStaysVisibleAboveActionsEvenWhenThereAreFiftyCopies() throws {
         let app = try launch(populated: true, arguments: ["-BowerkeepRejectMove"])
-        let row = app.buttons["collection.row.TST.42"].firstMatch
-        expect(row, contains: "50 copies")
+        // Resolve the identifier and count in the same accessibility query.
+        // A second lookup of firstMatch can span different navigation frames.
+        let rows = app.buttons.matching(identifier: "collection.row.TST.42")
+        let row = rows.matching(NSPredicate(format: "label CONTAINS[c] %@", "50 copies")).firstMatch
+        @MainActor func verifyGroup() throws {
+            XCTAssertTrue(row.waitForExistence(timeout: 6))
+            let label = try row.snapshot().label
+            XCTAssertTrue(label.localizedCaseInsensitiveContains("50 copies"))
+            XCTAssertTrue(label.contains("River Gate, 50 copies,"))
+            XCTAssertTrue(label.contains("Collection"))
+            XCTAssertEqual(rows.count, 1)
+        }
+        try verifyGroup()
         tap(row)
         tap(app.buttons["detail.move"])
         tap(app.buttons["move.Morning mist"])
@@ -468,8 +479,8 @@ final class CollectionFlowTests: XCTestCase {
         let total = app.staticTexts["collection.total"]
         XCTAssertTrue(total.waitForExistence(timeout: 15))
         expect(total, contains: "63 physical copies")
-        XCTAssertTrue(row.waitForExistence(timeout: 10))
-        expect(row, contains: "50 copies")
+        XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 10))
+        try verifyGroup()
     }
 
     @MainActor

@@ -63,7 +63,7 @@ struct ContentView: View {
             } collection: {
                 CollectionScreen(
                     model: collection, catalog: services.catalog,
-                    artwork: services.artwork, settings: value.settings
+                    artwork: services.artwork, settings: value.settings, csv: services.csv
                 )
                 // A still or rate request can outlive the camera tab. Subscribe only
                 // while browsing so ordinary scans never reload the whole collection.

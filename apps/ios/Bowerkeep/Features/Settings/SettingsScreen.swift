@@ -2,6 +2,7 @@ import SwiftUI
 
 struct SettingsScreen: View {
     let settings: SettingsModel
+    let csv: any CollectionCSVExporting
     @Environment(\.dismiss) private var dismiss
     @State private var saving = false
     @State private var message: String?
@@ -51,6 +52,7 @@ struct SettingsScreen: View {
                     Button("Reload settings") { Task { await load() } }
                         .frame(minHeight: 44)
                 }
+                CSVExportPanel(exporter: csv)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 18)
