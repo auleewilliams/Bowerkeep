@@ -923,6 +923,96 @@ extension CollectionModelTests {
         #expect(model.copyCount == 1)
     }
 
+    @Test func aRetiredAdditionCannotStartAQuoteRequestInTheRestoredCollection() async throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = try AppDatabase(url: folder.appending(path: "library.sqlite"), exportDirectory: folder)
+        let id = UUID()
+        let json = CatalogStub.card(id)
+        let decoder = JSONDecoder()
+        decoder.keyDecodingStrategy = .convertFromSnakeCase
+        let card = try decoder.decode(ScryfallCard.self, from: Data(json.utf8)).printing()
+        let now = Date(timeIntervalSince1970: 1_704_196_800)
+        let earlier = now.addingTimeInterval(-90_000)
+        try await store.cachePrintings([card], alias: nil, at: earlier)
+        let original = try await store.createBackup()
+        let cards = CatalogStub([CatalogStub.list([json])])
+        let rates = CatalogStub([CatalogStub.reply(#"{"date":"2024-01-02","base":"USD","quote":"AUD","rate":1.5}"#)])
+        let services = AppServices(
+            database: store, cards: cards, rates: rates, isExpensive: { false }, now: { now }
+        )
+        let scan = ScanSessionModel(
+            repository: store, recognizer: PrintingResolver(catalog: SessionCatalog()), valuation: services.valuation
+        )
+        let repository = SplitReadRepository(store: store, deckID: UUID())
+        let model = CollectionModel(repository: repository, valuation: services.valuation, edits: scan.edits)
+        let backup = BackupModel(service: store)
+        await backup.inspect(original)
+        let report = try #require(backup.inspection)
+
+        // Stop after the write commits, while the old list is still reloading.
+        let update = await repository.holdNextUpdate()
+        let read = await repository.holdNextRead(of: nil)
+        let addition = Task {
+            try await model.add(card, finish: .foil, condition: .nearMint, to: .collection, quantity: 1)
+        }
+        await update.waitUntilStarted()
+        update.resume()
+        await read.waitUntilStarted()
+        let restored = await scan.replacingCollection { await backup.confirm(report) }
+        read.resume()
+        let added = try await addition.value
+        await model.latestPriceUpdate?.value
+        #expect(restored && added.count == 1)
+
+        let requests = await cards.requests
+        let conversions = await rates.requests
+        #expect(requests.isEmpty && conversions.isEmpty)
+        let cache = try await store.cachedPrintings(for: .ids([id]))
+        #expect(cache.first?.cachedAt == earlier)
+        let market = try await store.marketSnapshot(for: [id], at: now)
+        #expect(market.prices.isEmpty && market.rate == nil)
+        let copies = try await store.copies(of: nil, includeDeleted: true)
+        #expect(copies.isEmpty)
+    }
+
+    @Test func replacementWaitsForEveryOutstandingCardMove() async throws {
+        let store = try AppDatabase()
+        let services = AppServices(database: store, cards: CatalogStub(), rates: CatalogStub())
+        let scan = ScanSessionModel(
+            repository: store, recognizer: PrintingResolver(catalog: SessionCatalog()), valuation: services.valuation
+        )
+        let deck = try await store.createDeck(named: "Evening")
+        let copies = try await store.add(.fixture(), finish: .foil, condition: .played, to: .collection, quantity: 2)
+        try #require(copies.count == 2)
+        let repository = SplitReadRepository(store: store, deckID: deck.id)
+        let model = CollectionModel(repository: repository, edits: scan.edits)
+        let first = await repository.holdNextUpdate()
+        let earlier = Task { try await model.move(copies[0], to: .deck(deck.id)) }
+        await first.waitUntilStarted()
+        let second = await repository.holdNextUpdate()
+        let later = Task { try await model.move(copies[1], to: .deck(deck.id)) }
+        await second.waitUntilStarted()
+
+        #expect(!scan.canReplaceCollection)
+        first.resume()
+        _ = try await earlier.value
+        #expect(!scan.canReplaceCollection)
+        let replaced = await scan.replacingCollection {
+            Issue.record("Restore began while a card move was waiting to commit")
+            return false
+        }
+        #expect(!replaced)
+        second.resume()
+        _ = try await later.value
+        #expect(scan.canReplaceCollection)
+        let saved = try await store.copies(of: nil, includeDeleted: false)
+        #expect(saved.count == 2)
+        #expect(Set(saved.map(\.id)) == Set(copies.map(\.id)))
+        #expect(saved.allSatisfy { $0.location == .deck(deck.id) })
+    }
+
     @Test func openingDecksDuringAMoveReceivesTheFinalAllocation() async throws {
         let store = try AppDatabase()
         let deck = try await store.createDeck(named: "Evening")

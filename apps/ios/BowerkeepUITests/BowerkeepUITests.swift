@@ -18,7 +18,7 @@ final class BowerkeepUITests: XCTestCase {
     }
 }
 
-/// Collection and Decks use a different in-memory store for each launch.
+/// Each simulator test launch uses a new disposable collection.
 enum InventoryTestApp {
     @MainActor
     static func launch(_ app: XCUIApplication, in test: XCTestCase) {

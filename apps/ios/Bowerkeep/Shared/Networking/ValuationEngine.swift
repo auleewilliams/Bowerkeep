@@ -29,6 +29,7 @@ actor ValuationEngine: ValuationService {
     }
 
     func refresh(_ trigger: PriceRefresh, for ids: Set<UUID>?) async throws -> MarketSnapshot {
+        let generation = await store.collectionGeneration
         if refreshing {
             await withCheckedContinuation { waiting.append($0) }
         }
@@ -37,6 +38,7 @@ actor ValuationEngine: ValuationService {
             if waiting.isEmpty { refreshing = false } else { waiting.removeFirst().resume() }
         }
         try Task.checkCancellation()
+        guard await store.collectionGeneration == generation else { throw CancellationError() }
         let keys = try await targets(for: ids)
         var previous = try await cached(for: ids)
         guard !keys.isEmpty else { return previous }
@@ -51,12 +53,12 @@ actor ValuationEngine: ValuationService {
             return previous
         }
 
-        let failures = try await refreshPrices(needed, allowExpensive: manual)
+        let failures = try await refreshPrices(needed, allowExpensive: manual, generation: generation)
         try Task.checkCancellation()
         var rateProblem: MarketProblem?
         if needRate {
             do {
-                _ = try await rates.usdToAUD(allowExpensive: manual)
+                _ = try await rates.usdToAUD(allowExpensive: manual, generation: generation)
             } catch let problem as MarketProblem {
                 rateProblem = problem
             }
@@ -80,7 +82,7 @@ actor ValuationEngine: ValuationService {
     }
 
     private func refreshPrices(
-        _ keys: Set<PriceKey>, allowExpensive: Bool
+        _ keys: Set<PriceKey>, allowExpensive: Bool, generation: UUID
     ) async throws -> [PriceKey: MarketProblem] {
         let grouped = Dictionary(grouping: keys, by: \.printingID)
         let ids = grouped.keys.sorted { $0.uuidString < $1.uuidString }
@@ -93,7 +95,9 @@ actor ValuationEngine: ValuationService {
                 let retrieved = now()
                 let printings = try cards.map { try $0.printing() }
                 let prices = cards.flatMap { $0.priceRecords(at: retrieved) }
-                try await store.cachePrintings(printings, alias: nil, at: retrieved, prices: prices)
+                try await store.cachePrintings(
+                    printings, alias: nil, at: retrieved, prices: prices, generation: generation
+                )
 
                 let returned = Set(cards.map(\.id))
                 let received = Set(prices.map(\.key))

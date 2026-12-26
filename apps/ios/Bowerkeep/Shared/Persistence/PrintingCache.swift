@@ -67,8 +67,9 @@ extension AppDatabase: CatalogCache {
     }
 
     func cachePrintings(
-        _ printings: [CardPrinting], alias: String?, at date: Date, prices: [PriceRecord] = []
+        _ printings: [CardPrinting], alias: String?, at date: Date, prices: [PriceRecord], generation: UUID
     ) throws {
+        guard generation == collectionGeneration else { throw CancellationError() }
         try store.write { db in
             try Self.save(printings, prices: prices, at: date, in: db)
             if let alias, let first = printings.first {
@@ -83,8 +84,9 @@ extension AppDatabase: CatalogCache {
     }
 
     func cacheEditionSearch(
-        _ printings: [CardPrinting], for seed: CardPrinting, at date: Date, prices: [PriceRecord]
+        _ printings: [CardPrinting], for seed: CardPrinting, at date: Date, prices: [PriceRecord], generation: UUID
     ) throws {
+        guard generation == collectionGeneration else { throw CancellationError() }
         guard printings.contains(where: { $0.hasSameIdentity(as: seed) }) else { throw CatalogError.malformed }
         let key = Self.editionKey(seed)
         let ids = Set(printings.map(\.id))

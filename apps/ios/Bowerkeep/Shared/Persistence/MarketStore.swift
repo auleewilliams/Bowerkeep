@@ -77,7 +77,13 @@ extension AppDatabase: MarketStore {
         guard let row = try Row.fetchOne(db, sql: """
             SELECT * FROM exchangeRates WHERE base = 'USD' AND quote = 'AUD'
             """) else { return nil }
+        return try decodeRate(row)
+    }
+
+    /// Validate a staged exchange rate with the same decoder used by the live collection.
+    static func decodeRate(_ row: Row) throws -> ExchangeRate {
         let raw: String = try row.decode(forColumn: "rate")
+        // Decimal(string:) alone accepts a numeric prefix followed by invalid text.
         guard raw.wholeMatch(of: #/[0-9]+(?:\.[0-9]+)?/#) != nil,
               let rate = Decimal(string: raw, locale: Locale(identifier: "en_US_POSIX")),
               rate > 0 else { throw InventoryError.invalidRecord }
@@ -89,7 +95,8 @@ extension AppDatabase: MarketStore {
         )
     }
 
-    func cacheRate(_ rate: ExchangeRate) throws {
+    func cacheRate(_ rate: ExchangeRate, generation: UUID) throws {
+        guard generation == collectionGeneration else { throw CancellationError() }
         guard !rate.audPerUSD.isNaN, rate.audPerUSD > 0 else { throw InventoryError.invalidRecord }
         var value = rate.audPerUSD
         let decimalText = NSDecimalString(&value, Locale(identifier: "en_US_POSIX"))

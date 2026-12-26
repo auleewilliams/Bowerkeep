@@ -12,8 +12,10 @@ struct FrankfurterRates: ExchangeRateProvider {
         let rate: Decimal
     }
 
-    func usdToAUD(allowExpensive: Bool) async throws -> ExchangeRate {
+    func usdToAUD(allowExpensive: Bool, generation expected: UUID?) async throws -> ExchangeRate {
         try Task.checkCancellation()
+        let generation = await store.collectionGeneration
+        if let expected, expected != generation { throw CancellationError() }
         let old = try await store.cachedRate()
         if let old, MarketState.isFresh(old.retrievedAt, at: now()) { return old }
 
@@ -53,7 +55,7 @@ struct FrankfurterRates: ExchangeRateProvider {
             audPerUSD: value.rate, effectiveAt: value.date.date,
             retrievedAt: retrieved, source: "Frankfurter (ECB)"
         )
-        try await store.cacheRate(rate)
+        try await store.cacheRate(rate, generation: generation)
         return rate
     }
 }

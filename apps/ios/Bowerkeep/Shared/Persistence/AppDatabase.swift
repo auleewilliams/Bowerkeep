@@ -6,33 +6,65 @@ import GRDB
 actor AppDatabase: CollectionRepository {
     static let applicationID = 0x424F_574B // BOWK
 
-    let store: DatabaseQueue
-    let deviceID: UUID
+    private(set) var store: DatabaseQueue
+    private(set) var deviceID: UUID
+    let backupFiles: BackupFiles?
+    let backupCheckpoint: @Sendable (BackupCheckpoint) throws -> Void
+    var pendingImport: PendingImport?
+    var collectionGeneration = UUID()
+    var preparedExports: [URL: (generation: UUID, receipt: BackupReceipt)] = [:]
 
-    init(url: URL, deviceID: UUID = UUID()) throws {
-        try self.init(store: DatabaseQueue(path: url.path), deviceID: deviceID)
+    init(
+        url: URL, deviceID: UUID = UUID(),
+        exportDirectory: URL = FileManager.default.temporaryDirectory,
+        backupCheckpoint: @escaping @Sendable (BackupCheckpoint) throws -> Void = { _ in }
+    ) throws {
+        let files = BackupFiles(live: url, exportDirectory: exportDirectory)
+        try files.recoverIfNeeded()
+        files.removeStaging()
+        try self.init(
+            store: DatabaseQueue(path: url.path), deviceID: deviceID,
+            files: files, backupCheckpoint: backupCheckpoint
+        )
     }
 
     /// An omitted writer creates a private in-memory database for tests.
     init(store: DatabaseQueue? = nil, deviceID: UUID = UUID()) throws {
-        let queue = try store ?? DatabaseQueue()
+        try self.init(store: store ?? DatabaseQueue(), deviceID: deviceID, files: nil, backupCheckpoint: { _ in })
+    }
+
+    private init(
+        store queue: DatabaseQueue, deviceID: UUID, files: BackupFiles?,
+        backupCheckpoint: @escaping @Sendable (BackupCheckpoint) throws -> Void
+    ) throws {
         let migrator = Self.migrations
         try queue.read { try Self.checkSchema($0, migrator: migrator) }
         try migrator.migrate(queue)
+        self.backupFiles = files
+        self.backupCheckpoint = backupCheckpoint
         self.store = queue
         self.deviceID = try queue.write { db in
             try db.execute(
                 sql: "INSERT OR IGNORE INTO settings (key, value) VALUES ('originDeviceID', ?)",
                 arguments: [deviceID.uuidString]
             )
-            guard let stored = try String.fetchOne(db, sql: "SELECT value FROM settings WHERE key = 'originDeviceID'"),
-                  let id = UUID(uuidString: stored) else { throw InventoryError.invalidRecord }
-            return id
+            return try Self.originDevice(in: db)
         }
     }
 
+    static func originDevice(in db: Database) throws -> UUID {
+        guard let stored = try String.fetchOne(db, sql: "SELECT value FROM settings WHERE key = 'originDeviceID'"),
+              let id = UUID(uuidString: stored) else { throw InventoryError.invalidRecord }
+        return id
+    }
+
+    func useReopenedStore(_ queue: DatabaseQueue, deviceID: UUID) {
+        self.store = queue
+        self.deviceID = deviceID
+    }
+
     /// Check ownership before GRDB creates its migration table or changes the file header.
-    private static func checkSchema(_ db: Database, migrator: DatabaseMigrator) throws {
+    static func checkSchema(_ db: Database, migrator: DatabaseMigrator) throws {
         let identifier = try Int.fetchOne(db, sql: "PRAGMA application_id")
         let applied = try migrator.appliedIdentifiers(db)
         let completed = try migrator.completedMigrations(db)
@@ -93,12 +125,12 @@ actor AppDatabase: CollectionRepository {
             let now = Date.now.timeIntervalSinceReferenceDate
             try db.execute(sql: """
                 UPDATE copies SET deckID = NULL, isCommander = 0,
-                    modifiedAt = max(modifiedAt, ?), revision = revision + 1
+                    modifiedAt = max(modifiedAt, ?), revision = \(InventoryRows.nextRevisionSQL)
                 WHERE deckID = ? AND deletedAt IS NULL
                 """, arguments: [now, id])
             try db.execute(sql: """
                 UPDATE decks SET modifiedAt = max(modifiedAt, ?), deletedAt = max(modifiedAt, ?),
-                    revision = revision + 1 WHERE id = ?
+                    revision = \(InventoryRows.nextRevisionSQL) WHERE id = ?
                 """, arguments: [now, now, id])
         }
     }

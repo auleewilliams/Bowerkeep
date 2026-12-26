@@ -108,6 +108,16 @@
 		9AD43A1BD9C7861D7F1353D0 /* ThresholdSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4D9D053F2F09640F5ACB6FF1 /* ThresholdSheet.swift */; };
 		379AE462C11EF3E527CA113B /* ValueRow.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7862D408C86A66DEB6B82E5E /* ValueRow.swift */; };
 		7C5C707C16D7562000A41D1E /* ValueScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 94D32151E492852ED9F759FE /* ValueScreen.swift */; };
+		D7691E9FC493B1E4FD16A2D1 /* BackupTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = BC90F59E72B2EBB5F4ABCF0D /* BackupTests.swift */; };
+		CBC3F2858615CE2FCC040A02 /* BackupValidation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4D586574B8C96F18F6DA0ED8 /* BackupValidation.swift */; };
+		E5A5BB197BA59FA7FDB6D5B9 /* BackupFiles.swift in Sources */ = {isa = PBXBuildFile; fileRef = E160CD14A88C55B423EDB28E /* BackupFiles.swift */; };
+		E2BCC6FC0E68C9DB53257BF7 /* DatabaseBackup.swift in Sources */ = {isa = PBXBuildFile; fileRef = B4498EB3AA8F3824EF0520FF /* DatabaseBackup.swift */; };
+		91C93974104AB358A9DFA8C0 /* BackupModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = EF9F25B27C6D56A0959B3B2E /* BackupModelTests.swift */; };
+		BF829210B4FBD790AAB1FB8B /* BackupModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = ED873237B49298989A2E1C7D /* BackupModel.swift */; };
+		22EE3DF5C53B14F52912A0DC /* BackupFlowTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D778B1DC3A1D307EBE8CDCC7 /* BackupFlowTests.swift */; };
+		52E04E790FEDBB9C08F8EBEE /* BackupPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 72CC78BF0ED7FFB69F909A11 /* BackupPanel.swift */; };
+		3A62E63F01DBDEF061CAAEEF /* RestoreReview.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4685417095D2D3BFE9EA5988 /* RestoreReview.swift */; };
+		254EDE410470FAC1B73583D4 /* LibraryEdits.swift in Sources */ = {isa = PBXBuildFile; fileRef = B13C7B60328EB2FCD7C9F259 /* LibraryEdits.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -231,6 +241,16 @@
 		4D9D053F2F09640F5ACB6FF1 /* ThresholdSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ThresholdSheet.swift; sourceTree = "<group>"; };
 		7862D408C86A66DEB6B82E5E /* ValueRow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ValueRow.swift; sourceTree = "<group>"; };
 		94D32151E492852ED9F759FE /* ValueScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ValueScreen.swift; sourceTree = "<group>"; };
+		BC90F59E72B2EBB5F4ABCF0D /* BackupTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackupTests.swift; sourceTree = "<group>"; };
+		4D586574B8C96F18F6DA0ED8 /* BackupValidation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackupValidation.swift; sourceTree = "<group>"; };
+		E160CD14A88C55B423EDB28E /* BackupFiles.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackupFiles.swift; sourceTree = "<group>"; };
+		B4498EB3AA8F3824EF0520FF /* DatabaseBackup.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DatabaseBackup.swift; sourceTree = "<group>"; };
+		EF9F25B27C6D56A0959B3B2E /* BackupModelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackupModelTests.swift; sourceTree = "<group>"; };
+		ED873237B49298989A2E1C7D /* BackupModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackupModel.swift; sourceTree = "<group>"; };
+		D778B1DC3A1D307EBE8CDCC7 /* BackupFlowTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackupFlowTests.swift; sourceTree = "<group>"; };
+		72CC78BF0ED7FFB69F909A11 /* BackupPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackupPanel.swift; sourceTree = "<group>"; };
+		4685417095D2D3BFE9EA5988 /* RestoreReview.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RestoreReview.swift; sourceTree = "<group>"; };
+		B13C7B60328EB2FCD7C9F259 /* LibraryEdits.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryEdits.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -290,6 +310,7 @@
 				652BCB48DB8B985E405A4E4B /* AppServices.swift */,
 				FBF66525EA4315732D112E4C /* LibraryTabs.swift */,
 				807AB1EC77D2D8353C53B960 /* ExampleCollection.swift */,
+				B13C7B60328EB2FCD7C9F259 /* LibraryEdits.swift */,
 			);
 			path = Bowerkeep;
 			sourceTree = "<group>";
@@ -373,6 +394,9 @@
 				7E3FFFDF522A8C8DFBDBA674 /* SettingsModel.swift */,
 				2195CCC1E15F4675F4634A87 /* SettingsScreen.swift */,
 				4D9D053F2F09640F5ACB6FF1 /* ThresholdSheet.swift */,
+				ED873237B49298989A2E1C7D /* BackupModel.swift */,
+				72CC78BF0ED7FFB69F909A11 /* BackupPanel.swift */,
+				4685417095D2D3BFE9EA5988 /* RestoreReview.swift */,
 			);
 			path = Settings;
 			sourceTree = "<group>";
@@ -418,6 +442,9 @@
 				04E42D4786C597E89C8EC1C5 /* ScanHistory.swift */,
 				977083CF98C4AC9654DC1CE9 /* ScanningPreferences.swift */,
 				AA430E639512718011845CFD /* DeckStore.swift */,
+				4D586574B8C96F18F6DA0ED8 /* BackupValidation.swift */,
+				E160CD14A88C55B423EDB28E /* BackupFiles.swift */,
+				B4498EB3AA8F3824EF0520FF /* DatabaseBackup.swift */,
 			);
 			path = Persistence;
 			sourceTree = "<group>";
@@ -471,6 +498,8 @@
 				7EE09C32F38CC9C3239B6A9B /* CollectionLifecycleTests.swift */,
 				C51658F325B55053E14D0CFE /* DeckModelTests.swift */,
 				9CC3AE04CEFA5474CAE73EC1 /* ValueTests.swift */,
+				BC90F59E72B2EBB5F4ABCF0D /* BackupTests.swift */,
+				EF9F25B27C6D56A0959B3B2E /* BackupModelTests.swift */,
 			);
 			path = BowerkeepTests;
 			sourceTree = "<group>";
@@ -484,6 +513,7 @@
 				0B8E02BA4CC90799A055B416 /* CollectionFlowTests.swift */,
 				5E643F9C662204562A52B0D3 /* DeckFlowTests.swift */,
 				ED99DD30374532217087B34F /* ValueFlowTests.swift */,
+				D778B1DC3A1D307EBE8CDCC7 /* BackupFlowTests.swift */,
 			);
 			path = BowerkeepUITests;
 			sourceTree = "<group>";
@@ -704,6 +734,13 @@
 				9AD43A1BD9C7861D7F1353D0 /* ThresholdSheet.swift in Sources */,
 				379AE462C11EF3E527CA113B /* ValueRow.swift in Sources */,
 				7C5C707C16D7562000A41D1E /* ValueScreen.swift in Sources */,
+				CBC3F2858615CE2FCC040A02 /* BackupValidation.swift in Sources */,
+				E5A5BB197BA59FA7FDB6D5B9 /* BackupFiles.swift in Sources */,
+				E2BCC6FC0E68C9DB53257BF7 /* DatabaseBackup.swift in Sources */,
+				BF829210B4FBD790AAB1FB8B /* BackupModel.swift in Sources */,
+				52E04E790FEDBB9C08F8EBEE /* BackupPanel.swift in Sources */,
+				3A62E63F01DBDEF061CAAEEF /* RestoreReview.swift in Sources */,
+				254EDE410470FAC1B73583D4 /* LibraryEdits.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -729,6 +766,8 @@
 				28C9A94F4FFDBEFF67DB4CAD /* CollectionLifecycleTests.swift in Sources */,
 				403C3C9EAD9D2FB7E6B8CF7A /* DeckModelTests.swift in Sources */,
 				6DE2E516DA982A372599FD1A /* ValueTests.swift in Sources */,
+				D7691E9FC493B1E4FD16A2D1 /* BackupTests.swift in Sources */,
+				91C93974104AB358A9DFA8C0 /* BackupModelTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -742,6 +781,7 @@
 				7932FDCA2018B9F806133B04 /* CollectionFlowTests.swift in Sources */,
 				FCA35A088138660AD0984B3A /* DeckFlowTests.swift in Sources */,
 				5CB0868D0705EB3BD581901F /* ValueFlowTests.swift in Sources */,
+				22EE3DF5C53B14F52912A0DC /* BackupFlowTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -890,6 +930,7 @@
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Bowerkeep/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = Bowerkeep;
 				INFOPLIST_KEY_NSCameraUsageDescription = "Bowerkeep reads the title and footer of one card at a time. Scan photos are never saved.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
@@ -921,6 +962,7 @@
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
 				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = Bowerkeep/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = Bowerkeep;
 				INFOPLIST_KEY_NSCameraUsageDescription = "Bowerkeep reads the title and footer of one card at a time. Scan photos are never saved.";
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;

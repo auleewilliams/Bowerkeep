@@ -4,6 +4,11 @@ import GRDB
 /// Translate database columns at the edge. Throw on bad values instead of
 /// crashing on a non-optional GRDB subscript or silently changing a copy.
 enum InventoryRows {
+    // The largest SQLite integer is invalid in a verified backup. At the
+    // preceding revision, return NULL so the NOT NULL constraint aborts the
+    // entire write, including earlier moves in a deck deletion or scan Undo.
+    static let nextRevisionSQL = "CASE WHEN revision < \(Int64.max - 1) THEN revision + 1 END"
+
     static func deck(_ row: Row) throws -> Deck {
         try Deck(id: row.decode(forColumn: "id"), name: row.decode(forColumn: "name"), sync: metadata(row))
     }
@@ -56,11 +61,15 @@ enum InventoryRows {
         return try printing(row)
     }
 
-    static func insertPrinting(_ card: CardPrinting, in db: Database, cachedAt: Date? = nil) throws {
+    static func validatePrinting(_ card: CardPrinting) throws {
         guard card.language == "en", !card.name.isEmpty, !card.setCode.isEmpty,
               !card.collectorNumber.isEmpty, !card.finishes.isEmpty else {
             throw InventoryError.invalidPrinting
         }
+    }
+
+    static func insertPrinting(_ card: CardPrinting, in db: Database, cachedAt: Date? = nil) throws {
+        try validatePrinting(card)
         if cachedAt != nil,
            let row = try Row.fetchOne(db, sql: "SELECT * FROM printings WHERE id = ?", arguments: [card.id]) {
             let old = try printing(row)
