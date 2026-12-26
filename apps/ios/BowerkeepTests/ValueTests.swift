@@ -353,7 +353,7 @@ private actor PausedScanMarket: ValuationService {
 
     private var current: MarketSnapshot?
     private var pause: Pause?
-    private var replacement: MarketSnapshot?
+    private var replacement: (market: MarketSnapshot, failRecheck: Bool)?
     private var readsUnavailable = false
     private let readCaptured = AsyncStream<Void>.makeStream()
     private let started = AsyncStream<Void>.makeStream()
@@ -364,7 +364,9 @@ private actor PausedScanMarket: ValuationService {
     func set(_ snapshot: MarketSnapshot) { current = snapshot }
     func failReads(_ fail: Bool) { readsUnavailable = fail }
     func hold(_ operation: Pause) { pause = operation }
-    func commitDuringRead(_ snapshot: MarketSnapshot) { replacement = snapshot }
+    func commitDuringRead(_ snapshot: MarketSnapshot, failRecheck: Bool) {
+        replacement = (snapshot, failRecheck)
+    }
     func waitForSnapshot() async { for await _ in started.stream {} }
     func resume() { release.continuation.finish() }
 
@@ -388,9 +390,10 @@ private actor PausedScanMarket: ValuationService {
             pause = .read
             started.continuation.finish()
             for await _ in readCaptured.stream {}
-            current = replacement
+            current = replacement.market
+            readsUnavailable = replacement.failRecheck
             self.replacement = nil
-            return replacement
+            return replacement.market
         }
         return try await snapshot(.refresh)
     }
@@ -527,12 +530,13 @@ extension ValueTests {
         #expect(scan.value(for: second.id, finish: .nonfoil)?.audMinorUnits == 3_000)
     }
 
-    @Test func aReadCapturedBeforeAnAutomaticCommitCannotReplaceItsNewerPrices() async {
+    @Test(arguments: [false, true])
+    func aReadCapturedBeforeAnAutomaticCommitCannotReplaceItsNewerPrices(failRecheck: Bool) async {
         let card = CardPrinting.fixture()
         let source = PausedScanMarket()
         let scan = ScanPrices(valuation: source)
         await source.set(market([quote(card, .foil, 700)]))
-        await source.commitDuringRead(market([quote(card, .foil, 1_500)], rate: 2))
+        await source.commitDuringRead(market([quote(card, .foil, 1_500)], rate: 2), failRecheck: failRecheck)
         let watchdog = Task {
             try await Task.sleep(for: .seconds(15))
             Issue.record("The automatic refresh did not complete during the held read")
@@ -549,6 +553,11 @@ extension ValueTests {
         await overlapping.value
         #expect(scan.value(for: card.id, finish: .foil)?.audMinorUnits == 3_000)
         #expect(scan.value(for: card.id, finish: .foil)?.rate?.audPerUSD == 2)
+        // A new read after recovery must still be able to replace this quote.
+        await source.failReads(false)
+        await source.set(market([quote(card, .foil, 1_600)], rate: 2))
+        await scan.reloadCached()
+        #expect(scan.value(for: card.id, finish: .foil)?.audMinorUnits == 3_200)
     }
 
     @Test(arguments: [false, true])
