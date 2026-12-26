@@ -1,13 +1,17 @@
 import Foundation
 import Observation
 
-/// Read the local quote synchronously with the choice or confirmation. A slow rate
-/// or price service can update the session later, without delaying the next scan.
+/// Read the local quote with the choice or confirmation. A slow rate or price
+/// service can update the session later, without delaying the next scan.
 @MainActor @Observable
 final class ScanPrices {
     private let valuation: any ValuationService
     private var quotes: [UUID: MarketSnapshot] = [:]
+    private var latestMarket: MarketSnapshot?
     @ObservationIgnored private var generation = UUID()
+    @ObservationIgnored private var order = 0
+    @ObservationIgnored private var marketOrder = 0
+    @ObservationIgnored private var quoteOrder: [UUID: Int] = [:]
     @ObservationIgnored private(set) var pending: [UUID: Task<Void, Never>] = [:]
 
     init(valuation: any ValuationService) {
@@ -15,45 +19,67 @@ final class ScanPrices {
     }
 
     func value(for id: UUID, finish: CardFinish) -> IndicativeValue? {
-        quotes[id]?.value(for: id, finish: finish)
+        guard let quote = quotes[id], let latestMarket else { return nil }
+        // A rate applies to every printing, including earlier cards whose
+        // prices were outside the scope of the latest request.
+        return MarketSnapshot(
+            prices: quote.prices, rate: latestMarket.rate, asOf: latestMarket.asOf,
+            priceProblems: quote.priceProblems, rateProblem: latestMarket.rateProblem
+        ).value(for: id, finish: finish)
     }
 
     func load(_ id: UUID, onRefresh: @escaping @MainActor () async -> Void) async {
         let token = generation
-        if let cached = try? await valuation.cached(for: [id]), generation == token {
-            quotes[id] = cached
-        }
+        // Register before suspending. A manual check can recover a printing
+        // even if both of its first lookups failed or are still in flight.
+        if quoteOrder[id] == nil { quoteOrder[id] = 0 }
+        await read([id])
         guard generation == token, pending[id] == nil else { return }
+        let request = nextOrder()
         pending[id] = Task { [weak self, valuation] in
             let updated = try? await valuation.refresh(.automatic, for: [id])
-            if let self, generation == token, !Task.isCancelled {
-                pending[id] = nil
-                if let updated { apply(updated, to: id) }
+            guard let self, generation == token, !Task.isCancelled else { return }
+            if let updated, request > marketOrder {
+                publish(updated, for: [id], request: request)
+            } else {
+                // The refresh may have committed after an intervening read or
+                // written only part of its result. Consult the shared store.
+                await read([id])
             }
-            // Publish before suspending so a slower observer cannot overwrite
-            // a subsequent manual refresh. Partial batches can still change prices.
+            guard generation == token, !Task.isCancelled else { return }
+            pending[id] = nil
             await onRefresh()
         }
     }
 
-    private func apply(_ updated: MarketSnapshot, to id: UUID) {
-        quotes[id] = updated
-        // A newly available rate also applies to earlier cards in this session.
-        guard let rate = updated.rate else { return }
-        for key in Array(quotes.keys) where key != id {
-            guard let previous = quotes[key], previous.rate != rate else { continue }
-            quotes[key] = MarketSnapshot(
-                prices: previous.prices, rate: rate, asOf: updated.asOf,
-                priceProblems: previous.priceProblems, rateProblem: updated.rateProblem
-            )
-        }
+    func reloadCached() async {
+        await read(Set(quoteOrder.keys))
     }
 
-    func reloadCached() async {
+    private func read(_ ids: Set<UUID>) async {
+        guard !ids.isEmpty else { return }
         let token = generation
-        let ids = Set(quotes.keys)
-        guard !ids.isEmpty, let latest = try? await valuation.cached(for: ids), token == generation else { return }
-        for id in ids { quotes[id] = latest }
+        let request = nextOrder()
+        guard let market = try? await valuation.cached(for: ids), generation == token else { return }
+        publish(market, for: ids, request: request)
+    }
+
+    private func nextOrder() -> Int {
+        order += 1
+        return order
+    }
+
+    /// Wall-clock timestamps may tie or go backwards. For each printing and
+    /// the shared rate, keep the newest successful read in this session.
+    private func publish(_ market: MarketSnapshot, for ids: Set<UUID>, request: Int) {
+        if request > marketOrder {
+            latestMarket = market
+            marketOrder = request
+        }
+        for id in ids where request > quoteOrder[id, default: 0] {
+            quotes[id] = market
+            quoteOrder[id] = request
+        }
     }
 
     func reset() {
@@ -61,5 +87,9 @@ final class ScanPrices {
         for task in pending.values { task.cancel() }
         pending.removeAll()
         quotes.removeAll()
+        quoteOrder.removeAll()
+        latestMarket = nil
+        marketOrder = 0
+        order = 0
     }
 }

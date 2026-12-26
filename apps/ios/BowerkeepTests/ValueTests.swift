@@ -451,3 +451,34 @@ extension ValueTests {
         #expect(scan.value(for: card.id, finish: .foil)?.rate?.audPerUSD == 2)
     }
 }
+
+extension ValueTests {
+    @Test(arguments: [false, true])
+    func aDelayedRefreshNeverRevertsAnotherPrintingsRateOrRevivesAClearedScan(reset: Bool) async {
+        let first = CardPrinting.fixture()
+        let second = CardPrinting.fixture()
+        let source = PausedScanMarket()
+        let scan = ScanPrices(valuation: source)
+        let price = quote(first, .foil, 700)
+        await source.set(market([price]))
+        await source.hold(.refresh)
+        let watchdog = Task {
+            try await Task.sleep(for: .seconds(15))
+            Issue.record("No held exchange rate")
+            await source.unblock()
+        }
+        defer { watchdog.cancel() }
+        await scan.load(first.id) {}
+        await source.waitForSnapshot()
+        let older = scan.pending[first.id]
+        if reset { scan.reset() }
+        await source.set(market([price, quote(second, .nonfoil, 1_500)], rate: 2))
+        await scan.load(second.id) {}
+        await scan.pending[second.id]?.value
+        #expect(scan.value(for: second.id, finish: .nonfoil)?.audMinorUnits == 3_000)
+        await source.resume()
+        await older?.value
+        #expect(scan.value(for: second.id, finish: .nonfoil)?.audMinorUnits == 3_000)
+        #expect(scan.value(for: first.id, finish: .foil)?.audMinorUnits == (reset ? nil : 1_400))
+    }
+}
