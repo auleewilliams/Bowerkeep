@@ -278,14 +278,36 @@ final class CollectionFlowTests: XCTestCase {
     @MainActor
     func testEditAndDeleteAffectOnlyTheSelectedPhysicalCopy() throws {
         let app = try launch(populated: true)
-        let row = app.buttons["collection.row.TST.42"].firstMatch
-        expect(row, contains: "2 copies")
-        tap(row)
+        let rows = app.buttons.matching(identifier: "collection.row.TST.42")
+        let pair = rows.matching(NSPredicate(format: "label CONTAINS[c] %@", "2 copies")).firstMatch
+        XCTAssertTrue(pair.waitForExistence(timeout: 6))
+        let initial = try pair.snapshot()
+        XCTAssertTrue(initial.label.localizedCaseInsensitiveContains("2 copies"))
+        XCTAssertTrue(initial.label.contains("Near Mint"))
+        XCTAssertTrue(initial.isEnabled || pair.wait(for: \.isEnabled, toEqual: true, timeout: 10))
+        pair.tap()
         let copies = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'detail.copy.'"))
         let second = copies.element(boundBy: 1)
         XCTAssertTrue(second.waitForExistence(timeout: 5))
-        let retained = app.buttons[copies.firstMatch.identifier]
-        let selected = app.buttons[second.identifier]
+
+        // Resolve both identities in one accessibility snapshot. Asking the
+        // simulator to find the first and second button separately can span
+        // different navigation frames and trigger a long firstMatch retry.
+        var pending = [try app.snapshot()]
+        var identifiers: [String] = []
+        while let node = pending.popLast() {
+            if node.elementType == .button, node.identifier.hasPrefix("detail.copy.") {
+                identifiers.append(node.identifier)
+                XCTAssertTrue(node.label.contains("Near Mint"))
+            }
+            pending.append(contentsOf: node.children.reversed())
+        }
+        XCTAssertEqual(identifiers.count, 2)
+        let firstID = try XCTUnwrap(identifiers.first)
+        let secondID = try XCTUnwrap(identifiers.last)
+        XCTAssertNotEqual(firstID, secondID)
+        let retained = app.buttons[firstID]
+        let selected = app.buttons[secondID]
         tap(selected)
         tap(app.buttons["detail.edit"])
         tap(app.buttons["edit.condition"])
@@ -314,8 +336,10 @@ final class CollectionFlowTests: XCTestCase {
         XCTAssertTrue(app.buttons["detail.move"].exists)
         XCTAssertTrue(app.buttons["detail.delete"].exists)
         tap(app.buttons["detail.back"])
+        let row = rows.firstMatch
         expect(row, contains: "1 copy")
         XCTAssertTrue(row.label.contains("Near Mint"))
+        XCTAssertEqual(rows.count, 1)
     }
 
     @MainActor
