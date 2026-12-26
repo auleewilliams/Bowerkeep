@@ -264,6 +264,30 @@ struct BackupModelTests {
         #expect(after.count == 2)
     }
 
+    @Test func aRetiredScannerCannotAuthorizeDeletingAnUnrelatedRestoredDeck() async throws {
+        let folder = try Folder()
+        defer { folder.remove() }
+        let store = try AppDatabase(url: folder.live, exportDirectory: folder.url)
+        let services = AppServices(database: store, cards: CatalogStub(), rates: CatalogStub())
+        let session = ScanSessionModel(
+            repository: store, recognizer: PrintingResolver(catalog: SessionCatalog()), valuation: services.valuation
+        )
+        let decks = DeckModel(repository: store)
+        let deck = try await decks.create("Reed bank")
+        await session.prepare()
+        #expect(session.destination == .collection)
+        let backup = BackupModel(service: store)
+        let snapshot = try await store.createBackup()
+        await backup.inspect(snapshot)
+        let report = try #require(backup.inspection)
+        let replaced = await session.replacingCollection { await backup.confirm(report) }
+        try #require(replaced)
+        // An older callback can have the exact same deck ID and revision as the imported file.
+        await #expect(throws: DeckError.pendingScan) { try await decks.delete(deck, scan: session) }
+        let remaining = try await store.decks(includeDeleted: false)
+        #expect(remaining == [deck])
+    }
+
     @Test func openingADocumentBeforeSettingsLoadsKeepsTheReceiptAfterCancellation() async throws {
         let folder = try Folder()
         defer { folder.remove() }

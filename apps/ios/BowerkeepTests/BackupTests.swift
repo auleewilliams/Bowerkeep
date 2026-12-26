@@ -206,7 +206,8 @@ struct BackupTests {
         case badCandidateIDs, invalidRate, nonpositiveRate, malformedReceipt, negativeReceipt, invalidCondition
         case exhaustedCopy, exhaustedDeck, exhaustedSession, exhaustedEvent
         case rateAfterRetrieval, futureObservation, infiniteObservation, infiniteRetrieval
-        case infiniteQuote, infiniteCopyEdit
+        case infiniteQuote, infiniteCopyEdit, invisibleDeckName, outOfRangeQuote, infiniteAlias, infiniteSearch
+        case infiniteSession, infiniteEvent, infinitePrinting, infiniteDeckDeletion, outOfRangeReceipt
     }
 
     @Test(arguments: Invalid.allCases)
@@ -273,6 +274,28 @@ struct BackupTests {
                     try db.execute(sql: "UPDATE prices SET retrievedAt = ?", arguments: [Double.infinity])
                 case .infiniteCopyEdit:
                     try db.execute(sql: "UPDATE copies SET modifiedAt = ?", arguments: [-Double.infinity])
+                case .invisibleDeckName:
+                    try db.execute(sql: "UPDATE decks SET name = char(160) WHERE deletedAt IS NULL")
+                case .outOfRangeQuote:
+                    // Beyond the range of a signed 64-bit time interval for scheduling price changes.
+                    try db.execute(sql: "UPDATE prices SET retrievedAt = ?", arguments: [1.0e20])
+                case .infiniteAlias:
+                    try db.execute(sql: "UPDATE catalogAliases SET cachedAt = ?", arguments: [Double.infinity])
+                case .infiniteSearch:
+                    try db.execute(sql: "UPDATE printingSearches SET cachedAt = ?", arguments: [-Double.infinity])
+                case .infiniteSession:
+                    try db.execute(sql: "UPDATE scanSessions SET endedAt = ?", arguments: [Double.infinity])
+                case .infiniteEvent:
+                    try db.execute(sql: "UPDATE recognitionEvents SET recordedAt = ?", arguments: [-Double.infinity])
+                case .infinitePrinting:
+                    try db.execute(sql: "UPDATE printings SET cachedAt = ?", arguments: [Double.infinity])
+                case .infiniteDeckDeletion:
+                    try db.execute(sql: "UPDATE decks SET deletedAt = ? WHERE deletedAt IS NOT NULL",
+                                   arguments: [Double.infinity])
+                case .outOfRangeReceipt:
+                    try db.execute(sql: """
+                        INSERT INTO settings (key, value) VALUES ('lastBackup', '{"createdAt":1e20,"copies":2}')
+                        """)
                 case .invalidCondition:
                     try db.execute(sql: "UPDATE settings SET value = 'unknown' WHERE key = 'defaultCondition'")
                 case .malformedReceipt:
@@ -321,6 +344,7 @@ struct BackupTests {
         let incoming = try DatabaseQueue(path: files.incoming.path)
         try await incoming.write { db in
             try db.execute(sql: "UPDATE exchangeRates SET retrievedAt = ?", arguments: [future])
+            try db.execute(sql: "UPDATE prices SET retrievedAt = ?", arguments: [future])
         }
         try incoming.close()
         let expected = try snapshot(files.incoming)
