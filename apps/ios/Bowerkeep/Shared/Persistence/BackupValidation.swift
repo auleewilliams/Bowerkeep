@@ -74,17 +74,21 @@ struct BackupContents: Equatable, Sendable {
         }
         let rates = try Row.fetchCursor(db, sql: "SELECT * FROM exchangeRates")
         while let row = try rates.next() {
-            _ = try AppDatabase.decodeRate(row)
+            let rate = try AppDatabase.decodeRate(row)
+            // A later observation cannot have been known at retrieval. Accepting
+            // one could prevent a subsequent, valid rate from replacing it.
+            guard rate.effectiveAt.timeIntervalSinceReferenceDate.isFinite,
+                  rate.retrievedAt.timeIntervalSinceReferenceDate.isFinite,
+                  rate.effectiveAt <= rate.retrievedAt else { throw InventoryError.invalidRecord }
         }
-        // Check sync invariants explicitly even if SQLite accepted a file written
-        // with constraint checking disabled.
+        // Each write must be able to increment the revision in a STRICT INTEGER column.
         let invalidRevision = try Row.fetchOne(db, sql: """
-            SELECT 1 FROM copies WHERE revision < 1
-            UNION ALL SELECT 1 FROM decks WHERE revision < 1
-            UNION ALL SELECT 1 FROM scanSessions WHERE revision < 1
-            UNION ALL SELECT 1 FROM recognitionEvents WHERE revision < 1
+            SELECT 1 FROM copies WHERE revision < 1 OR revision = :maximum
+            UNION ALL SELECT 1 FROM decks WHERE revision < 1 OR revision = :maximum
+            UNION ALL SELECT 1 FROM scanSessions WHERE revision < 1 OR revision = :maximum
+            UNION ALL SELECT 1 FROM recognitionEvents WHERE revision < 1 OR revision = :maximum
             LIMIT 1
-            """)
+            """, arguments: ["maximum": Int64.max])
         guard invalidRevision == nil else { throw InventoryError.invalidRecord }
         // These relationships cross tables and cannot be expressed by a single CHECK.
         let invalid = try Row.fetchOne(db, sql: """
