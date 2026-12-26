@@ -95,6 +95,7 @@
 		34195C26CEB815E1C2C21C26 /* CollectionCSV.swift in Sources */ = {isa = PBXBuildFile; fileRef = F3C3256E600E3377DEB5D1EC /* CollectionCSV.swift */; };
 		EF8FBF3057413848ACD375CB /* CSVExportModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 21DED9A32B33A21FD7CCF351 /* CSVExportModelTests.swift */; };
 		DC5642240D823C5FE9A76ABB /* CSVExportModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = BC19C46562661366152941FF /* CSVExportModel.swift */; };
+		20A99AD751474399349A95E1 /* CollectionCSVFlowTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C3002FB22C9B126C0686870A /* CollectionCSVFlowTests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -205,6 +206,7 @@
 		F3C3256E600E3377DEB5D1EC /* CollectionCSV.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CollectionCSV.swift; sourceTree = "<group>"; };
 		21DED9A32B33A21FD7CCF351 /* CSVExportModelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CSVExportModelTests.swift; sourceTree = "<group>"; };
 		BC19C46562661366152941FF /* CSVExportModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CSVExportModel.swift; sourceTree = "<group>"; };
+		C3002FB22C9B126C0686870A /* CollectionCSVFlowTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CollectionCSVFlowTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -433,6 +435,7 @@
 				549A35FB18B7A4C7337833A7 /* CameraFlowTests.swift */,
 				A83C5088FD668238E36AD825 /* ScanSessionFlowTests.swift */,
 				0B8E02BA4CC90799A055B416 /* CollectionFlowTests.swift */,
+				C3002FB22C9B126C0686870A /* CollectionCSVFlowTests.swift */,
 			);
 			path = BowerkeepUITests;
 			sourceTree = "<group>";
@@ -678,6 +681,7 @@
 				0443782A02764150B81984BB /* CameraFlowTests.swift in Sources */,
 				F78577DE4930685C7D35FF70 /* ScanSessionFlowTests.swift in Sources */,
 				7932FDCA2018B9F806133B04 /* CollectionFlowTests.swift in Sources */,
+				20A99AD751474399349A95E1 /* CollectionCSVFlowTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

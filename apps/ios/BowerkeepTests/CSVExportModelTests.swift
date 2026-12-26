@@ -41,6 +41,26 @@ struct CSVExportModelTests {
         #expect(model.share == nil)
     }
 
+    @Test func settingsShareTheActiveCollectionThroughTheSameLocalServicesWithoutAnyNetwork() async throws {
+        let store = try AppDatabase()
+        let cards = CatalogStub()
+        let rates = CatalogStub()
+        let services = AppServices(database: store, cards: cards, rates: rates)
+        let model = CSVExportModel(exporter: services.csv)
+        _ = try await services.repository.add(
+            .fixture(name: "Harvest Moon"), finish: .foil, condition: .nearMint, to: .collection, quantity: 3
+        )
+        await model.prepare(at: date)
+        let share = try #require(model.share)
+        let received = try await contents(share.provider)
+        let expected = try await store.collectionCSV(at: date)
+        #expect(received == expected)
+        #expect(String(decoding: received, as: UTF8.self).contains("3,Harvest Moon,"))
+        let lookups = await cards.requests
+        let conversions = await rates.requests
+        #expect(lookups.isEmpty && conversions.isEmpty)
+    }
+
     @Test func aFailedExportCanBeRetriedWithoutOfferingAnyStaleData() async throws {
         let source = ExportDouble()
         let model = CSVExportModel(exporter: source)
