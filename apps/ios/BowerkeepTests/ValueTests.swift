@@ -83,6 +83,66 @@ struct ValueTests {
         #expect(unknown.unconfirmed.first { $0.finish == .etched }?.value.price?.usdMinorUnits == 3_100)
     }
 
+    @Test func aMissingPriceDoesNotSupplyTheLatestQuoteTime() throws {
+        let card = CardPrinting.fixture()
+        let list = ValueList(groups: [group(card, .foil)], market: market([quote(card, .foil, nil)]), threshold: 0)
+        #expect(list.latestPrice == nil)
+        #expect(list.unconfirmed.first?.value.price?.retrievedAt == now)
+    }
+
+    @Test func stalePricesAndRatesAppearWithoutAnExplicitRefreshOrASecondNetworkCall() async throws {
+        let store = try AppDatabase()
+        let card = CardPrinting.fixture()
+        let date = now
+        let price = PriceRecord(printingID: card.id, finish: .foil, usdMinorUnits: 1_900,
+                                retrievedAt: date.addingTimeInterval(-86_398), source: "Fixture")
+        try await store.cachePrintings([card], alias: nil, at: date, prices: [price])
+        try await store.cacheRate(ExchangeRate(
+            audPerUSD: 1, effectiveAt: date.addingTimeInterval(-6 * 86_400 + 3), retrievedAt: date, source: "Sample"
+        ))
+        _ = try await store.add(card, finish: .foil, condition: .played, to: .collection, quantity: 1)
+        let cards = CatalogStub()
+        let rates = CatalogStub()
+        let services = AppServices(database: store, cards: cards, rates: rates, now: { date })
+        let model = ValueModel(repository: store, valuation: services.valuation, settings: SettingsModel(preferences: store))
+        await model.reload()
+        #expect(model.list?.unconfirmed.isEmpty == true)
+        #expect(model.list?.nextChange == date.addingTimeInterval(2))
+        model.updateAge(at: date.addingTimeInterval(2))
+        let first = try #require(model.list?.unconfirmed.first)
+        #expect(first.value.priceState == .stale && first.value.rateState == .current)
+        #expect(first.total == 1_900)
+        #expect(model.list?.nextChange == date.addingTimeInterval(3))
+        model.updateAge(at: date.addingTimeInterval(3))
+        #expect(model.list?.unconfirmed.first?.value.rateState == .stale)
+        #expect(model.list?.nextChange == nil)
+        let priceRequests = await cards.requests
+        let rateRequests = await rates.requests
+        #expect(priceRequests.isEmpty && rateRequests.isEmpty)
+    }
+
+    @Test func failedReadsStillApplyTheSavedThresholdToTheLastKnownInventory() async throws {
+        let queue = try DatabaseQueue()
+        let store = try AppDatabase(store: queue)
+        let card = CardPrinting.fixture()
+        let date = now
+        try await store.cachePrintings([card], alias: nil, at: now, prices: [quote(card, .foil, 2_500)])
+        try await store.cacheRate(ExchangeRate(audPerUSD: 1, effectiveAt: date, retrievedAt: date, source: "Fixture"))
+        _ = try await store.add(card, finish: .foil, condition: .nearMint, to: .collection, quantity: 1)
+        let services = AppServices(database: store, cards: CatalogStub(), rates: CatalogStub(), now: { date })
+        let settings = SettingsModel(preferences: store)
+        let model = ValueModel(repository: store, valuation: services.valuation, settings: settings)
+        await model.reload()
+        #expect(model.list?.nearMint.first?.total == 2_500)
+        try await queue.write { try $0.execute(sql: "ALTER TABLE copies RENAME TO missing") }
+        try await settings.saveThreshold("30")
+        await model.reload()
+        #expect(model.needsReload && model.list?.nearMint.isEmpty == true)
+        try await settings.saveThreshold("25")
+        await model.reload()
+        #expect(model.needsReload && model.list?.nearMint.first?.total == 2_500)
+    }
+
     @Test func amountsAreRoundedPerPhysicalCopyAndATotalCannotWrapOrDiscardTheUnitPrice() throws {
         let card = CardPrinting.fixture()
         let copies = [group(card, .foil, 3)]
