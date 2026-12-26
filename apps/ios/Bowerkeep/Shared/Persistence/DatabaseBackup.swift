@@ -74,7 +74,7 @@ extension AppDatabase: BackupService {
         defer { discardInspection(inspection) }
         try Task.checkCancellation()
         guard try BackupFiles.digest(of: files.candidate) == snapshot.digest,
-              try BackupContents.read(files.candidate) == snapshot.contents else {
+              try BackupContents.read(files.candidate, importingAt: .now) == snapshot.contents else {
             throw InventoryError.invalidRecord
         }
         _ = try writeSnapshot(to: files.current, phase: .writingRollback)

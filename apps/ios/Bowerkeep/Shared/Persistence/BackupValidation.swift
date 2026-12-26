@@ -8,7 +8,7 @@ struct BackupContents: Equatable, Sendable {
     let decks: Int
     let deviceID: UUID
 
-    static func read(_ url: URL) throws -> Self {
+    static func read(_ url: URL, importingAt date: Date? = nil) throws -> Self {
         var config = Configuration()
         config.readonly = true
         config.prepareDatabase { db in
@@ -16,10 +16,10 @@ struct BackupContents: Equatable, Sendable {
         }
         let queue = try DatabaseQueue(path: url.path, configuration: config)
         defer { try? queue.close() }
-        return try verify(queue)
+        return try verify(queue, importingAt: date)
     }
 
-    static func verify(_ queue: DatabaseQueue) throws -> Self {
+    static func verify(_ queue: DatabaseQueue, importingAt date: Date? = nil) throws -> Self {
         let migrator = AppDatabase.migrations
         let version = try queue.read { db in
             guard try Int.fetchOne(db, sql: "PRAGMA application_id") == AppDatabase.applicationID,
@@ -44,7 +44,7 @@ struct BackupContents: Equatable, Sendable {
                   try Row.fetchOne(db, sql: "PRAGMA foreign_key_check") == nil else {
                 throw InventoryError.invalidRecord
             }
-            try checkInventory(db)
+            try checkInventory(db, importingAt: date)
             guard let copies = try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM copies WHERE deletedAt IS NULL"),
                   let decks = try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM decks WHERE deletedAt IS NULL") else {
                 throw InventoryError.invalidRecord
@@ -60,7 +60,7 @@ struct BackupContents: Equatable, Sendable {
             """).map { Array($0.databaseValues) }
     }
 
-    private static func checkInventory(_ db: Database) throws {
+    private static func checkInventory(_ db: Database, importingAt date: Date?) throws {
         _ = try AppDatabase.backupReceipt(in: db)
         _ = try AppDatabase.defaultCondition(in: db)
         let printings = try Row.fetchCursor(db, sql: "SELECT * FROM printings")
@@ -80,6 +80,9 @@ struct BackupContents: Equatable, Sendable {
             guard rate.effectiveAt.timeIntervalSinceReferenceDate.isFinite,
                   rate.retrievedAt.timeIntervalSinceReferenceDate.isFinite,
                   rate.effectiveAt <= rate.retrievedAt else { throw InventoryError.invalidRecord }
+            // An imported future observation could block every current rate.
+            // A clock correction must never block recovery of our own rollback.
+            if let date, rate.effectiveAt > date { throw InventoryError.invalidRecord }
         }
         // Reserve the largest integer. InventoryRows.nextRevisionSQL keeps
         // later edits and their rollback snapshots inside the same range.

@@ -49,7 +49,7 @@ struct BackupFiles: Sendable {
         try Self.requireRegularFile(candidate)
         // Files can supply a read-only document. Only its private copy is ours to edit.
         try manager.setAttributes([.posixPermissions: 0o600], ofItemAtPath: candidate.path)
-        let sourceContents = try BackupContents.read(candidate)
+        let sourceContents = try BackupContents.read(candidate, importingAt: .now)
         let migrated: BackupContents
         if sourceContents.version < AppDatabase.migrations.migrations.count {
             let queue = try DatabaseQueue(path: candidate.path)
