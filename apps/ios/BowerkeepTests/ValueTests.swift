@@ -1,0 +1,196 @@
+import Foundation
+import GRDB
+import Testing
+@testable import Bowerkeep
+
+@Suite(.timeLimit(.minutes(2)))
+@MainActor
+struct ValueTests {
+    private let now = Date(timeIntervalSince1970: 1_704_196_800)
+
+    private func market(_ prices: [PriceRecord], rate: Decimal = 1) -> MarketSnapshot {
+        MarketSnapshot(
+            prices: Dictionary(uniqueKeysWithValues: prices.map { ($0.key, $0) }),
+            rate: ExchangeRate(audPerUSD: rate, effectiveAt: now, retrievedAt: now, source: "Fixture rate"),
+            asOf: now
+        )
+    }
+
+    private func quote(_ card: CardPrinting, _ finish: CardFinish, _ cents: Int64?, stale: Bool = false) -> PriceRecord {
+        PriceRecord(printingID: card.id, finish: finish, usdMinorUnits: cents,
+                    retrievedAt: now.addingTimeInterval(stale ? -86_400 : 0), source: "Fixture market")
+    }
+
+    private func group(
+        _ card: CardPrinting, _ finish: CardFinish, _ quantity: Int = 1, condition: CardCondition = .nearMint,
+        location: InventoryLocation = .collection, commander: Bool = false
+    ) -> InventoryGroup {
+        InventoryGroup(printing: card, finish: finish, condition: condition, location: location,
+                       isCommander: commander, quantity: quantity)
+    }
+
+    @Test func thresholdUsesOneActualFinishAndGroupsOnlyIdenticalCopiesAcrossLocations() throws {
+        let card = CardPrinting.fixture(finishes: [.nonfoil, .foil, .etched])
+        let other = CardPrinting.fixture()
+        let quotes = market([
+            quote(card, .nonfoil, 1_999), quote(card, .foil, 2_000), quote(card, .etched, 2_001),
+            quote(other, .foil, 2_000)
+        ])
+        let list = ValueList(groups: [
+            group(card, .nonfoil, 10), group(card, .foil, 2),
+            group(card, .foil, location: .deck(UUID()), commander: true),
+            group(card, .etched), group(card, .foil, 2, condition: .played),
+            group(card, .foil, condition: .damaged), group(other, .foil)
+        ], market: quotes, threshold: 2_000)
+        #expect(list.nearMint.count == 3)
+        #expect(list.nearMint.first?.finish == .etched)
+        let line = try #require(list.nearMint.first { $0.printing.id == card.id && $0.finish == .foil })
+        #expect(line.quantity == 3)
+        #expect(line.value.audMinorUnits == 2_000)
+        #expect(line.total == 6_000)
+        #expect(line.value.price?.source == "Fixture market")
+        #expect(line.value.rate?.source == "Fixture rate")
+        #expect(line.value.price?.retrievedAt == now)
+        #expect(line.variant?.contains(card.id.uuidString.prefix(8)) == true)
+        #expect(Set(list.nearMint.map(\.id)).count == 3)
+        #expect(list.nearMint.allSatisfy { $0.condition == .nearMint && $0.finish != .nonfoil })
+        #expect(Set(list.otherConditions.map(\.condition)) == [.played, .damaged])
+        #expect(list.otherConditions.compactMap(\.total).sorted() == [2_000, 4_000])
+        #expect(list.unconfirmed.isEmpty)
+    }
+
+    @Test func staleValuesStayMarkedAndUnknownInputsNeverTurnIntoZeroOrABuylistCandidate() throws {
+        let card = CardPrinting.fixture(finishes: [.nonfoil, .foil, .etched])
+        let quotes = market([
+            quote(card, .nonfoil, 1_999, stale: true), quote(card, .foil, nil),
+            quote(card, .etched, 3_100, stale: true)
+        ])
+        let owned = CardFinish.allCases.map { group(card, $0) }
+        let list = ValueList(groups: owned, market: quotes, threshold: 2_000)
+        #expect(list.nearMint.map(\.finish) == [.etched])
+        #expect(list.nearMint.first?.value.isStale == true)
+        #expect(list.nearMint.first?.total == 3_100)
+        #expect(list.unconfirmed.count == 2)
+        let stale = try #require(list.unconfirmed.first { $0.finish == .nonfoil })
+        #expect(stale.value.isStale && stale.total == 1_999)
+        let missing = try #require(list.unconfirmed.first { $0.finish == .foil })
+        #expect(missing.total == nil && missing.value.priceState == .missing)
+        let noRate = MarketSnapshot(prices: quotes.prices, rate: nil, asOf: now)
+        let unknown = ValueList(groups: owned, market: noRate, threshold: 0)
+        #expect(unknown.nearMint.isEmpty && unknown.otherConditions.isEmpty)
+        #expect(unknown.unconfirmed.count == 3)
+        #expect(unknown.unconfirmed.allSatisfy { $0.total == nil })
+        #expect(unknown.unconfirmed.first { $0.finish == .etched }?.value.price?.usdMinorUnits == 3_100)
+    }
+
+    @Test func amountsAreRoundedPerPhysicalCopyAndATotalCannotWrapOrDiscardTheUnitPrice() throws {
+        let card = CardPrinting.fixture()
+        let copies = [group(card, .foil, 3)]
+        let quotes = market([quote(card, .foil, 1_333)], rate: 1.5)
+        let rounded = ValueList(groups: copies, market: quotes, threshold: 2_000)
+        #expect(rounded.nearMint.first?.total == 6_000)
+        let maximum = market([quote(card, .foil, .max)])
+        let huge = ValueList(groups: copies, market: maximum, threshold: .max)
+        let line = try #require(huge.nearMint.first)
+        #expect(line.value.audMinorUnits == Int64.max)
+        #expect(line.total == nil)
+    }
+
+    @Test func thresholdPersistsExactMinorUnitsAndRetainsThePreviousAmountOnFailure() async throws {
+        let url = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let queue = try DatabaseQueue(path: url.path)
+        let store = try AppDatabase(store: queue)
+        let settings = SettingsModel(preferences: store)
+        try await settings.loadThreshold()
+        #expect(settings.threshold == 2_000)
+        try await settings.saveThreshold(" 25.05 ")
+        #expect(settings.threshold == 2_505)
+        let reopened = try AppDatabase(url: url)
+        let retained = try await reopened.valueThreshold()
+        #expect(retained == 2_505)
+        await #expect(throws: InventoryError.invalidRecord) { try await store.setValueThreshold(-1) }
+        try await queue.write { db in
+            try db.execute(sql: """
+                CREATE TRIGGER refuseThreshold BEFORE UPDATE ON settings
+                BEGIN SELECT RAISE(ABORT, 'fixture interruption'); END
+                """)
+        }
+        await #expect(throws: DatabaseError.self) { try await settings.saveThreshold("9.50") }
+        let saved = try await store.valueThreshold()
+        #expect(settings.threshold == 2_505 && saved == 2_505)
+    }
+
+    @Test func supportedAmountsIncludeZeroAndLocalDecimalSeparators() {
+        #expect(ValueThreshold.parse("0") == 0)
+        #expect(ValueThreshold.parse("0.01") == 1)
+        #expect(ValueThreshold.parse("7,5") == 750)
+        #expect(ValueThreshold.parse("20.00") == 2_000)
+        #expect(ValueThreshold.parse("92233720368547758.07") == Int64.max)
+    }
+
+    @Test(arguments: ["", " ", "-10", "+1", "1,000", "1.2.3", "2.005", "1e4", "A$10", "NaN", "92233720368547758.08"])
+    func malformedAmountsCannotChangeTheSetting(text: String) async throws {
+        let store = try AppDatabase()
+        let settings = SettingsModel(preferences: store)
+        try await settings.saveThreshold("10.12")
+        await #expect(throws: ValueThreshold.Error.invalidAmount) { try await settings.saveThreshold(text) }
+        let retained = try await store.valueThreshold()
+        #expect(settings.threshold == 1_012 && retained == 1_012)
+    }
+
+    @Test func invalidStoredThresholdIsReportedAndCanBeRepairedIndependentlyOfCondition() async throws {
+        let queue = try DatabaseQueue()
+        let store = try AppDatabase(store: queue)
+        try await store.setDefaultCondition(.damaged)
+        try await queue.write { db in
+            try db.execute(sql: "INSERT INTO settings (key, value) VALUES ('valueThreshold', '-99')")
+        }
+        let settings = SettingsModel(preferences: store)
+        await #expect(throws: InventoryError.invalidRecord) { try await settings.loadThreshold() }
+        #expect(settings.thresholdUnavailable)
+        try await settings.load()
+        #expect(settings.defaultCondition == .damaged)
+        try await settings.saveThreshold("24.90")
+        #expect(!settings.thresholdUnavailable && settings.threshold == 2_490)
+    }
+
+    @Test func manualRefreshUsesTheSharedMarketCacheOnceEvenOnAnExpensiveConnection() async throws {
+        let store = try AppDatabase()
+        let id = UUID()
+        let json = CatalogStub.card(id).replacingOccurrences(of: #""usd_foil":"1.30""#, with: #""usd_foil":"13.33""#)
+        let decoder = JSONDecoder()
+        decoder.keyDecodingStrategy = .convertFromSnakeCase
+        let card = try decoder.decode(ScryfallCard.self, from: Data(json.utf8)).printing()
+        let copies = try await store.add(card, finish: .foil, condition: .nearMint, to: .collection, quantity: 4)
+        let removed = try #require(copies.last)
+        _ = try await store.update(removed.id, .delete)
+        let cards = CatalogStub([CatalogStub.list([json])])
+        let rates = CatalogStub([.init(status: 200, body: Data(
+            #"{"date":"2024-01-02","base":"USD","quote":"AUD","rate":1.5}"#.utf8
+        ), retryAfter: nil)])
+        let date = now
+        let services = AppServices(database: store, cards: cards, rates: rates, isExpensive: { true }, now: { date })
+        let settings = SettingsModel(preferences: store)
+        let model = ValueModel(repository: store, valuation: services.valuation, settings: settings)
+        await model.reload()
+        #expect(model.list?.unconfirmed.first?.quantity == 3)
+        let before = await cards.requests
+        #expect(before.isEmpty)
+        await model.refresh()
+        #expect(model.list?.nearMint.first?.total == 6_000)
+        #expect(model.list?.nearMint.first?.value.rate?.source == "Frankfurter (ECB)")
+        #expect(model.list?.nearMint.first?.value.price?.source == "Scryfall")
+        #expect(model.list?.unconfirmed.isEmpty == true)
+        #expect(!model.refreshFailed && !model.refreshing)
+        try await settings.saveThreshold("20.01")
+        await model.reload()
+        #expect(model.list?.nearMint.isEmpty == true)
+        await model.refresh()
+        let requests = await cards.requests
+        let conversions = await rates.requests
+        #expect(requests.count == 1 && conversions.count == 1)
+        #expect(requests.first?.allowsExpensiveNetworkAccess == true)
+        #expect(ValueModel.buylistURL?.absoluteString == "https://www.mtgmate.com.au/buylist/")
+    }
+}
