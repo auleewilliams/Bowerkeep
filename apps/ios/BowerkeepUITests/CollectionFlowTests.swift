@@ -42,12 +42,22 @@ final class CollectionFlowTests: XCTestCase {
         let field = app.textFields["collection.search"]
         tap(field)
         field.typeText("river\n")
-        let row = app.buttons["collection.row.TST.42"].firstMatch
-        expect(row, contains: "River Gate")
-        XCTAssertTrue(row.label.contains("2 copies"))
-        XCTAssertTrue(row.label.contains("Near Mint"))
-        XCTAssertTrue(row.label.contains("Non-foil"))
-        XCTAssertTrue(row.label.contains("Collection"))
+        // The filtered count appears when the list has processed the search.
+        // Check the whole accessible row from that result in a single snapshot.
+        XCTAssertTrue(app.staticTexts["2 matching"].waitForExistence(timeout: 10))
+        let results = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'collection.row.'"))
+        let river = results.matching(NSPredicate(
+            format: "identifier == %@ AND label CONTAINS[c] %@", "collection.row.TST.42", "River Gate"
+        )).firstMatch
+        XCTAssertTrue(river.waitForExistence(timeout: 6))
+        XCTAssertEqual(results.count, 1)
+        let label = try river.snapshot().label
+        XCTAssertTrue(label.contains("River Gate"))
+        XCTAssertTrue(label.contains("2 copies"))
+        XCTAssertTrue(label.contains("TST · 42"))
+        XCTAssertTrue(label.contains("Near Mint"))
+        XCTAssertTrue(label.contains("Non-foil"))
+        XCTAssertTrue(label.contains("Collection"))
         capture(app, "Collection large text")
         tap(app.buttons["collection.settings"])
         XCTAssertTrue(app.buttons["tab.collection"].waitForNonExistence(timeout: 5))
@@ -534,6 +544,12 @@ final class CollectionFlowTests: XCTestCase {
     private func expect(
         _ element: XCUIElement, contains text: String, file: StaticString = #filePath, line: UInt = #line
     ) {
+        // Resolve a newly presented element before inspecting its label. A
+        // synchronous lookup on an absent element can consume the whole wait.
+        guard element.exists || element.waitForExistence(timeout: 10) else {
+            XCTFail("Missing element for expected label: \(text)", file: file, line: line)
+            return
+        }
         let change = expectation(for: NSPredicate(format: "label CONTAINS[c] %@", text), evaluatedWith: element)
         wait(for: [change], timeout: 6)
         XCTAssertTrue(element.label.localizedCaseInsensitiveContains(text), file: file, line: line)
