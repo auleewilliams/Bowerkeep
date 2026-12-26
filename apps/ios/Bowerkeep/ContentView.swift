@@ -13,7 +13,7 @@ struct ContentView: View {
 
     private enum Startup {
         case opening
-        case ready(ScanCameraModel, ScanSessionModel, CollectionModel, AppServices)
+        case ready(ScanCameraModel, ScanSessionModel, CollectionModel, DeckModel, AppServices)
         case failed
     }
 
@@ -26,6 +26,7 @@ struct ContentView: View {
                         let services = try await openServices()
                         guard !Task.isCancelled else { return }
                         let collection = CollectionModel(repository: services.repository, valuation: services.valuation)
+                        let decks = DeckModel(repository: services.repository, valuation: services.valuation)
                         let session = ScanSessionModel(
                             repository: services.repository, recognizer: PrintingResolver(catalog: services.catalog),
                             valuation: services.valuation, preferences: services.preferences
@@ -33,12 +34,12 @@ struct ContentView: View {
                             UINotificationFeedbackGenerator().notificationOccurred(.success)
                             AudioServicesPlaySystemSound(1104)
                         }
-                        startup = .ready(makeCamera(session), session, collection, services)
+                        startup = .ready(makeCamera(session), session, collection, decks, services)
                     } catch {
                         if !Task.isCancelled { startup = .failed }
                     }
                 }
-        case let .ready(model, session, collection, services):
+        case let .ready(model, session, collection, decks, services):
             // Tabs share the same SQLite writer, catalogue and request queue.
             LibraryTabs {
                 CameraFlow(model: model, session: session, catalog: services.catalog, artwork: services.artwork)
@@ -51,12 +52,25 @@ struct ContentView: View {
                 // A still or rate request can outlive the camera tab. Subscribe only
                 // while browsing so ordinary scans never reload the whole collection.
                 .onAppear { session.inventoryObserver = collection }
-                .onDisappear { session.inventoryObserver = nil }
+                .onDisappear {
+                    if session.inventoryObserver === collection { session.inventoryObserver = nil }
+                }
+            } decks: {
+                DeckScreen(model: decks, scan: session)
+                    .onAppear {
+                        session.inventoryObserver = decks
+                        collection.inventoryObserver = decks
+                    }
+                    .onDisappear {
+                        if session.inventoryObserver === decks { session.inventoryObserver = nil }
+                        if collection.inventoryObserver === decks { collection.inventoryObserver = nil }
+                    }
             }
             .task {
                 #if !targetEnvironment(simulator)
                 guard !DeviceAuthorization.isTestLaunch(ProcessInfo.processInfo.environment) else { return }
                 await services.refreshOnLaunch(updating: collection)
+                if session.inventoryObserver === decks { await decks.reloadValues() }
                 #endif
             }
         case .failed:

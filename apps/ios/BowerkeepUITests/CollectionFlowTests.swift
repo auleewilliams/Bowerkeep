@@ -20,43 +20,12 @@ final class CollectionFlowTests: XCTestCase {
             "-AppleLanguages", "(en)", "-AppleLocale", "en_AU",
             populated ? "-BowerkeepExampleCollection" : "-BowerkeepExampleDeck"
         ]
-        app.launch()
-        // launch() otherwise tries to terminate the previous test's foreground
-        // process, even when that test stopped partway through navigation.
-        addTeardownBlock { @MainActor in
-            Self.close(app)
-        }
+        InventoryTestApp.launch(app, in: self)
         let tab = app.buttons["tab.collection"]
         let collection = try XCTUnwrap(tab.waitForExistence(timeout: 10) ? tab : nil, "Missing Collection tab")
         XCTAssertEqual(collection.label, "Collection")
         collection.tap()
         return app
-    }
-
-    @MainActor
-    private static func close(_ app: XCUIApplication) {
-        let wasForeground = app.state == .runningForeground
-        if wasForeground {
-            XCUIDevice.shared.press(.home)
-            // On a busy simulator XCTest can still report foreground after
-            // SpringBoard appears. Observe both background states as it settles.
-            let deadline = ContinuousClock.now + .seconds(45)
-            while app.state == .runningForeground && ContinuousClock.now < deadline {
-                _ = app.wait(for: .runningBackground, timeout: 1)
-            }
-        }
-        // Reap this process before reporting a failure. Otherwise a failed
-        // assertion aborts teardown and the next test inherits a live app.
-        let background = app.state
-        if background != .notRunning { app.terminate() }
-        let terminated = app.wait(for: .notRunning, timeout: 15)
-        if wasForeground {
-            XCTAssertTrue(
-                background == .runningBackground || background == .runningBackgroundSuspended,
-                "Unexpected state after Home: \(background.rawValue)"
-            )
-        }
-        XCTAssertTrue(terminated)
     }
 
     @MainActor
@@ -73,12 +42,22 @@ final class CollectionFlowTests: XCTestCase {
         let field = app.textFields["collection.search"]
         tap(field)
         field.typeText("river\n")
-        let row = app.buttons["collection.row.TST.42"].firstMatch
-        expect(row, contains: "River Gate")
-        XCTAssertTrue(row.label.contains("2 copies"))
-        XCTAssertTrue(row.label.contains("Near Mint"))
-        XCTAssertTrue(row.label.contains("Non-foil"))
-        XCTAssertTrue(row.label.contains("Collection"))
+        // The filtered count appears when the list has processed the search.
+        // Check the whole accessible row from that result in a single snapshot.
+        XCTAssertTrue(app.staticTexts["2 matching"].waitForExistence(timeout: 10))
+        let results = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'collection.row.'"))
+        let river = results.matching(NSPredicate(
+            format: "identifier == %@ AND label CONTAINS[c] %@", "collection.row.TST.42", "River Gate"
+        )).firstMatch
+        XCTAssertTrue(river.waitForExistence(timeout: 6))
+        XCTAssertEqual(results.count, 1)
+        let label = try river.snapshot().label
+        XCTAssertTrue(label.contains("River Gate"))
+        XCTAssertTrue(label.contains("2 copies"))
+        XCTAssertTrue(label.contains("TST · 42"))
+        XCTAssertTrue(label.contains("Near Mint"))
+        XCTAssertTrue(label.contains("Non-foil"))
+        XCTAssertTrue(label.contains("Collection"))
         capture(app, "Collection large text")
         tap(app.buttons["collection.settings"])
         XCTAssertTrue(app.buttons["tab.collection"].waitForNonExistence(timeout: 5))
@@ -223,12 +202,25 @@ final class CollectionFlowTests: XCTestCase {
         XCTAssertTrue(chosen.label.contains(shortID))
         XCTAssertFalse(first.label.contains(shortID))
         tap(chosen)
-        expect(app.staticTexts["entry.edition"], contains: shortID)
+        let entry = app.staticTexts["entry.edition"]
+        expect(entry, contains: shortID)
+        let confirmed = try entry.snapshot().label
+        XCTAssertEqual(confirmed, "1999 · Frame 1997 · \(shortID)")
         tap(app.buttons["entry.save"])
         let row = app.buttons["collection.row.WLD.74"]
         expect(row, contains: "1 copy")
         tap(row)
-        expect(app.staticTexts["detail.edition"], contains: shortID)
+
+        // Wait for navigation before querying the edition. Resolve the
+        // identifier and complete label in one accessibility tree traversal.
+        XCTAssertTrue(app.buttons["detail.back"].waitForExistence(timeout: 10))
+        let edition = app.staticTexts.matching(NSPredicate(
+            format: "identifier == %@ AND label == %@", "detail.edition", confirmed
+        )).firstMatch
+        XCTAssertTrue(edition.waitForExistence(timeout: 6))
+        let saved = try edition.snapshot()
+        XCTAssertTrue(saved.label.localizedCaseInsensitiveContains(shortID))
+        XCTAssertEqual(saved.label, confirmed)
     }
 
     @MainActor
@@ -454,7 +446,7 @@ final class CollectionFlowTests: XCTestCase {
             let app = try launch(populated: true, arguments: ["-BowerkeepFixedRateDay"], zone: zone)
             tap(app.buttons["collection.row.TST.42"].firstMatch)
             expect(app.staticTexts["detail.rate"], contains: "2024-01-02")
-            Self.close(app)
+            InventoryTestApp.close(app)
         }
     }
 
@@ -552,6 +544,12 @@ final class CollectionFlowTests: XCTestCase {
     private func expect(
         _ element: XCUIElement, contains text: String, file: StaticString = #filePath, line: UInt = #line
     ) {
+        // Resolve a newly presented element before inspecting its label. A
+        // synchronous lookup on an absent element can consume the whole wait.
+        guard element.exists || element.waitForExistence(timeout: 10) else {
+            XCTFail("Missing element for expected label: \(text)", file: file, line: line)
+            return
+        }
         let change = expectation(for: NSPredicate(format: "label CONTAINS[c] %@", text), evaluatedWith: element)
         wait(for: [change], timeout: 6)
         XCTAssertTrue(element.label.localizedCaseInsensitiveContains(text), file: file, line: line)

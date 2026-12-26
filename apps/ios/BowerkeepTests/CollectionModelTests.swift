@@ -889,6 +889,50 @@ extension CollectionModelTests {
         #expect(model.copyCount == 1)
     }
 
+    @Test func openingDecksDuringAMoveReceivesTheFinalAllocation() async throws {
+        let store = try AppDatabase()
+        let deck = try await store.createDeck(named: "Evening")
+        let copies = try await store.add(.fixture(), finish: .foil, condition: .played, to: .collection, quantity: 1)
+        let copy = try #require(copies.first)
+        let repository = SplitReadRepository(store: store, deckID: deck.id)
+        let collection = CollectionModel(repository: repository)
+        let decks = DeckModel(repository: store)
+        let pause = await repository.holdNextUpdate()
+        let move = Task { try await collection.move(copy, to: .deck(deck.id)) }
+        await pause.waitUntilStarted()
+        collection.inventoryObserver = decks
+        await decks.reload()
+        #expect(decks.available.map(\.id) == [copy.id])
+        pause.resume()
+        let moved = try await move.value
+        #expect(decks.available.isEmpty)
+        #expect(decks.deck(deck.id)?.cards.map(\.copy) == [moved])
+    }
+
+    @Test func openingDecksDuringUndoRestoresTheCommanderAndRemovesTheLooseCopy() async throws {
+        let store = try AppDatabase()
+        let deck = try await store.createDeck(named: "Evening")
+        let copies = try await store.add(.fixture(), finish: .foil, condition: .played, to: .deck(deck.id), quantity: 1)
+        let original = try #require(copies.first)
+        let commander = try await store.update(original.id, .commander(true))
+        let repository = SplitReadRepository(store: store, deckID: deck.id)
+        let collection = CollectionModel(repository: repository)
+        let decks = DeckModel(repository: store)
+        let loose = try await collection.move(commander, to: .collection)
+        let pause = await repository.holdNextUpdate()
+        let undo = Task { try await collection.undoMove() }
+        await pause.waitUntilStarted()
+        collection.inventoryObserver = decks
+        await decks.reload()
+        #expect(decks.available.map(\.copy) == [loose])
+        pause.resume()
+        let restored = try await undo.value
+        #expect(restored?.isCommander == true)
+        #expect(decks.available.isEmpty)
+        #expect(decks.deck(deck.id)?.cards.first?.copy == restored)
+        #expect(decks.deck(deck.id)?.commanderCount == 1)
+    }
+
     @Test func aRejectedDestinationCannotConsumeUndoForThePreviousMove() async throws {
         let store = try AppDatabase()
         let available = try await store.createDeck(named: "Morning mist")

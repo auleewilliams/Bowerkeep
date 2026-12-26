@@ -11,8 +11,7 @@ final class CollectionCSVFlowTests: XCTestCase {
             "-BowerkeepSimulatedScanner", "-BowerkeepTestCatalogue", "-BowerkeepExampleCollection",
             "-AppleLanguages", "(en)", "-AppleLocale", "en_AU"
         ]
-        app.launch()
-        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 15))
+        InventoryTestApp.launch(app, in: self)
         let collection = app.buttons["tab.collection"]
         XCTAssertTrue(collection.waitForExistence(timeout: 10))
         collection.tap()
