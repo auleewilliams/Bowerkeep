@@ -451,6 +451,24 @@ struct BackupTests {
         #expect(copies.count == 2)
     }
 
+    @Test func inspectionRejectsNonRegularDocumentsAndLeavesTheOriginalIntact() async throws {
+        let files = try Files()
+        defer { files.cleanUp() }
+        let store = try AppDatabase(url: files.live, exportDirectory: files.root)
+        let manager = FileManager.default
+        let original = try await store.createBackup()
+        let before = try Data(contentsOf: original)
+        let directory = files.root.appending(path: "Folder.bowerkeep")
+        try manager.createDirectory(at: directory, withIntermediateDirectories: false)
+        try manager.createSymbolicLink(at: files.incoming, withDestinationURL: original)
+        for url in [directory, files.incoming] {
+            await #expect(throws: (any Error).self) { try await store.inspect(url) }
+        }
+        #expect(try Data(contentsOf: original) == before)
+        let report = try await store.inspect(original)
+        #expect(report.copies == 0)
+    }
+
     @Test func aReadOnlyDocumentProducesAWritableCollectionWithoutModifyingTheSource() async throws {
         let files = try Files()
         defer { files.cleanUp() }
@@ -617,5 +635,102 @@ extension BackupTests {
         let moved = try await repository.update(reviewed.id, .move(.collection))
         #expect(moved.id == reviewed.id)
         #expect(moved.location == .collection)
+    }
+}
+
+private actor SuspendedBackupResponse: HTTPTransport {
+    private let started = AsyncStream<Void>.makeStream()
+    private let released = AsyncStream<Void>.makeStream()
+    private let response: HTTPResponse
+    private let next: HTTPResponse
+    private var requested = false
+
+    init(_ response: HTTPResponse, next: HTTPResponse) {
+        self.response = response
+        self.next = next
+    }
+
+    func send(_ request: URLRequest) async throws -> HTTPResponse {
+        if requested { return next }
+        requested = true
+        started.continuation.finish()
+        for await _ in released.stream {}
+        return response
+    }
+
+    func waitUntilRequested() async {
+        for await _ in started.stream {}
+    }
+
+    func resume() { released.continuation.finish() }
+
+    func unblock() {
+        started.continuation.finish()
+        resume()
+    }
+}
+
+extension BackupTests {
+    @Test(arguments: ["exact", "fuzzy", "editions", "batch", "price", "rate"])
+    func responsesRequestedBeforeRestoreCannotChangeTheReplacement(operation: String) async throws {
+        let files = try Files()
+        defer { files.cleanUp() }
+        let store = try AppDatabase(url: files.live, exportDirectory: files.root)
+        let original = try await store.createBackup()
+        let expected = try snapshot(original)
+        let date = Date(timeIntervalSince1970: 1_704_196_800)
+        let id = UUID()
+        let json = CatalogStub.card(id)
+        let decoder = JSONDecoder()
+        decoder.keyDecodingStrategy = .convertFromSnakeCase
+        let card = try decoder.decode(ScryfallCard.self, from: Data(json.utf8)).printing()
+        let rate = CatalogStub.reply(#"{"date":"2024-01-02","base":"USD","quote":"AUD","rate":1.5}"#)
+        let response: HTTPResponse
+        switch operation {
+        case "rate": response = rate
+        case "exact", "fuzzy": response = CatalogStub.reply(json)
+        case "editions":
+            response = CatalogStub.reply(#"{"object":"list","has_more":false,"total_cards":1,"data":[\#(json)]}"#)
+        default: response = CatalogStub.list([json])
+        }
+        let held = SuspendedBackupResponse(response, next: CatalogStub.reply(json))
+        let rateTransport: any HTTPTransport = operation == "rate" ? held : CatalogStub([rate])
+        let services = AppServices(
+            database: store, cards: held, rates: rateTransport,
+            isExpensive: { false }, now: { date }
+        )
+        if operation == "price" || operation == "rate" {
+            _ = try await store.add(card, finish: .foil, condition: .played, to: .collection, quantity: 1)
+            if operation == "rate" {
+                let quote = PriceRecord(printingID: id, finish: .foil, usdMinorUnits: 500,
+                                        retrievedAt: date, source: "Fixture")
+                try await store.cachePrintings([card], alias: nil, at: date, prices: [quote])
+            }
+        }
+        let report = try await store.inspect(original)
+        let watchdog = Task {
+            try await Task.sleep(for: .seconds(15))
+            Issue.record("Timed out waiting for the scripted response")
+            await held.unblock()
+        }
+        defer { watchdog.cancel() }
+        let pending = Task {
+            switch operation {
+            case "exact": _ = try? await services.catalog.exact(setCode: "TST", collectorNumber: "42a")
+            case "fuzzy": _ = try? await services.catalog.fuzzy(name: "Dawn and Dusk")
+            case "editions": _ = try? await services.catalog.allPrintings(of: card)
+            case "batch": _ = try? await services.catalog.batch(ids: [id])
+            default: _ = try? await services.valuation.refresh(.manual)
+            }
+        }
+        await held.waitUntilRequested()
+        try await store.restore(report)
+        await held.resume()
+        await pending.value
+        #expect(try snapshot(files.live) == expected)
+        // The shared services can still fetch results requested after replacement.
+        _ = try await services.catalog.exact(setCode: "TST", collectorNumber: "42a")
+        let saved = try await store.cachedPrintings(for: .ids([id]))
+        #expect(saved.map(\.printing.id) == [id])
     }
 }

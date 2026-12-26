@@ -264,6 +264,62 @@ struct BackupModelTests {
         #expect(after.count == 2)
     }
 
+    @Test func openingADocumentBeforeSettingsLoadsKeepsTheReceiptAfterCancellation() async throws {
+        let folder = try Folder()
+        defer { folder.remove() }
+        let store = try AppDatabase(url: folder.live, exportDirectory: folder.url)
+        let previous = try await store.createBackup()
+        let receipt = try await store.finishSharing(previous, completed: true)
+        #expect(receipt != nil)
+        let file = try await store.createBackup()
+        let model = BackupModel(service: store)
+        await model.inspect(file)
+        let details = try #require(model.inspection)
+        await model.cancel(details)
+        #expect(model.lastBackup == receipt)
+    }
+
+    @Test func lateActivityCallbacksCannotCancelOrRecordADifferentShare() async throws {
+        let folder = try Folder()
+        defer { folder.remove() }
+        let store = try AppDatabase(url: folder.live, exportDirectory: folder.url)
+        let model = BackupModel(service: store)
+        await model.create()
+        let old = try #require(model.exportURL)
+        await model.finishSharing(old, completed: false)
+        await model.create()
+        let current = try #require(model.exportURL)
+        await model.finishSharing(old, completed: true)
+        #expect(model.exportURL == current && model.lastBackup == nil)
+        #expect(FileManager.default.fileExists(atPath: current.path))
+        await model.finishSharing(current, completed: true)
+        let receipt = try #require(model.lastBackup)
+        await model.finishSharing(current, completed: false)
+        #expect(model.exportURL == nil && model.lastBackup == receipt)
+        let saved = try await store.lastBackup()
+        #expect(saved == receipt)
+    }
+
+    @Test(arguments: [false, true])
+    func aSecondAcceptedDocumentWhileInspectingAlwaysGetsANewReview(sameURL: Bool) async throws {
+        let folder = try Folder()
+        defer { folder.remove() }
+        let first = folder.url.appending(path: "First.bowerkeep")
+        let second = sameURL ? first : folder.url.appending(path: "Second.bowerkeep")
+        let service = HeldInspection()
+        let model = BackupModel(service: service)
+        let initial = Task { await model.inspect(first) }
+        await service.waitUntilStarted()
+        await model.inspect(second)
+        await service.resume()
+        await initial.value
+        let received = await service.documents
+        #expect(received == [first, second])
+        let removed = await service.removed
+        #expect(removed.map(\.copies) == [1])
+        #expect(model.inspection?.copies == 2 && !model.busy)
+    }
+
     @Test func aPendingFinishOrDeferredReadingCannotBeSilentlyDiscardedByRestore() async throws {
         let store = try AppDatabase()
         let catalog = SessionCatalog()
@@ -290,4 +346,29 @@ struct BackupModelTests {
         await scan.chooseFinish(.foil)
         #expect(scan.unresolvedCount == 0 && scan.count == 1)
     }
+}
+
+private actor HeldInspection: BackupService {
+    private let started = AsyncStream<Void>.makeStream()
+    private let released = AsyncStream<Void>.makeStream()
+    private(set) var documents: [URL] = []
+    private(set) var removed: [BackupInspection] = []
+
+    func waitUntilStarted() async { for await _ in started.stream {} }
+    func resume() { released.continuation.finish() }
+
+    func inspect(_ url: URL) async throws -> BackupInspection {
+        documents.append(url)
+        if documents.count == 1 {
+            started.continuation.finish()
+            for await _ in released.stream {}
+        }
+        return BackupInspection(id: UUID(), schemaVersion: 1, copies: documents.count, decks: 0)
+    }
+
+    func discardInspection(_ inspection: BackupInspection) { removed.append(inspection) }
+    func createBackup() throws -> URL { throw InventoryError.invalidRecord }
+    func finishSharing(_ url: URL, completed: Bool) -> BackupReceipt? { nil }
+    func lastBackup() -> BackupReceipt? { nil }
+    func restore(_ inspection: BackupInspection) throws { throw InventoryError.invalidRecord }
 }
