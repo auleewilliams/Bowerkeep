@@ -74,6 +74,11 @@ struct MarketSnapshot: Sendable {
     var priceProblems: [PriceKey: MarketProblem] = [:]
     var rateProblem: MarketProblem?
 
+    /// Age the existing inputs even when the local store is unavailable.
+    func evaluated(at date: Date) -> Self {
+        Self(prices: prices, rate: rate, asOf: date, priceProblems: priceProblems, rateProblem: rateProblem)
+    }
+
     func value(for printingID: UUID, finish: CardFinish) -> IndicativeValue {
         let key = PriceKey(printingID: printingID, finish: finish)
         let price = prices[key]

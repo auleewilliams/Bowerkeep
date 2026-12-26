@@ -330,6 +330,9 @@ final class ScanSessionModel {
             reading.reviewed = true
             if reading.candidates.isEmpty { reading.candidates = review.candidates.map(\.id) }
             choice = Choice(reading: reading, decision: decision)
+            // The catalogue can update an owned printing's price even when
+            // this capture still needs an explicit choice.
+            await inventoryObserver?.reloadValues()
         case let .chooseFinish(printing, _):
             reading.reviewed = true
             if reading.candidates.isEmpty { reading.candidates = [printing.id] }
@@ -507,6 +510,7 @@ final class ScanSessionModel {
         let end = max(startedAt, Date.now)
         do {
             if recorded { try await repository.endScan(sessionID, at: end) }
+            prices.updateAge(at: .now)
             endedAt = end
             undoAvailable = false
         } catch {

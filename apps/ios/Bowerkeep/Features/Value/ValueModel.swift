@@ -32,10 +32,7 @@ final class ValueModel: ScanInventoryObserver {
     /// rows. A threshold change or an expiry never requires a network request.
     func updateAge(at date: Date) {
         guard let quotes else { return }
-        let market = MarketSnapshot(
-            prices: quotes.prices, rate: quotes.rate, asOf: date,
-            priceProblems: quotes.priceProblems, rateProblem: quotes.rateProblem
-        )
+        let market = quotes.evaluated(at: date)
         self.quotes = market
         list = ValueList(groups: inventory, market: market, threshold: settings.threshold)
     }

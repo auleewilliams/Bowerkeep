@@ -11,6 +11,7 @@ final class ScanPrices {
     @ObservationIgnored private var generation = UUID()
     @ObservationIgnored private var order = 0
     @ObservationIgnored private var marketOrder = 0
+    @ObservationIgnored private var rateReadBarrier = 0
     @ObservationIgnored private var quoteOrder: [UUID: Int] = [:]
     @ObservationIgnored private(set) var pending: [UUID: Task<Void, Never>] = [:]
 
@@ -39,8 +40,14 @@ final class ScanPrices {
         pending[id] = Task { [weak self, valuation] in
             let updated = try? await valuation.refresh(.automatic, for: [id])
             guard let self, generation == token, !Task.isCancelled else { return }
-            // Keep any successful quote even if a follow-up read fails.
-            if let updated { publish(updated, for: [id], request: request) }
+            if let updated {
+                // Respect newer results already displayed, but discard local
+                // reads still carrying the pre-commit price or exchange rate.
+                // Another printing's pending refresh may still supply a newer rate.
+                publish(updated, for: [id], request: request)
+                quoteOrder[id] = order
+                rateReadBarrier = order
+            }
             // A read started during the refresh can still be holding an old
             // price. Read again after the commit so that result cannot win.
             // A failed refresh may also have committed part of its work.
@@ -52,7 +59,13 @@ final class ScanPrices {
     }
 
     func reloadCached() async {
+        updateAge(at: .now)
         await read(Set(quoteOrder.keys))
+    }
+
+    func updateAge(at date: Date) {
+        guard let latestMarket else { return }
+        self.latestMarket = latestMarket.evaluated(at: date)
     }
 
     private func read(_ ids: Set<UUID>) async {
@@ -60,7 +73,7 @@ final class ScanPrices {
         let token = generation
         let request = nextOrder()
         guard let market = try? await valuation.cached(for: ids), generation == token else { return }
-        publish(market, for: ids, request: request)
+        publish(market, for: ids, request: request, includeRate: request > rateReadBarrier)
     }
 
     private func nextOrder() -> Int {
@@ -70,8 +83,8 @@ final class ScanPrices {
 
     /// Wall-clock timestamps may tie or go backwards. For each printing and
     /// the shared rate, keep the newest successful read in this session.
-    private func publish(_ market: MarketSnapshot, for ids: Set<UUID>, request: Int) {
-        if request > marketOrder {
+    private func publish(_ market: MarketSnapshot, for ids: Set<UUID>, request: Int, includeRate: Bool = true) {
+        if includeRate, request > marketOrder {
             latestMarket = market
             marketOrder = request
         }
@@ -89,6 +102,7 @@ final class ScanPrices {
         quoteOrder.removeAll()
         latestMarket = nil
         marketOrder = 0
+        rateReadBarrier = 0
         order = 0
     }
 }
