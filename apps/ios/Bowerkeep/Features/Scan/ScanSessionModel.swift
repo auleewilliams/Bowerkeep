@@ -244,10 +244,12 @@ final class ScanSessionModel {
         do {
             let destinations = try await repository.decks(includeDeleted: false)
             guard request == preparationID, !Task.isCancelled else { return }
-            let preferred = try await preferences?.defaultCondition() ?? .nearMint
-            guard request == preparationID, !Task.isCancelled else { return }
+            // An active session keeps its chosen condition on a failed preference
+            // read. Its destination must still show the current name for that ID.
             decks = destinations
             deckNames = Deck.labels(for: destinations)
+            let preferred = try await preferences?.defaultCondition() ?? .nearMint
+            guard request == preparationID, !Task.isCancelled else { return }
             savedCondition = preferred
             prepared = true
             if canConfigure && !configured && manualSearch == nil { condition = preferred }

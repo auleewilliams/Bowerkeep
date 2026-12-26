@@ -67,9 +67,15 @@ final class DeckFlowTests: XCTestCase {
             check(loose.firstMatch, label: "Near Mint")
             XCTAssertEqual(loose.count, 2 - index)
             if index == 0 { capture(app, "Choose a physical copy") }
-            tap(loose.firstMatch)
+            let selected = loose.firstMatch
+            let identity = selected.label
+            XCTAssertTrue(identity.contains("Copy "))
+            tap(selected)
             tap(app.buttons["deck.confirmMove"])
             check(app.staticTexts["deck.count"], label: "\(index + 3) physical cards")
+            let moved = app.buttons.matching(identifier: "deck.card.TST.42")
+            XCTAssertEqual(moved.count, index + 1)
+            XCTAssertEqual(moved.matching(NSPredicate(format: "label == %@", identity)).count, 1)
         }
         check(app.staticTexts["deck.warning"], label: "96 short of 100")
         check(app.staticTexts["deck.warning"], label: "River Gate ×2")
