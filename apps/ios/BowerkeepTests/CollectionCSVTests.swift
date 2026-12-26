@@ -1,4 +1,5 @@
 import Foundation
+import GRDB
 import TabularData
 import Testing
 @testable import Bowerkeep
@@ -134,6 +135,35 @@ struct CollectionCSVTests {
         }
         let collection = rows.filter { $0["location_type"] == "collection" }
         #expect(collection.map { $0["deck_number"] ?? "missing" } == [""])
+    }
+
+    @Test func aRejectedMoveLeavesAllFiftyCopiesInTheExportedCollectionGroup() async throws {
+        let services = try await ExampleCollection.open(arguments: [
+            "-BowerkeepExampleCollection", "-BowerkeepRejectMove"
+        ])
+        let store = services.repository
+        let initial = try await report(services.csv)
+        let groups = try await store.groups(matching: .init())
+        let river = try #require(groups.first { $0.printing.name == "River Gate" })
+        let copies = try await store.copies(of: river.printing.id, includeDeleted: false)
+        try #require(copies.count == 50)
+        let copy = try #require(copies.first)
+        let decks = try await store.decks(includeDeleted: false)
+        let deck = try #require(decks.first { $0.name == "Morning mist" })
+        await #expect(throws: DatabaseError.self) {
+            try await store.update(copy.id, .move(.deck(deck.id)))
+        }
+
+        let exported = try await report(services.csv)
+        #expect(exported == initial)
+        let rows = try read(exported)
+        let matches = rows.filter { $0["scryfall_id"] == river.printing.id.uuidString.lowercased() }
+        #expect(matches.count == 1)
+        #expect(matches.first?["quantity"] == "50")
+        #expect(matches.first?["location_type"] == "collection")
+        #expect(rows.compactMap { $0["quantity"].flatMap(Int.init) }.reduce(0, +) == 63)
+        let retained = try await store.copies(of: river.printing.id, includeDeleted: false)
+        #expect(retained == copies)
     }
 
     @Test func groupedQuantitiesReconcileAcrossTenThousandCopiesMovesAndTombstones() async throws {
