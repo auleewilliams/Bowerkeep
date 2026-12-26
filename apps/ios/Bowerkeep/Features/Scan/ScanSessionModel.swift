@@ -314,9 +314,11 @@ final class ScanSessionModel {
     /// Freeze the destination while the repository closes its session and
     /// returns the cards in one transaction. A failure leaves Undo available.
     func removingDeck(_ id: UUID, perform remove: @MainActor (UUID?) async throws -> Void) async throws {
+        // A retired scanner can still have the same deck IDs as the import.
+        guard !ending else { throw DeckError.pendingScan }
         let current = destination == .deck(id)
         if current {
-            guard !busy, !ending, manualSearch == nil, choice == nil, deferred.isEmpty, queue.isEmpty else {
+            guard !busy, manualSearch == nil, choice == nil, deferred.isEmpty, queue.isEmpty else {
                 throw DeckError.pendingScan
             }
             busy = true

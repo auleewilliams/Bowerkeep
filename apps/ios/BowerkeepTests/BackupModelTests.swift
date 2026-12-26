@@ -264,6 +264,75 @@ struct BackupModelTests {
         #expect(after.count == 2)
     }
 
+    @Test func restoringPausesInventoryEditsAndFailureAllowsThemAgain() async throws {
+        let store = try AppDatabase()
+        let services = AppServices(database: store, cards: CatalogStub(), rates: CatalogStub())
+        let scan = ScanSessionModel(
+            repository: store, recognizer: PrintingResolver(catalog: SessionCatalog()), valuation: services.valuation
+        )
+        let collection = CollectionModel(repository: store)
+        let decks = DeckModel(repository: store)
+        let settings = SettingsModel(preferences: store)
+        let card = CardPrinting.fixture()
+        let copies = try await collection.add(card, finish: .foil, condition: .played, to: .collection, quantity: 1)
+        let copy = try #require(copies.first)
+        let failed = await scan.replacingCollection {
+            await #expect(throws: CancellationError.self) { try await collection.delete(copy) }
+            await #expect(throws: CancellationError.self) { _ = try await decks.create("Blocked") }
+            await #expect(throws: CancellationError.self) { try await settings.setDefaultCondition(.damaged) }
+            return false
+        }
+        #expect(!failed && scan.canReplaceCollection)
+        let retained = try await store.copies(of: card.id, includeDeleted: false)
+        let destinations = try await store.decks(includeDeleted: false)
+        let condition = try await store.defaultCondition()
+        try #require(retained == [copy] && destinations.isEmpty && condition == .nearMint)
+        try await settings.setDefaultCondition(.played)
+        let deck = try await decks.create("After failure")
+        let moved = try await collection.move(copy, to: .deck(deck.id))
+        #expect(moved.location == .deck(deck.id))
+        #expect(try await store.defaultCondition() == .played)
+    }
+
+    @Test func oldEditsCannotChangeAnImportedCollectionWithIdenticalIDsAndRevisions() async throws {
+        let folder = try Folder()
+        defer { folder.remove() }
+        let store = try AppDatabase(url: folder.live, exportDirectory: folder.url)
+        let services = AppServices(database: store, cards: CatalogStub(), rates: CatalogStub())
+        let scan = ScanSessionModel(
+            repository: store, recognizer: PrintingResolver(catalog: SessionCatalog()), valuation: services.valuation
+        )
+        let collection = CollectionModel(repository: store)
+        let decks = DeckModel(repository: store)
+        let settings = SettingsModel(preferences: store)
+        let deck = try await decks.create("Winter")
+        let card = CardPrinting.fixture()
+        let copies = try await collection.add(card, finish: .foil, condition: .played, to: .collection, quantity: 1)
+        let original = try #require(copies.first)
+        let moved = try await collection.move(original, to: .deck(deck.id))
+        try #require(collection.canUndoMove(for: moved))
+
+        try await settings.setDefaultCondition(.played)
+        let backup = BackupModel(service: store)
+        await backup.inspect(try await store.createBackup())
+        let report = try #require(backup.inspection)
+        let restored = await scan.replacingCollection { await backup.confirm(report) }
+        try #require(restored)
+        #expect(!collection.canUndoMove && !collection.canUndoMove(for: moved))
+        await #expect(throws: CancellationError.self) { _ = try await collection.undoMove() }
+        await #expect(throws: CancellationError.self) { _ = try await decks.rename(deck, to: "Late edit") }
+        await #expect(throws: CancellationError.self) { try await settings.setDefaultCondition(.nearMint) }
+        let retained = try await store.copies(of: card.id, includeDeleted: false)
+        let locations = try await store.decks(includeDeleted: false)
+        let condition = try await store.defaultCondition()
+        #expect(retained == [moved])
+        #expect(locations == [deck])
+        #expect(condition == .played)
+        let fresh = CollectionModel(repository: store)
+        let returned = try await fresh.move(moved, to: .collection)
+        #expect(returned.id == original.id && returned.location == .collection)
+    }
+
     @Test func aRetiredScannerCannotAuthorizeDeletingAnUnrelatedRestoredDeck() async throws {
         let folder = try Folder()
         defer { folder.remove() }

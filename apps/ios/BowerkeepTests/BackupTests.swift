@@ -631,6 +631,49 @@ struct BackupTests {
         #expect(saved.contains(another))
     }
 
+    @Test(arguments: RollbackDamage.allCases, [true, false])
+    func aDamagedPendingRollbackCannotReplaceTheLastEdits(
+        _ damage: RollbackDamage, interrupt: Bool
+    ) async throws {
+        let files = try Files()
+        defer { files.cleanUp() }
+        let interrupted = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: interrupted) }
+        try await populate(files.live)
+        try await populate(files.incoming)
+        let store = try AppDatabase(url: files.live, backupCheckpoint: { step in
+            guard step == .afterInstall else { return }
+            let pending = files.live.appendingPathExtension("restore-pending")
+            switch damage {
+            case .changedDeck:
+                let changed = try DatabaseQueue(path: pending.path)
+                defer { try? changed.close() }
+                try changed.write { db in
+                    try db.execute(sql: "UPDATE decks SET name = 'Changed rollback' WHERE deletedAt IS NULL")
+                }
+            case .truncated:
+                try Data("incomplete".utf8).write(to: pending)
+            }
+            // Independently reopen the exact state that a terminated process left on disk.
+            try FileManager.default.copyItem(at: files.root, to: interrupted)
+            if interrupt { throw Interruption.simulated }
+        })
+        let report = try await store.inspect(files.incoming)
+        let edit = try await store.createDeck(named: "After inspection")
+        let original = try snapshot(files.live)
+        await #expect(throws: (any Error).self) { try await store.restore(report) }
+
+        let path = interrupted.appending(path: files.live.lastPathComponent)
+        let recovered = try AppDatabase(url: path)
+        #expect(try snapshot(path) == original)
+        _ = try await recovered.createDeck(named: "Writable after relaunch")
+        try #require(try snapshot(files.live) == original)
+        let another = try await store.createDeck(named: "Still writable")
+        let reopened = try AppDatabase(url: files.live)
+        let decks = try await reopened.decks(includeDeleted: false)
+        #expect(decks.contains(edit) && decks.contains(another))
+    }
+
     @Test func discardedInspectionsDeleteTheirPrivateCopyAndCannotBeConfirmed() async throws {
         let files = try Files()
         defer { files.cleanUp() }

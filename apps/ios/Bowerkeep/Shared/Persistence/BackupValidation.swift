@@ -44,7 +44,7 @@ struct BackupContents: Equatable, Sendable {
                   try Row.fetchOne(db, sql: "PRAGMA foreign_key_check") == nil else {
                 throw InventoryError.invalidRecord
             }
-            try checkInventory(db, importingAt: date)
+            try checkInventory(db, version: version, importingAt: date)
             guard let copies = try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM copies WHERE deletedAt IS NULL"),
                   let decks = try Int.fetchOne(db, sql: "SELECT COUNT(*) FROM decks WHERE deletedAt IS NULL") else {
                 throw InventoryError.invalidRecord
@@ -60,9 +60,49 @@ struct BackupContents: Equatable, Sendable {
             """).map { Array($0.databaseValues) }
     }
 
-    private static func checkInventory(_ db: Database, importingAt date: Date?) throws {
-        _ = try AppDatabase.backupReceipt(in: db)
+    // SQLite REAL can hold infinities and dates outside the range used by
+    // Foundation formatting and expiry timers. Allow both distant endpoints
+    // so a changed device clock never prevents recovery of a local snapshot.
+    private static let supportedDates = Date.distantPast...Date.distantFuture
+
+    private static func checkDates(_ db: Database, version: Int) throws {
+        let sync = ["createdAt", "modifiedAt", "deletedAt"]
+        var dates = [
+            "copies": sync, "decks": sync,
+            "scanSessions": sync + ["startedAt", "endedAt"],
+            "recognitionEvents": sync + ["recordedAt"],
+            "printings": ["cachedAt"], "prices": ["retrievedAt"]
+        ]
+        if version >= 3 { dates["catalogAliases"] = ["cachedAt"] }
+        if version >= 4 { dates["printingSearches"] = ["cachedAt"] }
+        let bounds: StatementArguments = [
+            "earliest": supportedDates.lowerBound.timeIntervalSinceReferenceDate,
+            "latest": supportedDates.upperBound.timeIntervalSinceReferenceDate
+        ]
+        // Only fixed schema names enter the query. NULL is valid for an open
+        // session, a live record or an uncached printing.
+        for (table, columns) in dates {
+            let invalid = columns.map { "\($0) NOT BETWEEN :earliest AND :latest" }.joined(separator: " OR ")
+            let sql = "SELECT 1 FROM \(table) WHERE \(invalid) LIMIT 1"
+            guard try Row.fetchOne(db, sql: sql, arguments: bounds) == nil else {
+                throw InventoryError.invalidRecord
+            }
+        }
+    }
+
+    private static func checkInventory(_ db: Database, version: Int, importingAt date: Date?) throws {
+        try checkDates(db, version: version)
+        if let receipt = try AppDatabase.backupReceipt(in: db), !supportedDates.contains(receipt.createdAt) {
+            throw InventoryError.invalidRecord
+        }
         _ = try AppDatabase.defaultCondition(in: db)
+        // SQLite's trim constraint covers ASCII. Match create and rename for Unicode too.
+        let names = try String.fetchCursor(db, sql: "SELECT name FROM decks")
+        while let name = try names.next() {
+            guard !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                throw InventoryError.invalidRecord
+            }
+        }
         let printings = try Row.fetchCursor(db, sql: "SELECT * FROM printings")
         while let row = try printings.next() {
             try InventoryRows.validatePrinting(InventoryRows.printing(row))
@@ -77,8 +117,7 @@ struct BackupContents: Equatable, Sendable {
             let rate = try AppDatabase.decodeRate(row)
             // A later observation cannot have been known at retrieval. Accepting
             // one could prevent a subsequent, valid rate from replacing it.
-            guard rate.effectiveAt.timeIntervalSinceReferenceDate.isFinite,
-                  rate.retrievedAt.timeIntervalSinceReferenceDate.isFinite,
+            guard supportedDates.contains(rate.effectiveAt), supportedDates.contains(rate.retrievedAt),
                   rate.effectiveAt <= rate.retrievedAt else { throw InventoryError.invalidRecord }
             // An imported future observation could block every current rate.
             // A clock correction must never block recovery of our own rollback.
