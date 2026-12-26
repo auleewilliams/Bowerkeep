@@ -44,8 +44,20 @@ enum ExampleCollection {
                 document: selectedBackup, damaged: arguments.contains("-BowerkeepDamagedBackup")
             )
         }
-        let memory = try DatabaseQueue()
-        let store = try AppDatabase(store: memory)
+        let memory: DatabaseQueue?
+        let store: AppDatabase
+        if arguments.contains("-BowerkeepUnreadableExample") || arguments.contains("-BowerkeepRejectMove") {
+            let queue = try DatabaseQueue()
+            memory = queue
+            store = try AppDatabase(store: queue)
+        } else {
+            // A normal simulated session must support the same file replacement
+            // as the device. Give each launch its own disposable database.
+            memory = nil
+            let file = FileManager.default.temporaryDirectory
+                .appending(path: "Bowerkeep-Example-\(UUID().uuidString).sqlite")
+            store = try AppDatabase(url: file)
+        }
         let catalog = SimulatedCatalog(includeCompeting: arguments.contains("-BowerkeepCompetingScans"))
         let now = Date.now
         let quotes = CardFinish.allCases.map { finish in
@@ -88,12 +100,12 @@ enum ExampleCollection {
             }
         }
         // Only this disposable in-memory writer can be used for the failure fixtures.
-        if arguments.contains("-BowerkeepUnreadableExample") {
+        if let memory, arguments.contains("-BowerkeepUnreadableExample") {
             try await memory.write { db in
                 try db.execute(sql: "ALTER TABLE copies RENAME TO unavailableCopies")
             }
         }
-        if arguments.contains("-BowerkeepRejectMove") {
+        if let memory, arguments.contains("-BowerkeepRejectMove") {
             _ = try await store.add(river, finish: .nonfoil, condition: .nearMint, to: .collection, quantity: 48)
             try await memory.write { db in
                 try db.execute(sql: """

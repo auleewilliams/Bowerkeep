@@ -81,7 +81,8 @@ struct BackupContents: Equatable, Sendable {
                   rate.retrievedAt.timeIntervalSinceReferenceDate.isFinite,
                   rate.effectiveAt <= rate.retrievedAt else { throw InventoryError.invalidRecord }
         }
-        // Each write must be able to increment the revision in a STRICT INTEGER column.
+        // Reserve the largest integer. InventoryRows.nextRevisionSQL keeps
+        // later edits and their rollback snapshots inside the same range.
         let invalidRevision = try Row.fetchOne(db, sql: """
             SELECT 1 FROM copies WHERE revision < 1 OR revision = :maximum
             UNION ALL SELECT 1 FROM decks WHERE revision < 1 OR revision = :maximum

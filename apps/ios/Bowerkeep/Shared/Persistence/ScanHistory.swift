@@ -41,7 +41,7 @@ extension AppDatabase: ScanRepository {
             // and original latency, and reject attempts to resolve the same entry twice.
             try db.execute(sql: """
                 UPDATE recognitionEvents SET outcome = 'reviewed', resolvedPrintingID = ?, corrected = ?,
-                    modifiedAt = max(modifiedAt, ?), revision = revision + 1
+                    modifiedAt = max(modifiedAt, ?), revision = \(InventoryRows.nextRevisionSQL)
                 WHERE id = ? AND sessionID = ? AND outcome = 'unresolved' AND deletedAt IS NULL
                     AND EXISTS (SELECT 1 FROM scanSessions WHERE id = ? AND deckID IS ?
                         AND defaultCondition = ? AND endedAt IS NOT NULL AND deletedAt IS NULL)
@@ -76,13 +76,13 @@ extension AppDatabase: ScanRepository {
             // A move, edit, deletion or previous undo must never target a newer revision.
             try db.execute(sql: """
                 UPDATE copies SET deletedAt = max(modifiedAt, ?), modifiedAt = max(modifiedAt, ?),
-                    revision = revision + 1
+                    revision = \(InventoryRows.nextRevisionSQL)
                 WHERE id = ? AND printingID = ? AND revision = ? AND deletedAt IS NULL
                 """, arguments: [now, now, copy.id, copy.printingID, copy.sync.revision])
             guard db.changesCount == 1 else { throw InventoryError.missingCopy }
             try db.execute(sql: """
                 UPDATE recognitionEvents SET outcome = 'cancelled', modifiedAt = max(modifiedAt, ?),
-                    revision = revision + 1
+                    revision = \(InventoryRows.nextRevisionSQL)
                 WHERE id = ? AND sessionID = ? AND resolvedPrintingID = ? AND deletedAt IS NULL
                     AND outcome IN ('automatic', 'reviewed')
                     AND EXISTS (SELECT 1 FROM scanSessions WHERE id = ? AND endedAt IS NULL AND deletedAt IS NULL)
@@ -96,7 +96,7 @@ extension AppDatabase: ScanRepository {
         try store.write { db in
             try db.execute(sql: """
                 UPDATE scanSessions SET endedAt = max(startedAt, ?), modifiedAt = max(modifiedAt, ?),
-                    revision = revision + 1
+                    revision = \(InventoryRows.nextRevisionSQL)
                 WHERE id = ? AND endedAt IS NULL AND deletedAt IS NULL
                 """, arguments: [stamp, stamp, sessionID])
             guard db.changesCount == 1 else { throw InventoryError.invalidRecord }

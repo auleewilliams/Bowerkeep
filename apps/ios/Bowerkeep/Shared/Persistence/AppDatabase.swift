@@ -117,12 +117,12 @@ actor AppDatabase: CollectionRepository {
             let now = Date.now.timeIntervalSinceReferenceDate
             try db.execute(sql: """
                 UPDATE copies SET deckID = NULL, isCommander = 0,
-                    modifiedAt = max(modifiedAt, ?), revision = revision + 1
+                    modifiedAt = max(modifiedAt, ?), revision = \(InventoryRows.nextRevisionSQL)
                 WHERE deckID = ? AND deletedAt IS NULL
                 """, arguments: [now, id])
             try db.execute(sql: """
                 UPDATE decks SET modifiedAt = max(modifiedAt, ?), deletedAt = max(modifiedAt, ?),
-                    revision = revision + 1 WHERE id = ?
+                    revision = \(InventoryRows.nextRevisionSQL) WHERE id = ?
                 """, arguments: [now, now, id])
         }
     }

@@ -4,6 +4,11 @@ import GRDB
 /// Translate database columns at the edge. Throw on bad values instead of
 /// crashing on a non-optional GRDB subscript or silently changing a copy.
 enum InventoryRows {
+    // The largest SQLite integer is invalid in a verified backup. At the
+    // preceding revision, return NULL so the NOT NULL constraint aborts the
+    // entire write, including earlier moves in a deck deletion or scan Undo.
+    static let nextRevisionSQL = "CASE WHEN revision < \(Int64.max - 1) THEN revision + 1 END"
+
     static func deck(_ row: Row) throws -> Deck {
         try Deck(id: row.decode(forColumn: "id"), name: row.decode(forColumn: "name"), sync: metadata(row))
     }
