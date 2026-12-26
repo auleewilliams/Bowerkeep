@@ -145,45 +145,76 @@ struct BackupFiles: Sendable {
         try Self.move(current, to: rollback)
     }
 
-    private func recoverySource() throws -> URL {
-        guard FileManager.default.fileExists(atPath: verification.path) else { return pending }
-        try Self.requireRegularFile(verification)
-        let expected = try Data(contentsOf: verification)
-        // A structurally valid file can still have lost the user's last edit.
-        // If one copy changed, promote the other only after verifying its bytes.
-        if (try? Self.digest(of: current)) != expected {
+    private static func standaloneDigest(of file: URL) throws -> Data {
+        try requireNoSidecars(file)
+        return try digest(of: file)
+    }
+
+    private func verifiedRecoverySource() throws -> URL {
+        let manager = FileManager.default
+        let expected: Data?
+        if manager.fileExists(atPath: verification.path) {
+            try Self.requireRegularFile(verification, allowEmpty: true)
+            expected = try Data(contentsOf: verification)
+        } else if manager.fileExists(atPath: current.path) {
+            expected = nil
+        } else {
+            // Earlier installs published just the pending file.
             try Self.requireStandalone(pending)
-            guard try Self.digest(of: pending) == expected else { throw InventoryError.invalidRecord }
-            try Self.requireNoSidecars(current)
-            try Self.move(pending, to: current)
+            _ = try BackupContents.read(pending)
+            return pending
         }
+
+        // A valid checksum on the main SQLite file says nothing about a
+        // journal next to it. Check each copy independently before opening it.
+        let first = try? Self.standaloneDigest(of: current)
+        if let expected, first == expected {
+            _ = try BackupContents.read(current)
+            return current
+        }
+        let second = try? Self.standaloneDigest(of: pending)
+        if let expected, second == expected {
+            _ = try BackupContents.read(pending)
+            return pending
+        }
+
+        // Repair lost verification data only when both intact snapshots agree.
+        // Publish the repair before deleting either copy in case recovery stops.
+        guard let first, first == second else { throw InventoryError.invalidRecord }
+        _ = try BackupContents.read(current)
+        _ = try BackupContents.read(pending)
+        try first.write(to: verification, options: .atomic)
         return current
     }
 
     /// Runs before ordinary launch as well as on a failed install.
     func recoverIfNeeded() throws {
         guard needsRecovery else { return }
-        let source = try recoverySource()
-        try Self.requireStandalone(source)
-        _ = try BackupContents.read(source)
-        if source == current, FileManager.default.fileExists(atPath: pending.path) {
-            try Self.requireRegularFile(pending, allowEmpty: true)
-            try FileManager.default.removeItem(at: pending)
+        let source = try verifiedRecoverySource()
+        let unused = source == current ? pending : current
+        if FileManager.default.fileExists(atPath: unused.path) {
+            try Self.requireRegularFile(unused, allowEmpty: true)
+            try FileManager.default.removeItem(at: unused)
         }
+        try quarantineSidecars(of: unused, prefix: "discarded")
         // install() required a standalone original and closed writers. Sidecars
         // created since then belong to the unconfirmed replacement. Never let
         // SQLite replay one of those journals against the recovered collection.
-        let manager = FileManager.default
-        for suffix in Self.sidecarSuffixes {
-            let file = URL(fileURLWithPath: live.path + suffix)
-            guard manager.fileExists(atPath: file.path) else { continue }
-            try Self.requireRegularFile(file, allowEmpty: true)
-            try manager.createDirectory(at: staging, withIntermediateDirectories: true)
-            try Self.move(file, to: staging.appending(path: "interrupted" + suffix))
-        }
+        try quarantineSidecars(of: live, prefix: "interrupted")
         // A second interruption leaves the recovery source intact until this final rename.
         try Self.requireNoSidecars(live)
         try Self.move(source, to: live)
+    }
+
+    private func quarantineSidecars(of database: URL, prefix: String) throws {
+        let manager = FileManager.default
+        for suffix in Self.sidecarSuffixes {
+            let file = URL(fileURLWithPath: database.path + suffix)
+            guard manager.fileExists(atPath: file.path) else { continue }
+            try Self.requireRegularFile(file, allowEmpty: true)
+            try manager.createDirectory(at: staging, withIntermediateDirectories: true)
+            try Self.move(file, to: staging.appending(path: prefix + suffix))
+        }
     }
 
     private static func requireStandalone(_ file: URL) throws {

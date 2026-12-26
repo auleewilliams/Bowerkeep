@@ -20,9 +20,12 @@ enum MarketProblem: Error, Equatable, Sendable {
 enum MarketState: Sendable {
     case current, stale, missing
 
+    static let quoteLifetime: TimeInterval = 86_400
+    static let effectiveRateLifetime = 6 * quoteLifetime
+
     static func isFresh(_ date: Date?, at now: Date) -> Bool {
         guard let date else { return false }
-        return (0..<86_400).contains(now.timeIntervalSince(date))
+        return (0..<quoteLifetime).contains(now.timeIntervalSince(date))
     }
 
     static func rateState(_ rate: ExchangeRate?, at now: Date) -> Self {
@@ -30,7 +33,7 @@ enum MarketState: Sendable {
         // Effective dates are UTC midnights. Allow today and five prior days for long
         // weekends, independently of how recently the provider was contacted.
         guard isFresh(rate.retrievedAt, at: now),
-              (0..<(6 * 86_400.0)).contains(now.timeIntervalSince(rate.effectiveAt)) else { return .stale }
+              (0..<effectiveRateLifetime).contains(now.timeIntervalSince(rate.effectiveAt)) else { return .stale }
         return .current
     }
 }
@@ -67,9 +70,24 @@ struct IndicativeValue: Sendable {
 struct MarketSnapshot: Sendable {
     let prices: [PriceKey: PriceRecord]
     let rate: ExchangeRate?
-    let asOf: Date
+    var asOf: Date
+    // Constructed inside the serialized store read. This instant orders
+    // snapshots even when wall time changes or their delivery is delayed.
+    let capturedAt = ContinuousClock.now
     var priceProblems: [PriceKey: MarketProblem] = [:]
     var rateProblem: MarketProblem?
+
+    /// Age the existing inputs even when the local store is unavailable.
+    func evaluated(at date: Date) -> Self {
+        var copy = self
+        copy.asOf = date
+        return copy
+    }
+
+    func isNewer(than previous: Self?) -> Bool {
+        guard let previous else { return true }
+        return capturedAt > previous.capturedAt
+    }
 
     func value(for printingID: UUID, finish: CardFinish) -> IndicativeValue {
         let key = PriceKey(printingID: printingID, finish: finish)

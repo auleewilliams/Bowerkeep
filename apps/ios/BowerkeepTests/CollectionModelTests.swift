@@ -467,6 +467,36 @@ struct CollectionModelTests {
         #expect(edited.condition == .damaged)
     }
 
+    @Test(arguments: [false, true])
+    func leavingDetailBeforeAnEditOrDeletionCommitsUpdatesTheValueTab(delete: Bool) async throws {
+        let store = try AppDatabase()
+        let card = CardPrinting.fixture()
+        let date = Date(timeIntervalSince1970: 1_704_196_800)
+        let price = PriceRecord(printingID: card.id, finish: .foil, usdMinorUnits: 2_000,
+                                retrievedAt: date, source: "Fixture")
+        try await store.cachePrintings([card], alias: nil, at: date, prices: [price])
+        try await store.cacheRate(ExchangeRate(audPerUSD: 1, effectiveAt: date, retrievedAt: date, source: "Fixture"))
+        let copies = try await store.add(card, finish: .foil, condition: .nearMint, to: .collection, quantity: 1)
+        let copy = try #require(copies.first)
+        let repository = SplitReadRepository(store: store, deckID: UUID())
+        let collection = CollectionModel(repository: repository)
+        let services = AppServices(database: store, cards: CatalogStub(), rates: CatalogStub(), now: { date })
+        let value = ValueModel(repository: store, valuation: services.valuation, settings: SettingsModel(preferences: store))
+        let pending = await repository.holdNextUpdate()
+        let action = Task {
+            if delete { try await collection.delete(copy) }
+            else { _ = try await collection.edit(copy, finish: .foil, condition: .played) }
+        }
+        await pending.waitUntilStarted()
+        collection.inventoryObserver = value
+        await value.reload()
+        #expect(value.list?.nearMint.first?.total == 2_000)
+        pending.resume()
+        try await action.value
+        #expect(value.list?.nearMint.isEmpty == true)
+        #expect(value.list?.otherConditions.count == (delete ? 0 : 1))
+    }
+
     @Test func aDelayedDetailSnapshotCannotReinstateTheRevisionFromBeforeAnEdit() async throws {
         let store = try AppDatabase()
         let card = CardPrinting.fixture()
@@ -650,6 +680,10 @@ struct CollectionModelTests {
 }
 
 private actor DelayedPreferences: SettingsRepository {
+    private var threshold = ValueThreshold.defaultCents
+    func valueThreshold() -> Int64 { threshold }
+    func setValueThreshold(_ cents: Int64) { threshold = cents }
+
     private let started = AsyncStream<Void>.makeStream()
     private var pending: CheckedContinuation<CardCondition, Never>?
     private(set) var saved: CardCondition = .nearMint
@@ -887,6 +921,60 @@ extension CollectionModelTests {
         #expect(detail.notice == nil)
         #expect(!model.needsRefresh)
         #expect(model.copyCount == 1)
+    }
+
+    @Test func aRetiredAdditionCannotStartAQuoteRequestInTheRestoredCollection() async throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let store = try AppDatabase(url: folder.appending(path: "library.sqlite"), exportDirectory: folder)
+        let id = UUID()
+        let json = CatalogStub.card(id)
+        let decoder = JSONDecoder()
+        decoder.keyDecodingStrategy = .convertFromSnakeCase
+        let card = try decoder.decode(ScryfallCard.self, from: Data(json.utf8)).printing()
+        let now = Date(timeIntervalSince1970: 1_704_196_800)
+        let earlier = now.addingTimeInterval(-90_000)
+        try await store.cachePrintings([card], alias: nil, at: earlier)
+        let original = try await store.createBackup()
+        let cards = CatalogStub([CatalogStub.list([json])])
+        let rates = CatalogStub([CatalogStub.reply(#"{"date":"2024-01-02","base":"USD","quote":"AUD","rate":1.5}"#)])
+        let services = AppServices(
+            database: store, cards: cards, rates: rates, isExpensive: { false }, now: { now }
+        )
+        let scan = ScanSessionModel(
+            repository: store, recognizer: PrintingResolver(catalog: SessionCatalog()), valuation: services.valuation
+        )
+        let repository = SplitReadRepository(store: store, deckID: UUID())
+        let model = CollectionModel(repository: repository, valuation: services.valuation, edits: scan.edits)
+        let backup = BackupModel(service: store)
+        await backup.inspect(original)
+        let report = try #require(backup.inspection)
+
+        // Stop after the write commits, while the old list is still reloading.
+        let update = await repository.holdNextUpdate()
+        let read = await repository.holdNextRead(of: nil)
+        let addition = Task {
+            try await model.add(card, finish: .foil, condition: .nearMint, to: .collection, quantity: 1)
+        }
+        await update.waitUntilStarted()
+        update.resume()
+        await read.waitUntilStarted()
+        let restored = await scan.replacingCollection { await backup.confirm(report) }
+        read.resume()
+        let added = try await addition.value
+        await model.latestPriceUpdate?.value
+        #expect(restored && added.count == 1)
+
+        let requests = await cards.requests
+        let conversions = await rates.requests
+        #expect(requests.isEmpty && conversions.isEmpty)
+        let cache = try await store.cachedPrintings(for: .ids([id]))
+        #expect(cache.first?.cachedAt == earlier)
+        let market = try await store.marketSnapshot(for: [id], at: now)
+        #expect(market.prices.isEmpty && market.rate == nil)
+        let copies = try await store.copies(of: nil, includeDeleted: true)
+        #expect(copies.isEmpty)
     }
 
     @Test func replacementWaitsForEveryOutstandingCardMove() async throws {

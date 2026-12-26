@@ -137,7 +137,9 @@ extension AppDatabase: BackupService {
         // progress callback errors. Check again before publishing even a small file.
         try checkpoint(phase)
         try Task.checkCancellation()
-        let contents = try BackupContents.verify(output)
+        // A shared file must pass inspection on this device. A private rollback
+        // must still recover the collection after a backwards clock adjustment.
+        let contents = try BackupContents.verify(output, importingAt: phase == .writingExport ? .now : nil)
         try Task.checkCancellation()
         return contents
     }

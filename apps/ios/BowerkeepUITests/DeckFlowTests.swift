@@ -43,7 +43,7 @@ final class DeckFlowTests: XCTestCase {
     }
 
     @MainActor
-    func testMoveSpecificCopiesAndMarkMultipleCommandersDespiteWarningsThenDelete() {
+    func testMoveSpecificCopiesAndMarkMultipleCommandersDespiteWarningsThenDelete() throws {
         let app = launch("-BowerkeepExampleCollection")
         tap(app.buttons["tab.decks"])
         let deck = app.buttons["deck.open.Morning mist"]
@@ -61,21 +61,39 @@ final class DeckFlowTests: XCTestCase {
         tap(app.buttons["deck.card.MST.38"])
         tap(app.buttons["deck.commander"])
         check(app.staticTexts["deck.commanders"], label: "2 commanders")
+        var allocated = Set<String>()
         for index in 0..<2 {
             tap(app.buttons["deck.allocate"])
+            // The sheet and its lazy rows arrive separately. Resolve the row by
+            // position once the sheet is visible, then read one immutable label.
+            XCTAssertTrue(app.textFields["deck.search"].waitForExistence(timeout: 15))
             let loose = app.buttons.matching(identifier: "deck.loose.TST.42")
-            check(loose.firstMatch, label: "Near Mint")
+            XCTAssertTrue(loose.element(boundBy: 1 - index).waitForExistence(timeout: 15))
             XCTAssertEqual(loose.count, 2 - index)
             if index == 0 { capture(app, "Choose a physical copy") }
-            let selected = loose.firstMatch
-            let identity = selected.label
+            let selected = loose.element(boundBy: 0)
+            let row = try selected.snapshot()
+            let identity = row.label
+            XCTAssertTrue(identity.contains("River Gate"))
+            XCTAssertTrue(identity.contains("Non-foil"))
+            XCTAssertTrue(identity.contains("Near Mint"))
             XCTAssertTrue(identity.contains("Copy "))
-            tap(selected)
+            XCTAssertTrue(allocated.insert(identity).inserted)
+            XCTAssertTrue(row.isEnabled || selected.wait(for: \.isEnabled, toEqual: true, timeout: 10))
+            selected.tap()
             tap(app.buttons["deck.confirmMove"])
             check(app.staticTexts["deck.count"], label: "\(index + 3) physical cards")
             let moved = app.buttons.matching(identifier: "deck.card.TST.42")
             XCTAssertEqual(moved.count, index + 1)
-            XCTAssertEqual(moved.matching(NSPredicate(format: "label == %@", identity)).count, 1)
+            for identity in allocated {
+                XCTAssertEqual(moved.matching(NSPredicate(format: "label == %@", identity)).count, 1)
+            }
+            if index == 0 {
+                let total = app.staticTexts.matching(NSPredicate(
+                    format: "identifier == %@ AND label == %@", "deck.value", "Indicative value A$64.80"
+                )).firstMatch
+                XCTAssertTrue(total.waitForExistence(timeout: 15))
+            }
         }
         check(app.staticTexts["deck.warning"], label: "96 short of 100")
         check(app.staticTexts["deck.warning"], label: "River Gate ×2")
@@ -122,23 +140,45 @@ final class DeckFlowTests: XCTestCase {
     }
 
     @MainActor
-    func testLargestTextKeepsDeckNamesStatsAndIndividualCopiesReadable() {
+    func testLargestTextKeepsDeckNamesStatsAndIndividualCopiesReadable() throws {
         let app = launch("-BowerkeepExampleCollection", extra: [
             "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"
         ])
         tap(app.buttons["tab.decks"])
         let deck = app.buttons["deck.open.Morning mist"]
-        check(deck, label: "Morning mist")
-        XCTAssertGreaterThanOrEqual(deck.frame.height, 44)
-        tap(deck)
-        check(app.staticTexts["deck.count"], label: "2 physical cards")
-        check(app.staticTexts["deck.commanders"], label: "0 commanders")
+        XCTAssertTrue(deck.waitForExistence(timeout: 15))
+        let row = try deck.snapshot()
+        XCTAssertTrue(row.label.contains("Morning mist"))
+        XCTAssertGreaterThanOrEqual(row.frame.height, 44)
+        XCTAssertTrue(row.isEnabled || deck.wait(for: \.isEnabled, toEqual: true, timeout: 10))
+        deck.tap()
+
+        // Prices arrive after the physical copies. Wait for that result in a
+        // single query, then verify all three statistics from the same frame.
+        let priced = app.staticTexts.matching(NSPredicate(
+            format: "identifier == %@ AND label == %@", "deck.value", "Indicative value A$56.70"
+        )).firstMatch
+        XCTAssertTrue(priced.waitForExistence(timeout: 15))
+        var pending = [try app.snapshot()]
+        var labels: [String: [String]] = [:]
+        while let node = pending.popLast() {
+            if node.elementType == .staticText {
+                labels[node.identifier, default: []].append(node.label)
+            }
+            pending.append(contentsOf: node.children)
+        }
+        XCTAssertEqual(labels["deck.count"], ["2 physical cards"])
+        XCTAssertEqual(labels["deck.commanders"], ["0 commanders"])
+        XCTAssertEqual(labels["deck.value"], ["Indicative value A$56.70"])
+
         app.swipeUp()
         let card = app.buttons["deck.card.MST.38"]
-        check(card, label: "Cloudfall")
-        check(card, label: "Foil")
-        check(card, label: "Played")
-        XCTAssertGreaterThanOrEqual(card.frame.height, 44)
+        XCTAssertTrue(card.waitForExistence(timeout: 15))
+        let copy = try card.snapshot()
+        XCTAssertTrue(copy.label.contains("Cloudfall"))
+        XCTAssertTrue(copy.label.contains("Foil"))
+        XCTAssertTrue(copy.label.contains("Played"))
+        XCTAssertGreaterThanOrEqual(copy.frame.height, 44)
     }
 
     @MainActor

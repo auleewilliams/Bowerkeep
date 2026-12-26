@@ -165,6 +165,39 @@ struct CollectionLifecycleTests {
         #expect(lookups.isEmpty)
     }
 
+    @Test func addingInCollectionUpdatesARetainedScansRateEvenAfterSwitchingBackToScan() async throws {
+        let store = try AppDatabase()
+        let date = Date(timeIntervalSince1970: 1_704_196_800)
+        let catalog = SessionCatalog()
+        let card = catalog.river
+        let price = PriceRecord(printingID: card.id, finish: .nonfoil, usdMinorUnits: 1_400,
+                                retrievedAt: date, source: "Fixture")
+        try await store.cachePrintings([card], alias: nil, at: date, prices: [price])
+        let offline = AppServices(database: store, cards: CatalogStub(), rates: CatalogStub(),
+                                  isExpensive: { true }, now: { date })
+        let scan = ScanSessionModel(
+            repository: store, recognizer: PrintingResolver(catalog: catalog), valuation: offline.valuation
+        )
+        await scan.prepare()
+        await scan.selectManually(card)
+        await scan.prices.pending[card.id]?.value
+        #expect(scan.count == 1 && scan.highValue.isEmpty)
+        let rates = HeldRate()
+        let watchdog = rates.failIfStalled()
+        defer { watchdog.cancel() }
+        let online = AppServices(database: store, cards: CatalogStub(), rates: rates,
+                                 isExpensive: { false }, now: { date })
+        let collection = CollectionModel(repository: store, valuation: online.valuation)
+        collection.scanSession = scan
+        _ = try await collection.add(card, finish: .nonfoil, condition: .nearMint, to: .collection, quantity: 1)
+        await rates.waitForRequest()
+        #expect(scan.highValue.isEmpty)
+        await rates.finish()
+        await collection.latestPriceUpdate?.value
+        #expect(scan.highValue.count == 1 && scan.count == 1)
+        #expect(scan.value(for: card, finish: .nonfoil)?.audMinorUnits == 2_100)
+    }
+
     @Test func anOpenCollectionPicksUpALateLaunchRefreshWithoutChangingTheFilter() async throws {
         let store = try AppDatabase()
         let now = Date(timeIntervalSince1970: 1_704_196_800)

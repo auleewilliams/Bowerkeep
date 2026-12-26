@@ -17,7 +17,7 @@ struct ContentView: View {
 
     private enum Startup {
         case opening
-        case ready(ScanCameraModel, ScanSessionModel, CollectionModel, DeckModel, BackupModel, AppServices)
+        case ready(ScanCameraModel, ScanSessionModel, CollectionModel, DeckModel, ValueModel, BackupModel, AppServices)
         case failed
     }
 
@@ -43,7 +43,7 @@ struct ContentView: View {
 
     /// Rebuild every tab together after replacement. An undo action, selection,
     /// or camera callback from the previous collection must never be reused.
-    private func start(_ services: AppServices, backup: BackupModel) {
+    private func start(_ services: AppServices, backup: BackupModel) async {
         let session = ScanSessionModel(
             repository: services.repository, recognizer: PrintingResolver(catalog: services.catalog),
             valuation: services.valuation, preferences: services.preferences
@@ -55,7 +55,23 @@ struct ContentView: View {
             repository: services.repository, valuation: services.valuation, edits: session.edits
         )
         let decks = DeckModel(repository: services.repository, valuation: services.valuation, edits: session.edits)
-        startup = .ready(makeCamera(session), session, collection, decks, backup, services)
+        collection.scanSession = session
+        let settings = SettingsModel(preferences: services.preferences, edits: session.edits) { cents in
+            collection.threshold = cents
+            session.threshold = cents
+        }
+        // A damaged preference is repairable from Settings. Keep the
+        // inventory available and flag the fallback amount in Value.
+        try? await settings.loadThreshold()
+        if case .opening = startup, Task.isCancelled { return }
+        let value = ValueModel(
+            repository: services.repository, valuation: services.valuation, settings: settings
+        ) { market in
+            await session.prices.reloadCached(after: market)
+            await collection.reloadValues()
+            if collection.inventoryObserver === decks { await decks.reloadValues() }
+        }
+        startup = .ready(makeCamera(session), session, collection, decks, value, backup, services)
     }
 
     @ViewBuilder private var library: some View {
@@ -66,14 +82,14 @@ struct ContentView: View {
                     do {
                         let services = try await openServices()
                         guard !Task.isCancelled else { return }
-                        start(services, backup: BackupModel(service: services.backup))
+                        await start(services, backup: BackupModel(service: services.backup))
                     } catch {
                         if !Task.isCancelled { startup = .failed }
                     }
                 }
-        case let .ready(model, session, collection, decks, backup, services):
+        case let .ready(model, session, collection, decks, value, backup, services):
             let actions = BackupActions(model: backup, scan: session, document: $document) {
-                start(services, backup: backup)
+                await start(services, backup: backup)
             }
             // Tabs share the same SQLite writer, catalogue and request queue.
             LibraryTabs(tab: $tab) {
@@ -82,7 +98,7 @@ struct ContentView: View {
             } collection: {
                 CollectionScreen(
                     model: collection, catalog: services.catalog,
-                    artwork: services.artwork, preferences: services.preferences,
+                    artwork: services.artwork, settings: value.settings,
                     showingSettings: $showingSettings, backup: actions
                 )
                 // A still or rate request can outlive the camera tab. Subscribe only
@@ -101,13 +117,24 @@ struct ContentView: View {
                         if session.inventoryObserver === decks { session.inventoryObserver = nil }
                         if collection.inventoryObserver === decks { collection.inventoryObserver = nil }
                     }
+            } value: {
+                ValueScreen(model: value)
+                    .onAppear {
+                        session.inventoryObserver = value
+                        collection.inventoryObserver = value
+                    }
+                    .onDisappear {
+                        if session.inventoryObserver === value { session.inventoryObserver = nil }
+                        if collection.inventoryObserver === value { collection.inventoryObserver = nil }
+                    }
             }
             .id(ObjectIdentifier(session))
             .task {
                 #if !targetEnvironment(simulator)
                 guard !DeviceAuthorization.isTestLaunch(ProcessInfo.processInfo.environment) else { return }
                 await services.refreshOnLaunch(updating: collection)
-                if session.inventoryObserver === decks { await decks.reloadValues() }
+                await collection.inventoryObserver?.reloadValues()
+                await session.prices.reloadCached()
                 #endif
             }
         case .failed:

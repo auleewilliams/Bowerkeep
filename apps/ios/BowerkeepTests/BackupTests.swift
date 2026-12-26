@@ -44,6 +44,7 @@ struct BackupTests {
         defer { try? queue.close() }
         let store = try AppDatabase(store: queue)
         try await store.setDefaultCondition(.played)
+        try await store.setValueThreshold(1_235)
         let card = CardPrinting.fixture(finishes: [.foil, .etched])
         try await store.cachePrintings([card], alias: "winter archiv", at: Date(timeIntervalSinceReferenceDate: 500))
         try await store.cacheEditionSearch(
@@ -92,6 +93,7 @@ struct BackupTests {
         #expect(try snapshot(file) == before)
 
         try await store.setDefaultCondition(.damaged)
+        try await store.setValueThreshold(2_345)
         let previous = try await store.createDeck(named: "After snapshot")
         let inspection = try await backup.inspect(file)
         #expect(inspection.copies == 2)
@@ -104,6 +106,8 @@ struct BackupTests {
         #expect(try snapshot(files.live) == before)
         let restoredCondition = try await store.defaultCondition()
         #expect(restoredCondition == .played)
+        let restoredThreshold = try await store.valueThreshold()
+        #expect(restoredThreshold == 1_235)
         let rollback = files.live.appendingPathExtension("rollback")
         #expect(try snapshot(rollback) == beforeRestore)
         let active = try await store.copies(of: nil, includeDeleted: false)
@@ -204,6 +208,7 @@ struct BackupTests {
         case empty, csv, truncated, future, foreign, incomplete, brokenIndex, orphan, trigger
         case unreadableFinish, badOrigin, violatedCheck, unsupportedFinish, deletedDeck, missingEdition
         case badCandidateIDs, invalidRate, nonpositiveRate, malformedReceipt, negativeReceipt, invalidCondition
+        case negativeThreshold, malformedThreshold
         case exhaustedCopy, exhaustedDeck, exhaustedSession, exhaustedEvent
         case rateAfterRetrieval, futureObservation, infiniteObservation, infiniteRetrieval
         case infiniteQuote, infiniteCopyEdit, invisibleDeckName, outOfRangeQuote, infiniteAlias, infiniteSearch
@@ -296,6 +301,10 @@ struct BackupTests {
                     try db.execute(sql: """
                         INSERT INTO settings (key, value) VALUES ('lastBackup', '{"createdAt":1e20,"copies":2}')
                         """)
+                case .negativeThreshold:
+                    try db.execute(sql: "UPDATE settings SET value = '-1' WHERE key = 'valueThreshold'")
+                case .malformedThreshold:
+                    try db.execute(sql: "UPDATE settings SET value = '20 AUD' WHERE key = 'valueThreshold'")
                 case .invalidCondition:
                     try db.execute(sql: "UPDATE settings SET value = 'unknown' WHERE key = 'defaultCondition'")
                 case .malformedReceipt:
@@ -399,6 +408,52 @@ struct BackupTests {
         #expect(try snapshot(files.live) == original)
         let filesLeft = try FileManager.default.contentsOfDirectory(atPath: files.root.path)
         #expect(filesLeft.filter { $0.hasSuffix(".bowerkeep") }.isEmpty)
+    }
+
+    @Test(arguments: [BackupCheckpoint.writingExport, .writingRollback])
+    func replacingTheCommittedSnapshotCannotPublishOrRestoreAnOlderEdit(phase: BackupCheckpoint) async throws {
+        let files = try Files()
+        defer { files.cleanUp() }
+        try await populate(files.live)
+        try await populate(files.incoming)
+        let earlier = try Data(contentsOf: files.live)
+        let store = try AppDatabase(url: files.live, exportDirectory: files.root, backupCheckpoint: { step in
+            if step == .afterInstall { throw Interruption.simulated }
+            guard step == phase else { return }
+            let manager = FileManager.default
+            let output: URL
+            if step == .writingRollback {
+                output = BackupFiles(live: files.live).current
+            } else {
+                let documents = try manager.contentsOfDirectory(at: files.root, includingPropertiesForKeys: nil)
+                output = try #require(documents.first {
+                    $0.pathExtension == "bowerkeep" && $0.lastPathComponent.hasPrefix("Bowerkeep-")
+                })
+            }
+            // Leave in-progress SQLite pages alone. At the last checkpoint the
+            // writer's file descriptor and the published path can diverge.
+            guard !manager.fileExists(atPath: output.path + "-journal"),
+                  let size = try output.resourceValues(forKeys: [.fileSizeKey]).fileSize, size > 0 else { return }
+            try earlier.write(to: output, options: .atomic)
+        })
+        let report = try await store.inspect(files.incoming)
+        let decks = try await store.decks(includeDeleted: false)
+        let deck = try #require(decks.first)
+        let latest = try await store.renameDeck(deck, to: "Edited since inspection")
+        let expected = try snapshot(files.live)
+        if phase == .writingRollback {
+            await #expect(throws: InventoryError.invalidRecord) { try await store.restore(report) }
+        } else {
+            await #expect(throws: InventoryError.invalidRecord) { try await store.createBackup() }
+            let names = try FileManager.default.contentsOfDirectory(atPath: files.root.path)
+            #expect(names.filter { $0.hasSuffix(".bowerkeep") } == [files.incoming.lastPathComponent])
+            await store.discardInspection(report)
+        }
+        #expect(try snapshot(files.live) == expected)
+        let written = try await store.createDeck(named: "Still writable")
+        let reopened = try AppDatabase(url: files.live)
+        let saved = try await reopened.decks(includeDeleted: false)
+        #expect(saved.contains(latest) && saved.contains(written))
     }
 
     @Test func appRegistersItsOwnBackupDocumentType() throws {

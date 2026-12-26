@@ -2,7 +2,7 @@ import SwiftUI
 
 struct CollectionScreen: View {
     let model: CollectionModel
-    @State private var settings: SettingsModel
+    private let settings: SettingsModel
     private let catalog: any PrintingCatalog
     private let artwork: any ArtworkProviding
     @Environment(\.dynamicTypeSize) private var textSize
@@ -16,13 +16,13 @@ struct CollectionScreen: View {
 
     init(
         model: CollectionModel, catalog: any PrintingCatalog,
-        artwork: any ArtworkProviding, preferences: any SettingsRepository,
+        artwork: any ArtworkProviding, settings: SettingsModel,
         showingSettings: Binding<Bool>, backup: BackupActions
     ) {
         self.model = model
         _showingSettings = showingSettings
         self.backup = backup
-        _settings = State(initialValue: SettingsModel(preferences: preferences, edits: backup.scan.edits))
+        self.settings = settings
         self.catalog = catalog
         self.artwork = artwork
     }

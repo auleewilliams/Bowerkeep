@@ -1,4 +1,5 @@
 import Foundation
+import SwiftUI
 import Testing
 @testable import Bowerkeep
 
@@ -103,6 +104,36 @@ struct BackupModelTests {
         #expect(!replayed)
         let final = try await store.decks(includeDeleted: false)
         #expect(final.contains(latestDeck))
+    }
+
+    @Test func restoreKeepsActionsLockedUntilReplacementScreensHaveLoaded() async throws {
+        let folder = try Folder()
+        defer { folder.remove() }
+        let store = try AppDatabase(url: folder.live, exportDirectory: folder.url)
+        let service = AppServices(database: store, cards: CatalogStub(), rates: CatalogStub())
+        let scan = ScanSessionModel(
+            repository: store, recognizer: PrintingResolver(catalog: SessionCatalog()), valuation: service.valuation
+        )
+        let model = BackupModel(service: store)
+        try await store.setValueThreshold(1_235)
+        let original = try await store.createBackup()
+        try await store.setValueThreshold(2_000)
+        await model.inspect(original)
+        let report = try #require(model.inspection)
+        var rebuilt = false
+        let actions = BackupActions(model: model, scan: scan, document: .constant(nil)) {
+            #expect(model.busy)
+            #expect(model.notice != .restored)
+            let settings = SettingsModel(preferences: store)
+            try? await settings.loadThreshold()
+            #expect(settings.threshold == 1_235)
+            await model.create()
+            #expect(model.exportURL == nil)
+            rebuilt = true
+        }
+        await actions.restore(report)
+        #expect(rebuilt && !model.busy)
+        #expect(model.notice == .restored)
     }
 
     @Test func badDocumentsAndFailedInstallationNeverReportSuccessOrRemoveEdits() async throws {
@@ -280,6 +311,7 @@ struct BackupModelTests {
             await #expect(throws: CancellationError.self) { try await collection.delete(copy) }
             await #expect(throws: CancellationError.self) { _ = try await decks.create("Blocked") }
             await #expect(throws: CancellationError.self) { try await settings.setDefaultCondition(.damaged) }
+            await #expect(throws: CancellationError.self) { try await settings.saveThreshold("88.88") }
             return false
         }
         #expect(!failed && scan.canReplaceCollection)
@@ -287,6 +319,11 @@ struct BackupModelTests {
         let destinations = try await store.decks(includeDeleted: false)
         let condition = try await store.defaultCondition()
         try #require(retained == [copy] && destinations.isEmpty && condition == .nearMint)
+        let preservedThreshold = try await store.valueThreshold()
+        #expect(preservedThreshold == ValueThreshold.defaultCents)
+        try await settings.saveThreshold("13.50")
+        let editedThreshold = try await store.valueThreshold()
+        #expect(editedThreshold == 1_350)
         try await settings.setDefaultCondition(.played)
         let deck = try await decks.create("After failure")
         let moved = try await collection.move(copy, to: .deck(deck.id))
@@ -313,6 +350,7 @@ struct BackupModelTests {
         try #require(collection.canUndoMove(for: moved))
 
         try await settings.setDefaultCondition(.played)
+        try await settings.saveThreshold("13.50")
         let backup = BackupModel(service: store)
         await backup.inspect(try await store.createBackup())
         let report = try #require(backup.inspection)
@@ -322,6 +360,9 @@ struct BackupModelTests {
         await #expect(throws: CancellationError.self) { _ = try await collection.undoMove() }
         await #expect(throws: CancellationError.self) { _ = try await decks.rename(deck, to: "Late edit") }
         await #expect(throws: CancellationError.self) { try await settings.setDefaultCondition(.nearMint) }
+        await #expect(throws: CancellationError.self) { try await settings.saveThreshold("99.99") }
+        let threshold = try await store.valueThreshold()
+        #expect(threshold == 1_350)
         let retained = try await store.copies(of: card.id, includeDeleted: false)
         let locations = try await store.decks(includeDeleted: false)
         let condition = try await store.defaultCondition()

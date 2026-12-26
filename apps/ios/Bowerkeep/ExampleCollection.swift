@@ -27,12 +27,14 @@ enum ExampleCollection {
         let deck = try await store.createDeck(named: "Morning mist")
         _ = try await store.add(catalog.printing, finish: .nonfoil, condition: .played, to: .deck(deck.id), quantity: 2)
         try await store.setDefaultCondition(.played)
+        try await store.setValueThreshold(1_235)
         let verified = try await store.createBackup()
         try manager.copyItem(at: verified, to: document)
         _ = try await store.finishSharing(verified, completed: false)
         if damaged { try Data("Invalid example".utf8).write(to: document) }
         _ = try await store.add(catalog.printing, finish: .nonfoil, condition: .nearMint, to: .collection, quantity: 1)
         try await store.setDefaultCondition(.nearMint)
+        try await store.setValueThreshold(ValueThreshold.defaultCents)
         return AppServices(
             database: store, cards: Offline(), rates: Offline(), isExpensive: { true }, catalog: catalog
         )

@@ -91,11 +91,14 @@ final class BackupFlowTests: XCTestCase {
         tap(app.buttons["restore.confirm"])
         expect(app.staticTexts["backup.notice"], contains: "Collection restored")
         expect(app.buttons["settings.condition"], contains: "Played")
+        expect(app.buttons["settings.threshold"], contains: "A$12.35")
         tap(app.buttons["settings.done"])
         expect(app.staticTexts["collection.total"], contains: "2 physical copies")
         let restored = app.buttons["collection.row.TST.42"].firstMatch
         expect(restored, contains: "Morning mist")
         expect(restored, contains: "2 copies")
+        tap(app.buttons["tab.value"])
+        expect(app.staticTexts["value.threshold"], contains: "A$12.35")
     }
 
     @MainActor

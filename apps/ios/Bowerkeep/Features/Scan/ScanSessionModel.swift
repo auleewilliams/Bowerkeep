@@ -174,6 +174,7 @@ final class ScanSessionModel {
     private var lookingUp = false
     private var undoTask: Task<Void, Never>?
     private var filed: [FiledScan] = []
+    private var changedCopies: [UUID: OwnedCardCopy] = [:]
     private var deferred: [Choice] = []
     private var choice: Choice?
     private var queue: [Reading] = []
@@ -181,7 +182,7 @@ final class ScanSessionModel {
     // A manual decision or a partial reading can occur while the original
     // card is still in the guide. Keep each of those possible readings.
     @ObservationIgnored private var heldCards: [HeldCard] = []
-    var threshold: Int64 = 2_000
+    var threshold = ValueThreshold.defaultCents
 
     init(
         repository: any ScanRepository, recognizer: any PrintingRecognizing,
@@ -220,10 +221,22 @@ final class ScanSessionModel {
     }
 
     var highValue: [FiledScan] {
-        filed.filter { item in
-            guard let cents = value(for: item.printing, finish: item.copy.finish)?.audMinorUnits else { return false }
-            return cents >= threshold
+        filed.compactMap { item in
+            let copy = changedCopies[item.id] ?? item.copy
+            guard copy.sync.deletedAt == nil,
+                  let cents = value(for: item.printing, finish: copy.finish)?.audMinorUnits,
+                  cents >= threshold else { return nil }
+            return FiledScan(printing: item.printing, copy: copy)
         }
+    }
+
+    /// Keep the original filing revision for Undo. A later correction changes
+    /// the alert, but must never allow Undo to delete the edited copy.
+    func copyChanged(_ copy: OwnedCardCopy) {
+        guard let original = filed.first(where: { $0.id == copy.id }),
+              original.printing.id == copy.printingID,
+              copy.sync.revision > (changedCopies[copy.id] ?? original.copy).sync.revision else { return }
+        changedCopies[copy.id] = copy
     }
 
     func value(for printing: CardPrinting, finish: CardFinish) -> IndicativeValue? {
@@ -243,6 +256,8 @@ final class ScanSessionModel {
         let request = UUID()
         preparationID = request
         if canConfigure && !configured && manualSearch == nil { prepared = false }
+        await prices.reloadCached()
+        guard request == preparationID, !Task.isCancelled else { return }
         let destinations: [Deck]
         do {
             destinations = try await repository.decks(includeDeleted: false)
@@ -376,7 +391,10 @@ final class ScanSessionModel {
             switch decision {
             case let .ready(printing, _), let .chooseFinish(printing, _):
                 // The shutter can file a second copy deliberately, even after Undo.
-                if reading.trigger == .automatic, heldCards.contains(where: { $0.matches(printing) }) { continue }
+                if reading.trigger == .automatic, heldCards.contains(where: { $0.matches(printing) }) {
+                    await refreshWithoutFiling(printing.id)
+                    continue
+                }
                 // A different exact reading or an explicit shutter capture starts
                 // a new copy, even if its finish is deferred. Searches bypass this.
                 heldCards.removeAll(keepingCapacity: true)
@@ -404,6 +422,9 @@ final class ScanSessionModel {
             reading.reviewed = true
             if reading.candidates.isEmpty { reading.candidates = review.candidates.map(\.id) }
             choice = Choice(reading: reading, decision: decision)
+            // The catalogue can update an owned printing's price even when
+            // this capture still needs an explicit choice.
+            await inventoryObserver?.reloadValues()
         case let .chooseFinish(printing, _):
             reading.reviewed = true
             if reading.candidates.isEmpty { reading.candidates = [printing.id] }
@@ -413,6 +434,11 @@ final class ScanSessionModel {
             if reading.candidates.isEmpty { reading.candidates = [printing.id] }
             await file(printing, finish: finish, reading: reading)
         }
+    }
+
+    private func refreshWithoutFiling(_ id: UUID) async {
+        await prices.reloadRetained(id)
+        await inventoryObserver?.reloadValues()
     }
 
     private func loadPrices(for id: UUID) async {
@@ -490,6 +516,8 @@ final class ScanSessionModel {
             confirm()
             await inventoryObserver?.refreshAfterWrite(to: printing.id)
             await loadPrices(for: printing.id)
+            // Looking through other editions can also change an earlier card's price.
+            if showingSummary { await prices.reloadCached() }
             return
         } catch InventoryError.invalidLocation {
             message = "That deck is unavailable. No copy was added. Check the destination before continuing."
@@ -501,6 +529,7 @@ final class ScanSessionModel {
         var retry = reading
         retry.reviewed = true
         choice = Choice(reading: retry, decision: .ready(printing, finish))
+        await refreshWithoutFiling(printing.id)
     }
 
     func retrySave() async {
@@ -518,6 +547,7 @@ final class ScanSessionModel {
         message = nil
         do {
             if showingSummary {
+                await prices.reloadCached()
                 deferred.removeAll { $0.reading.id == choice.reading.id }
             } else {
                 try await repository.deferScan(choice.reading.record(resolvingDeferred: false), in: context)
@@ -583,6 +613,8 @@ final class ScanSessionModel {
         let end = max(startedAt, Date.now)
         do {
             if recorded { try await repository.endScan(sessionID, at: end) }
+            // A later review can update prices of earlier, already filed cards.
+            await prices.reloadCached()
             endedAt = end
             undoAvailable = false
         } catch {
@@ -613,6 +645,7 @@ final class ScanSessionModel {
         recorded = false
         undoAvailable = false
         filed.removeAll()
+        changedCopies.removeAll()
         failedUndos.removeAll()
         deferred.removeAll()
         queue.removeAll()
