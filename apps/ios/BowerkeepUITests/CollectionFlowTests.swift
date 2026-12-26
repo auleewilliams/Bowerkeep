@@ -192,12 +192,25 @@ final class CollectionFlowTests: XCTestCase {
         XCTAssertTrue(chosen.label.contains(shortID))
         XCTAssertFalse(first.label.contains(shortID))
         tap(chosen)
-        expect(app.staticTexts["entry.edition"], contains: shortID)
+        let entry = app.staticTexts["entry.edition"]
+        expect(entry, contains: shortID)
+        let confirmed = try entry.snapshot().label
+        XCTAssertEqual(confirmed, "1999 · Frame 1997 · \(shortID)")
         tap(app.buttons["entry.save"])
         let row = app.buttons["collection.row.WLD.74"]
         expect(row, contains: "1 copy")
         tap(row)
-        expect(app.staticTexts["detail.edition"], contains: shortID)
+
+        // Wait for navigation before querying the edition. Resolve the
+        // identifier and complete label in one accessibility tree traversal.
+        XCTAssertTrue(app.buttons["detail.back"].waitForExistence(timeout: 10))
+        let edition = app.staticTexts.matching(NSPredicate(
+            format: "identifier == %@ AND label == %@", "detail.edition", confirmed
+        )).firstMatch
+        XCTAssertTrue(edition.waitForExistence(timeout: 6))
+        let saved = try edition.snapshot()
+        XCTAssertTrue(saved.label.localizedCaseInsensitiveContains(shortID))
+        XCTAssertEqual(saved.label, confirmed)
     }
 
     @MainActor
