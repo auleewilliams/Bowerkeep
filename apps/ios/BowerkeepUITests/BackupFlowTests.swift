@@ -35,13 +35,27 @@ final class BackupFlowTests: XCTestCase {
         expect(app.staticTexts["backup.last"], contains: "No backup yet")
         capture(app, "Backup in Settings")
         tap(create)
-        let share = app.descendants(matching: .any).matching(identifier: "share.backup").firstMatch
+        // The system hosts its activity controller in a remote view. Check both
+        // that controller and the document offered by this specific action.
+        let share = app.otherElements["ShareSheet.RemoteContainerView"]
         XCTAssertTrue(share.waitForExistence(timeout: 10))
-        let save = app.descendants(matching: .any).matching(
+        let save = share.cells.matching(
             NSPredicate(format: "label == 'Save to Files'")
         ).firstMatch
         XCTAssertTrue(save.waitForExistence(timeout: 15))
+        XCTAssertTrue(save.isHittable)
+        XCTAssertFalse(create.isEnabled)
+        let filename = create.value as? String
+        XCTAssertTrue(filename?.hasPrefix("Bowerkeep-") == true)
+        XCTAssertTrue(filename?.hasSuffix(".bowerkeep") == true)
         capture(app, "Backup share sheet")
+        tap(share.buttons["header.closeButton"])
+        XCTAssertTrue(share.waitForNonExistence(timeout: 10))
+        XCTAssertTrue(create.wait(for: \.isEnabled, toEqual: true, timeout: 10))
+        XCTAssertTrue(create.isHittable)
+        XCTAssertNotEqual(create.value as? String, filename)
+        expect(app.staticTexts["backup.last"], contains: "No backup yet")
+        XCTAssertFalse(app.staticTexts["backup.notice"].exists)
     }
 
     @MainActor
@@ -53,10 +67,13 @@ final class BackupFlowTests: XCTestCase {
         XCTAssertTrue(app.staticTexts[
             "Counts are shown for review first. The current database is kept as a rollback."
         ].waitForExistence(timeout: 5))
+        XCTAssertGreaterThanOrEqual(restore.frame.height, 44)
         tap(restore)
         expect(app.staticTexts["restore.copies"], contains: "2 physical copies")
         expect(app.staticTexts["restore.decks"], contains: "1 deck")
         XCTAssertTrue(app.buttons["restore.confirm"].isHittable)
+        XCTAssertGreaterThanOrEqual(app.buttons["restore.confirm"].frame.height, 44)
+        XCTAssertTrue(app.buttons["restore.cancel"].isHittable)
         XCTAssertGreaterThanOrEqual(app.buttons["restore.cancel"].frame.height, 44)
         let version = app.staticTexts["restore.schema"]
         XCTAssertTrue(version.waitForExistence(timeout: 5))

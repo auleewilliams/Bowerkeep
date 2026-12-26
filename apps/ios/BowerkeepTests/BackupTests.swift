@@ -734,3 +734,86 @@ extension BackupTests {
         #expect(saved.map(\.printing.id) == [id])
     }
 }
+
+extension BackupTests {
+    @Test(arguments: ["copies", "decks"])
+    func anEditNearTheRevisionLimitCannotBreakTheNextBackup(table: String) async throws {
+        let files = try Files()
+        defer { files.cleanUp() }
+        let store = try AppDatabase(url: files.live, exportDirectory: files.root)
+        let deck = try await store.createDeck(named: "Evening")
+        let copies = try await store.add(.fixture(), finish: .foil, condition: .nearMint, to: .deck(deck.id), quantity: 2)
+        let first = try #require(copies.first)
+        let file = try await store.createBackup()
+        let queue = try DatabaseQueue(path: file.path)
+        try await queue.write { db in
+            if table == "copies" {
+                try db.execute(sql: "UPDATE copies SET revision = ? WHERE id = ?", arguments: [Int64.max - 2, first.id])
+            } else {
+                try db.execute(sql: "UPDATE decks SET revision = ? WHERE id = ?", arguments: [Int64.max - 1, deck.id])
+            }
+        }
+        try queue.close()
+        let incoming = try await store.inspect(file)
+        try await store.restore(incoming)
+        let edited = try await store.update(first.id, .edit(finish: .foil, condition: .played))
+        let before = try snapshot(files.live)
+        if table == "copies" {
+            #expect(edited.sync.revision == Int64.max - 1)
+            await #expect(throws: (any Error).self) { _ = try await store.update(first.id, .delete) }
+        }
+        // Deleting a deck moves its copies and then tombstones the deck. Both steps must roll back.
+        await #expect(throws: (any Error).self) { try await store.deleteDeck(deck.id) }
+        #expect(try snapshot(files.live) == before)
+        let next = try await store.createBackup()
+        #expect(try snapshot(next) == before)
+        _ = try await store.createDeck(named: "Later")
+        let replacement = try await store.inspect(next)
+        try await store.restore(replacement)
+        #expect(try snapshot(files.live) == before)
+    }
+
+    @Test func scanHistoryCannotOverflowAndInvalidateTheRollbackSnapshot() async throws {
+        let files = try Files()
+        defer { files.cleanUp() }
+        let store = try AppDatabase(url: files.live, exportDirectory: files.root)
+        let card = SessionCatalog().river
+        let session = ScanContext(id: UUID(), destination: .collection, condition: .nearMint, startedAt: .now)
+        let record = ScanRecord(
+            id: UUID(), recordedAt: .now, confidence: 0.95, candidates: [card.id],
+            latencyMilliseconds: 38, reviewed: false, resolvingDeferred: false
+        )
+        let copy = try await store.fileScan(card, finish: .nonfoil, record: record, in: session)
+        let file = try await store.createBackup()
+        let queue = try DatabaseQueue(path: file.path)
+        try await queue.write { db in
+            try db.execute(sql: "UPDATE scanSessions SET revision = ?", arguments: [Int64.max - 1])
+            try db.execute(sql: "UPDATE recognitionEvents SET revision = ?", arguments: [Int64.max - 1])
+        }
+        try queue.close()
+        let incoming = try await store.inspect(file)
+        try await store.restore(incoming)
+        let before = try snapshot(files.live)
+        await #expect(throws: (any Error).self) { try await store.undoScan(copy, in: session.id) }
+        await #expect(throws: (any Error).self) { try await store.endScan(session.id, at: .now) }
+        #expect(try snapshot(files.live) == before)
+        let next = try await store.createBackup()
+        #expect(try snapshot(next) == before)
+    }
+
+    @Test func ordinarySimulatedScanningCanRestoreAUserSelectedDocument() async throws {
+        let services = try await ExampleCollection.open(arguments: [])
+        let repository = services.repository
+        let card = CardPrinting.fixture()
+        let original = try await repository.add(card, finish: .foil, condition: .played, to: .collection, quantity: 1)
+        let file = try await services.backup.createBackup()
+        defer { try? FileManager.default.removeItem(at: file) }
+        _ = try await repository.add(card, finish: .foil, condition: .nearMint, to: .collection, quantity: 2)
+        let inspection = try await services.backup.inspect(file)
+        #expect(inspection.copies == 1)
+        _ = try await services.backup.finishSharing(file, completed: false)
+        try await services.backup.restore(inspection)
+        let restored = try await repository.copies(of: card.id, includeDeleted: true)
+        #expect(restored == original)
+    }
+}
