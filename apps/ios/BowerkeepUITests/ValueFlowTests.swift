@@ -11,8 +11,7 @@ final class ValueFlowTests: XCTestCase {
             "-BowerkeepSimulatedScanner", "-BowerkeepTestCatalogue", "-BowerkeepExampleCollection",
             "-BowerkeepInspectHandoff", "-AppleLanguages", "(en)", "-AppleLocale", "en_AU"
         ] + extra
-        app.launch()
-        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 15))
+        InventoryTestApp.launch(app, in: self)
         return app
     }
 

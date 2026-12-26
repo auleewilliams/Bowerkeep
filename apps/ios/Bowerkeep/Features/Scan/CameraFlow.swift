@@ -11,7 +11,9 @@ struct CameraFlow: View {
     @State private var configuring = false
     @State private var opened = false
 
-    private var presented: Bool { session.needsChoice || configuring || session.manualSearch != nil }
+    private var presented: Bool {
+        opened && session.prepared && (session.needsChoice || configuring || session.manualSearch != nil)
+    }
 
     private var sheet: Binding<Bool> {
         Binding(get: { presented }, set: { visible in
@@ -26,9 +28,17 @@ struct CameraFlow: View {
         ZStack {
             if !opened {
                 ProgressView("Preparing scan…")
+            } else if !session.prepared {
+                ContentUnavailableView {
+                    Label("Couldn’t start scanning", systemImage: "externaldrive.badge.exclamationmark")
+                } description: {
+                    Text(ScanSessionModel.readError)
+                } actions: {
+                    Button("Try again") { Task { await session.prepare() } }
+                }
             } else if session.showingSummary {
                 ScanSummary(session: session)
-            } else if session.prepared {
+            } else {
                 CameraScreen(model: model, session: session, paused: presented) {
                     model.stop()
                     session.manualSelection()
@@ -36,16 +46,6 @@ struct CameraFlow: View {
                     model.stop()
                     configuring = true
                 }
-            } else if let message = session.message {
-                ContentUnavailableView {
-                    Label("Couldn’t start scanning", systemImage: "externaldrive.badge.exclamationmark")
-                } description: {
-                    Text(message)
-                } actions: {
-                    Button("Try again") { Task { await session.prepare() } }
-                }
-            } else {
-                ProgressView("Preparing scan…")
             }
         }
         .task {

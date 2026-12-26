@@ -466,6 +466,51 @@ extension ValueTests {
         #expect(scan.value(for: card.id, finish: .foil)?.rate?.audPerUSD == 2)
     }
 
+    @Test func aFailedInventoryReadKeepsKnownQuantitiesWithNewManualPrices() async throws {
+        let queue = try DatabaseQueue()
+        let store = try AppDatabase(store: queue)
+        let card = CardPrinting.fixture()
+        _ = try await store.add(card, finish: .foil, condition: .nearMint, to: .collection, quantity: 2)
+        let source = PausedScanMarket()
+        let value = ValueModel(repository: store, valuation: source, settings: SettingsModel(preferences: store))
+        await source.set(market([quote(card, .foil, 700)]))
+        await value.reload()
+        #expect(value.list?.nearMint.isEmpty == true)
+        try await queue.write { try $0.execute(sql: "ALTER TABLE copies RENAME TO missing") }
+        await source.set(market([quote(card, .foil, 1_500)], rate: 2))
+        await value.refresh()
+        #expect(value.needsReload && !value.refreshFailed)
+        #expect(value.list?.nearMint.first?.total == 6_000)
+        #expect(value.list?.nearMint.first?.quantity == 2)
+    }
+
+    @Test func aDelayedManualResultCannotReplaceNewerValuesDuringAReadOutage() async throws {
+        let store = try AppDatabase()
+        let card = CardPrinting.fixture()
+        _ = try await store.add(card, finish: .foil, condition: .nearMint, to: .collection, quantity: 2)
+        let source = PausedScanMarket()
+        let value = ValueModel(repository: store, valuation: source, settings: SettingsModel(preferences: store))
+        await source.set(market([quote(card, .foil, 700)]))
+        await value.reload()
+        await source.hold(.refresh)
+        let watchdog = Task {
+            try await Task.sleep(for: .seconds(15))
+            Issue.record("The manual refresh did not start")
+            await source.unblock()
+        }
+        defer { watchdog.cancel() }
+        let earlier = Task { await value.refresh() }
+        await source.waitForSnapshot()
+        await source.set(market([quote(card, .foil, 1_500)], rate: 2))
+        await value.reload()
+        #expect(value.list?.nearMint.first?.total == 6_000)
+        await source.failReads(true)
+        await source.resume()
+        await earlier.value
+        #expect(value.needsReload && value.checked)
+        #expect(value.list?.nearMint.first?.total == 6_000)
+    }
+
     @Test func aManualRefreshCanPriceAScanEvenIfBothOriginalLookupsFailed() async throws {
         let store = try AppDatabase()
         let catalog = SessionCatalog()

@@ -13,7 +13,7 @@ struct ContentView: View {
 
     private enum Startup {
         case opening
-        case ready(ScanCameraModel, ScanSessionModel, CollectionModel, ValueModel, AppServices)
+        case ready(ScanCameraModel, ScanSessionModel, CollectionModel, DeckModel, ValueModel, AppServices)
         case failed
     }
 
@@ -26,6 +26,7 @@ struct ContentView: View {
                         let services = try await openServices()
                         guard !Task.isCancelled else { return }
                         let collection = CollectionModel(repository: services.repository, valuation: services.valuation)
+                        let decks = DeckModel(repository: services.repository, valuation: services.valuation)
                         let session = ScanSessionModel(
                             repository: services.repository, recognizer: PrintingResolver(catalog: services.catalog),
                             valuation: services.valuation, preferences: services.preferences
@@ -47,13 +48,14 @@ struct ContentView: View {
                         ) {
                             await session.prices.reloadCached()
                             await collection.reloadValues()
+                            if collection.inventoryObserver === decks { await decks.reloadValues() }
                         }
-                        startup = .ready(makeCamera(session), session, collection, value, services)
+                        startup = .ready(makeCamera(session), session, collection, decks, value, services)
                     } catch {
                         if !Task.isCancelled { startup = .failed }
                     }
                 }
-        case let .ready(model, session, collection, value, services):
+        case let .ready(model, session, collection, decks, value, services):
             // Tabs share the same SQLite writer, catalogue and request queue.
             LibraryTabs {
                 CameraFlow(model: model, session: session, catalog: services.catalog, artwork: services.artwork)
@@ -69,22 +71,32 @@ struct ContentView: View {
                 .onDisappear {
                     if session.inventoryObserver === collection { session.inventoryObserver = nil }
                 }
+            } decks: {
+                DeckScreen(model: decks, scan: session)
+                    .onAppear {
+                        session.inventoryObserver = decks
+                        collection.inventoryObserver = decks
+                    }
+                    .onDisappear {
+                        if session.inventoryObserver === decks { session.inventoryObserver = nil }
+                        if collection.inventoryObserver === decks { collection.inventoryObserver = nil }
+                    }
             } value: {
                 ValueScreen(model: value)
                     .onAppear {
                         session.inventoryObserver = value
-                        collection.valueObserver = value
+                        collection.inventoryObserver = value
                     }
                     .onDisappear {
                         if session.inventoryObserver === value { session.inventoryObserver = nil }
-                        collection.valueObserver = nil
+                        if collection.inventoryObserver === value { collection.inventoryObserver = nil }
                     }
             }
             .task {
                 #if !targetEnvironment(simulator)
                 guard !DeviceAuthorization.isTestLaunch(ProcessInfo.processInfo.environment) else { return }
                 await services.refreshOnLaunch(updating: collection)
-                await collection.valueObserver?.reloadValues()
+                await collection.inventoryObserver?.reloadValues()
                 await session.prices.reloadCached()
                 #endif
             }

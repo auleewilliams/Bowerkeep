@@ -95,7 +95,7 @@ final class ScanSessionModel {
         fileprivate let session: ScanSessionModel
         let promptID: UUID?
 
-        var isCurrent: Bool { promptID != nil && session.choice?.promptID == promptID }
+        var isCurrent: Bool { session.prepared && promptID != nil && session.choice?.promptID == promptID }
         private var current: ScanSessionModel? { isCurrent ? session : nil }
 
         func viewAllPrintings(of id: UUID) async { await current?.viewAllPrintings(of: id) }
@@ -233,7 +233,7 @@ final class ScanSessionModel {
         ScanContext(id: sessionID, destination: destination, condition: condition, startedAt: startedAt)
     }
 
-    private static let readError = "Couldn’t load your destinations or default condition. Check Settings in Collection and try again."
+    static let readError = "Couldn’t load your destinations or default condition. Check Settings in Collection and try again."
 
     /// Each visit reads Settings again. A delayed response from an earlier
     /// visit must not overwrite a newer choice or interrupt a capture.
@@ -243,24 +243,42 @@ final class ScanSessionModel {
         if canConfigure && !configured && manualSearch == nil { prepared = false }
         await prices.reloadCached()
         guard request == preparationID, !Task.isCancelled else { return }
+        let destinations: [Deck]
         do {
-            let destinations = try await repository.decks(includeDeleted: false)
+            destinations = try await repository.decks(includeDeleted: false)
+        } catch {
             guard request == preparationID, !Task.isCancelled else { return }
+            // A rename may have given this label to a different deck. Pause
+            // new captures without losing the chosen ID, pending work or Undo.
+            decks = []
+            deckNames = [:]
+            savedCondition = nil
+            prepared = false
+            if message == nil { message = Self.readError }
+            return
+        }
+        guard request == preparationID, !Task.isCancelled else { return }
+        decks = destinations
+        deckNames = Deck.labels(for: destinations)
+        do {
             let preferred = try await preferences?.defaultCondition() ?? .nearMint
             guard request == preparationID, !Task.isCancelled else { return }
-            decks = destinations
-            deckNames = Deck.labels(for: destinations)
             savedCondition = preferred
             prepared = true
             if canConfigure && !configured && manualSearch == nil { condition = preferred }
-            if message == Self.readError { message = nil }
         } catch {
             guard request == preparationID, !Task.isCancelled else { return }
-            // A configured or recorded session can still finish and undo.
-            // The next session must load a valid default before accepting cards.
+            // Only the next session requires a new default. The current
+            // condition remains valid once the destination has been verified.
             savedCondition = nil
-            if !prepared && message == nil { message = Self.readError }
+            prepared = prepared || configured || recorded || needsChoice || busy
+            guard prepared else {
+                if message == nil { message = Self.readError }
+                return
+            }
         }
+        if message == Self.readError { message = nil }
+        await drain()
     }
 
     func configure(destination: InventoryLocation, condition: CardCondition) {
@@ -269,6 +287,37 @@ final class ScanSessionModel {
         self.destination = destination
         self.condition = condition
         configured = true
+    }
+
+    /// Freeze the destination while the repository closes its session and
+    /// returns the cards in one transaction. A failure leaves Undo available.
+    func removingDeck(_ id: UUID, perform remove: @MainActor (UUID?) async throws -> Void) async throws {
+        let current = destination == .deck(id)
+        if current {
+            guard !busy, !ending, manualSearch == nil, choice == nil, deferred.isEmpty, queue.isEmpty else {
+                throw DeckError.pendingScan
+            }
+            busy = true
+            ending = true
+        }
+        do {
+            try await remove(current && recorded && !showingSummary ? sessionID : nil)
+        } catch {
+            if current {
+                busy = false
+                ending = false
+            }
+            throw error
+        }
+        preparationID = UUID()
+        decks.removeAll { $0.id == id }
+        deckNames = Deck.labels(for: decks)
+        if current {
+            busy = false
+            ending = false
+            endedAt = max(startedAt, .now)
+            scanAgain()
+        }
     }
 
     /// Still callbacks can overlap a slow catalogue lookup. Process the queued evidence
@@ -352,7 +401,8 @@ final class ScanSessionModel {
     }
 
     func viewAllPrintings(of id: UUID) async {
-        guard !busy, let choice, let seed = review?.candidates.first(where: { $0.id == id }) else { return }
+        guard prepared, !busy, let choice,
+              let seed = review?.candidates.first(where: { $0.id == id }) else { return }
         busy = true
         defer { busy = false }
         message = nil
@@ -369,12 +419,13 @@ final class ScanSessionModel {
     }
 
     func choosePrinting(_ id: UUID) async {
-        guard !busy, let choice, let candidate = review?.candidates.first(where: { $0.id == id }) else { return }
+        guard prepared, !busy, let choice,
+              let candidate = review?.candidates.first(where: { $0.id == id }) else { return }
         await select(candidate.printing, reading: choice.reading)
     }
 
     func selectManually(_ printing: CardPrinting) async {
-        guard !busy, canScan || review != nil else { return }
+        guard prepared, !busy, canScan || review != nil else { return }
         var reading = choice?.reading ?? Reading(id: UUID(), evidence: CardEvidence(face: .front))
         reading.reviewed = true
         await select(printing, reading: reading)
@@ -393,7 +444,7 @@ final class ScanSessionModel {
     }
 
     func chooseFinish(_ finish: CardFinish) async {
-        guard !busy, let choice, let printing = finishPrinting, finishes.contains(finish) else { return }
+        guard prepared, !busy, let choice, let printing = finishPrinting, finishes.contains(finish) else { return }
         busy = true
         message = nil
         await file(printing, finish: finish, reading: choice.reading)
@@ -431,7 +482,7 @@ final class ScanSessionModel {
     }
 
     func retrySave() async {
-        guard !busy, let choice, let unsaved else { return }
+        guard prepared, !busy, let choice, let unsaved else { return }
         busy = true
         message = nil
         await file(unsaved.printing, finish: unsaved.finish, reading: choice.reading)
@@ -440,7 +491,7 @@ final class ScanSessionModel {
     }
 
     func deferChoice() async {
-        guard !busy, let choice else { return }
+        guard prepared, !busy, let choice else { return }
         busy = true
         message = nil
         do {
@@ -462,7 +513,7 @@ final class ScanSessionModel {
 
     /// Failure to record a deferred reading must still allow a safe exit.
     func discardChoice() async {
-        guard !busy, !showingSummary, let choice, message != nil else { return }
+        guard prepared, !busy, !showingSummary, let choice, message != nil else { return }
         heldCards.append(choice.heldCard)
         self.choice = nil
         message = nil
