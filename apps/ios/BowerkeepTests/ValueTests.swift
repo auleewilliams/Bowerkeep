@@ -193,4 +193,70 @@ struct ValueTests {
         #expect(requests.first?.allowsExpensiveNetworkAccess == true)
         #expect(ValueModel.buylistURL?.absoluteString == "https://www.mtgmate.com.au/buylist/")
     }
+
+    @Test func failedManualRefreshKeepsCachedValuesAndMarksTheRateAsStale() async throws {
+        let store = try AppDatabase()
+        let card = CardPrinting.fixture()
+        let old = now.addingTimeInterval(-90_000)
+        try await store.cachePrintings([card], alias: nil, at: now, prices: [quote(card, .foil, 2_000)])
+        try await store.cacheRate(ExchangeRate(audPerUSD: 1.5, effectiveAt: old, retrievedAt: old, source: "Old rate"))
+        _ = try await store.add(card, finish: .foil, condition: .played, to: .collection, quantity: 2)
+        let rates = CatalogStub()
+        let date = now
+        let services = AppServices(database: store, cards: CatalogStub(), rates: rates, isExpensive: { true }, now: { date })
+        let model = ValueModel(repository: store, valuation: services.valuation, settings: SettingsModel(preferences: store))
+        await model.refresh()
+        let row = try #require(model.list?.otherConditions.first)
+        #expect(row.total == 6_000 && row.value.rateState == .stale)
+        #expect(row.value.priceState == .current && row.value.rate?.retrievedAt == old)
+        #expect(model.refreshFailed && !model.refreshing)
+        let requests = await rates.requests
+        #expect(requests.count == 1)
+    }
+
+    @Test func aFailedReadDoesNotPresentAnEmptyListOrEraseEarlierResults() async throws {
+        let queue = try DatabaseQueue()
+        let store = try AppDatabase(store: queue)
+        let services = AppServices(database: store, cards: CatalogStub(), rates: CatalogStub())
+        let settings = SettingsModel(preferences: store)
+        let model = ValueModel(repository: store, valuation: services.valuation, settings: settings)
+        let card = CardPrinting.fixture()
+        _ = try await store.add(card, finish: .nonfoil, condition: .damaged, to: .collection, quantity: 2)
+        await model.reload()
+        #expect(model.list?.unconfirmed.first?.quantity == 2)
+        try await queue.write { try $0.execute(sql: "ALTER TABLE copies RENAME TO missing") }
+        await model.reload()
+        #expect(model.needsReload && model.list?.unconfirmed.first?.quantity == 2)
+        let empty = ValueModel(repository: store, valuation: services.valuation, settings: settings)
+        await empty.reload()
+        #expect(empty.needsReload && empty.list == nil)
+    }
+
+    @Test func tenThousandPhysicalCopiesStayGroupedAfterMovingAndUndoingOne() async throws {
+        let store = try AppDatabase()
+        let card = CardPrinting.fixture()
+        let deck = try await store.createDeck(named: "Winter")
+        let date = now
+        try await store.cachePrintings([card], alias: nil, at: now, prices: [quote(card, .foil, 2_001)])
+        try await store.cacheRate(ExchangeRate(audPerUSD: 1, effectiveAt: now, retrievedAt: now, source: "Example"))
+        let copies = try await store.add(card, finish: .foil, condition: .nearMint, to: .collection, quantity: 10_000)
+        let first = try #require(copies.first)
+        let services = AppServices(database: store, cards: CatalogStub(), rates: CatalogStub(), now: { date })
+        let model = ValueModel(repository: store, valuation: services.valuation, settings: SettingsModel(preferences: store))
+        let moved = try await store.update(first.id, .move(.deck(deck.id)))
+        let start = ContinuousClock.now
+        await model.reload()
+        print("PERF 10,000-copy Value list \(start.duration(to: .now))")
+        #expect(model.list?.nearMint.count == 1)
+        #expect(model.list?.nearMint.first?.quantity == 10_000)
+        #expect(model.list?.nearMint.first?.total == 20_010_000)
+        _ = try await store.update(
+            first.id, .undoMove(to: .collection, commander: false), matchingRevision: moved.sync.revision
+        )
+        await model.refreshAfterWrite(to: card.id)
+        #expect(model.list?.nearMint.first?.quantity == 10_000)
+        _ = try await store.update(first.id, .delete)
+        await model.refreshAfterWrite(to: card.id)
+        #expect(model.list?.nearMint.first?.quantity == 9_999)
+    }
 }
