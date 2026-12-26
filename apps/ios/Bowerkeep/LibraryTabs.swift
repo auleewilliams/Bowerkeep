@@ -26,10 +26,11 @@ enum LibraryTab: String, CaseIterable {
 
 /// Removing Scan from the view hierarchy stops the preview and cancels capture.
 /// The app owns the scan model, so changing tabs does not start another session.
-struct LibraryTabs<Scan: View, Collection: View>: View {
+struct LibraryTabs<Scan: View, Collection: View, Decks: View>: View {
     @Binding var tab: LibraryTab
     @ViewBuilder let scan: () -> Scan
     @ViewBuilder let collection: () -> Collection
+    @ViewBuilder let decks: () -> Decks
     @State private var hideTabs = false
 
     private var scanning: Bool { tab == .scan }
@@ -42,7 +43,8 @@ struct LibraryTabs<Scan: View, Collection: View>: View {
                 switch tab {
                 case .scan: scan()
                 case .collection: collection()
-                case .decks, .value:
+                case .decks: decks()
+                case .value:
                     ContentUnavailableView(tab.label, systemImage: tab.symbol)
                         .foregroundStyle(Paper.ink)
                         .background(Paper.background.ignoresSafeArea())

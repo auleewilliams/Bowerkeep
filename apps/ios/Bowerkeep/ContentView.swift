@@ -17,7 +17,7 @@ struct ContentView: View {
 
     private enum Startup {
         case opening
-        case ready(ScanCameraModel, ScanSessionModel, CollectionModel, BackupModel, AppServices)
+        case ready(ScanCameraModel, ScanSessionModel, CollectionModel, DeckModel, BackupModel, AppServices)
         case failed
     }
 
@@ -45,6 +45,7 @@ struct ContentView: View {
     /// or camera callback from the previous collection must never be reused.
     private func start(_ services: AppServices, backup: BackupModel) {
         let collection = CollectionModel(repository: services.repository, valuation: services.valuation)
+        let decks = DeckModel(repository: services.repository, valuation: services.valuation)
         let session = ScanSessionModel(
             repository: services.repository, recognizer: PrintingResolver(catalog: services.catalog),
             valuation: services.valuation, preferences: services.preferences
@@ -52,7 +53,7 @@ struct ContentView: View {
             UINotificationFeedbackGenerator().notificationOccurred(.success)
             AudioServicesPlaySystemSound(1104)
         }
-        startup = .ready(makeCamera(session), session, collection, backup, services)
+        startup = .ready(makeCamera(session), session, collection, decks, backup, services)
     }
 
     @ViewBuilder private var library: some View {
@@ -68,7 +69,7 @@ struct ContentView: View {
                         if !Task.isCancelled { startup = .failed }
                     }
                 }
-        case let .ready(model, session, collection, backup, services):
+        case let .ready(model, session, collection, decks, backup, services):
             let actions = BackupActions(model: backup, scan: session, document: $document) {
                 start(services, backup: backup)
             }
@@ -88,12 +89,23 @@ struct ContentView: View {
                 .onDisappear {
                     if session.inventoryObserver === collection { session.inventoryObserver = nil }
                 }
+            } decks: {
+                DeckScreen(model: decks, scan: session)
+                    .onAppear {
+                        session.inventoryObserver = decks
+                        collection.inventoryObserver = decks
+                    }
+                    .onDisappear {
+                        if session.inventoryObserver === decks { session.inventoryObserver = nil }
+                        if collection.inventoryObserver === decks { collection.inventoryObserver = nil }
+                    }
             }
             .id(ObjectIdentifier(session))
             .task {
                 #if !targetEnvironment(simulator)
                 guard !DeviceAuthorization.isTestLaunch(ProcessInfo.processInfo.environment) else { return }
                 await services.refreshOnLaunch(updating: collection)
+                if session.inventoryObserver === decks { await decks.reloadValues() }
                 #endif
             }
         case .failed:

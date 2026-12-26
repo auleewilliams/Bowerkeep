@@ -206,6 +206,7 @@ struct BackupTests {
         case badCandidateIDs, invalidRate, nonpositiveRate, malformedReceipt, negativeReceipt, invalidCondition
         case exhaustedCopy, exhaustedDeck, exhaustedSession, exhaustedEvent
         case rateAfterRetrieval, futureObservation, infiniteObservation, infiniteRetrieval
+        case infiniteQuote, infiniteCopyEdit
     }
 
     @Test(arguments: Invalid.allCases)
@@ -268,6 +269,10 @@ struct BackupTests {
                     try db.execute(sql: "UPDATE exchangeRates SET effectiveAt = ?", arguments: [-Double.infinity])
                 case .infiniteRetrieval:
                     try db.execute(sql: "UPDATE exchangeRates SET retrievedAt = ?", arguments: [Double.infinity])
+                case .infiniteQuote:
+                    try db.execute(sql: "UPDATE prices SET retrievedAt = ?", arguments: [Double.infinity])
+                case .infiniteCopyEdit:
+                    try db.execute(sql: "UPDATE copies SET modifiedAt = ?", arguments: [-Double.infinity])
                 case .invalidCondition:
                     try db.execute(sql: "UPDATE settings SET value = 'unknown' WHERE key = 'defaultCondition'")
                 case .malformedReceipt:
@@ -794,6 +799,12 @@ extension BackupTests {
         if table == "copies" {
             #expect(edited.sync.revision == Int64.max - 1)
             await #expect(throws: (any Error).self) { _ = try await store.update(first.id, .delete) }
+        }
+        if table == "decks" {
+            let decks = try await store.decks(includeDeleted: false)
+            let current = try #require(decks.first { $0.id == deck.id })
+            await #expect(throws: (any Error).self) { _ = try await store.renameDeck(current, to: "Dawn") }
+            #expect(try snapshot(files.live) == before)
         }
         // Deleting a deck moves its copies and then tombstones the deck. Both steps must roll back.
         await #expect(throws: (any Error).self) { try await store.deleteDeck(deck.id) }

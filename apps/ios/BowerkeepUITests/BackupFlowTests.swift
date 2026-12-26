@@ -11,8 +11,7 @@ final class BackupFlowTests: XCTestCase {
             "-BowerkeepSimulatedScanner", "-BowerkeepTestCatalogue", "-BowerkeepBackupFixture",
             "-AppleLanguages", "(en)", "-AppleLocale", "en_AU"
         ] + extra
-        app.launch()
-        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 15))
+        InventoryTestApp.launch(app, in: self)
         if scanFirst {
             tap(app.buttons["camera.shutter"])
             let added = expectation(for: NSPredicate(format: "value CONTAINS '1 card filed'"),
