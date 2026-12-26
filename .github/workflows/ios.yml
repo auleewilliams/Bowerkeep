@@ -62,17 +62,15 @@ jobs:
               for device in devices:
                   model = re.match(r"iPhone (\d+)", device["name"])
                   if model and int(model[1]) >= 15:
-                      choices.append((version, device["name"], device["udid"]))
+                      # Prefer standard-size displays for the full suite's
+                      # repeated screen captures on a shared runner. Use the
+                      # matched digits so models like iPhone 16e also work.
+                      name = device["name"]
+                      rank = (name == model[0], not name.endswith((" Max", " Plus")), int(model[1]))
+                      choices.append((version, rank, name, device["udid"]))
           if not choices:
               raise SystemExit("No compatible iPhone 15 or newer with iOS 18+ installed")
-          # Prefer a standard-size iPhone on the newest usable runtime. The
-          # full suite captures the screen throughout each launch. Avoid the
-          # extra rendering and capture work of a Max on the shared runner.
-          def preference(choice):
-              version, name, _ = choice
-              model = int(name.split()[1])
-              return (version, name == f"iPhone {model}", "Max" not in name and "Plus" not in name, model)
-          version, name, udid = max(choices, key=preference)
+          version, _, name, udid = max(choices)
           print(f"{name}, iOS {version[0]}.{version[1]}, {udid}")
           with open(os.environ["GITHUB_ENV"], "a") as env:
               print(f"DESTINATION=platform=iOS Simulator,id={udid}", file=env)
