@@ -169,7 +169,10 @@ final class CollectionModel: ScanInventoryObserver {
         }
         await finishWrite(order, printingID: printing.id)
         if let valuation {
-            latestPriceUpdate = Task { [weak self] in
+            latestPriceUpdate = Task { [weak self, edits] in
+                // The post-commit list read can outlive these tabs. Never start
+                // a new request for this addition against a replacement library.
+                guard !edits.writesBlocked else { return }
                 _ = try? await valuation.refresh(.automatic, for: [printing.id])
                 await self?.reloadValues()
                 await self?.inventoryObserver?.reloadValues()

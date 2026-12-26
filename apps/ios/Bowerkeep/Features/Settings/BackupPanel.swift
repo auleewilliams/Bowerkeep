@@ -10,8 +10,9 @@ struct BackupActions {
 
     func restore(_ report: BackupInspection) async {
         guard document == nil, model.inspection == report else { return }
-        let restored = await scan.replacingCollection { await model.confirm(report) }
-        if restored { await didRestore() }
+        _ = await scan.replacingCollection {
+            await model.confirm(report, didRestore: didRestore)
+        }
     }
 }
 

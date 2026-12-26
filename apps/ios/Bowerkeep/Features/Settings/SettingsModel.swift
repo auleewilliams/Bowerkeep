@@ -40,7 +40,7 @@ final class SettingsModel {
         guard let cents = ValueThreshold.parse(amount) else { throw ValueThreshold.Error.invalidAmount }
         let request = UUID()
         thresholdRequest = request
-        try await preferences.setValueThreshold(cents)
+        try await edits.write { try await preferences.setValueThreshold(cents) }
         guard thresholdRequest == request else { return }
         publish(cents)
     }

@@ -127,7 +127,9 @@ final class BackupModel {
         await service.discardInspection(report)
     }
 
-    func confirm(_ report: BackupInspection) async -> Bool {
+    func confirm(
+        _ report: BackupInspection, didRestore: @MainActor () async -> Void = {}
+    ) async -> Bool {
         guard !busy, inspection == report else { return false }
         busy = true
         inspection = nil
@@ -141,6 +143,8 @@ final class BackupModel {
         // A receipt belongs to the imported collection. A subsequent failure
         // reading this optional setting cannot turn a committed restore into a failure.
         lastBackup = try? await service.lastBackup()
+        // Keep actions locked while the new tabs load the restored settings.
+        await didRestore()
         notice = .restored
         return true
     }

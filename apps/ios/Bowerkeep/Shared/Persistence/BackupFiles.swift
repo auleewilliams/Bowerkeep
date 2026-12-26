@@ -145,7 +145,17 @@ struct BackupFiles: Sendable {
         try Self.move(current, to: rollback)
     }
 
-    private static func standaloneDigest(of file: URL) throws -> Data {
+    // The file starts empty. Its identity must survive the SQLite backup
+    // even if a different, valid database later appears at the same path.
+    static func fileNumber(of file: URL) throws -> UInt64 {
+        let attributes = try FileManager.default.attributesOfItem(atPath: file.path)
+        guard let number = attributes[.systemFileNumber] as? NSNumber else {
+            throw InventoryError.invalidRecord
+        }
+        return number.uint64Value
+    }
+
+    static func standaloneDigest(of file: URL) throws -> Data {
         try requireNoSidecars(file)
         return try digest(of: file)
     }

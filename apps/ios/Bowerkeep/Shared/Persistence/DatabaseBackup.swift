@@ -7,7 +7,7 @@ extension AppDatabase: BackupService {
         let output = directory.appending(path: "Bowerkeep-\(UUID().uuidString).bowerkeep")
         do {
             let snapshot = try writeSnapshot(to: output, phase: .writingExport)
-            let receipt = BackupReceipt(createdAt: .now, copies: snapshot.copies)
+            let receipt = BackupReceipt(createdAt: .now, copies: snapshot.contents.copies)
             preparedExports[output] = (collectionGeneration, receipt)
             return output
         } catch {
@@ -77,8 +77,7 @@ extension AppDatabase: BackupService {
               try BackupContents.read(files.candidate, importingAt: .now) == snapshot.contents else {
             throw InventoryError.invalidRecord
         }
-        _ = try writeSnapshot(to: files.current, phase: .writingRollback)
-        let rollbackDigest = try BackupFiles.digest(of: files.current)
+        let rollbackDigest = try writeSnapshot(to: files.current, phase: .writingRollback).digest
         try backupCheckpoint(.beforeInstall)
         // Even a structurally valid rollback could have lost an edit. Keep the
         // original writer open unless both private files are exactly as verified.
@@ -122,25 +121,38 @@ extension AppDatabase: BackupService {
         }
     }
 
-    private func writeSnapshot(to url: URL, phase: BackupCheckpoint) throws -> BackupContents {
+    private func writeSnapshot(
+        to url: URL, phase: BackupCheckpoint
+    ) throws -> (contents: BackupContents, digest: Data) {
         try Task.checkCancellation()
         let output = try DatabaseQueue(path: url.path)
-        defer { try? output.close() }
         let checkpoint = backupCheckpoint
-        try store.backup(to: output, pagesPerStep: 16) { progress in
-            if !progress.isCompleted {
-                try Task.checkCancellation()
-                try checkpoint(phase)
+        let fileNumber: UInt64
+        do {
+            fileNumber = try BackupFiles.fileNumber(of: url)
+            try store.backup(to: output, pagesPerStep: 16) { progress in
+                if !progress.isCompleted {
+                    try Task.checkCancellation()
+                    try checkpoint(phase)
+                }
             }
+            try output.close()
+        } catch {
+            try? output.close()
+            throw error
         }
-        // SQLite has already committed on the last page, where GRDB ignores
-        // progress callback errors. Check again before publishing even a small file.
-        try checkpoint(phase)
         try Task.checkCancellation()
+        guard (try? BackupFiles.fileNumber(of: url)) == fileNumber else { throw InventoryError.invalidRecord }
+        let digest = try BackupFiles.standaloneDigest(of: url)
         // A shared file must pass inspection on this device. A private rollback
         // must still recover the collection after a backwards clock adjustment.
-        let contents = try BackupContents.verify(output, importingAt: phase == .writingExport ? .now : nil)
+        let contents = try BackupContents.read(url, importingAt: phase == .writingExport ? .now : nil)
+        // GRDB ignores errors on the last page after SQLite commits. Check
+        // again with the writer closed and bind publication to the verified bytes.
+        try checkpoint(phase)
         try Task.checkCancellation()
-        return contents
+        guard (try? BackupFiles.fileNumber(of: url)) == fileNumber,
+              (try? BackupFiles.standaloneDigest(of: url)) == digest else { throw InventoryError.invalidRecord }
+        return (contents, digest)
     }
 }

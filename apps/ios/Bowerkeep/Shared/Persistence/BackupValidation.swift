@@ -96,6 +96,7 @@ struct BackupContents: Equatable, Sendable {
             throw InventoryError.invalidRecord
         }
         _ = try AppDatabase.defaultCondition(in: db)
+        _ = try AppDatabase.valueThreshold(in: db)
         // SQLite's trim constraint covers ASCII. Match create and rename for Unicode too.
         let names = try String.fetchCursor(db, sql: "SELECT name FROM decks")
         while let name = try names.next() {
