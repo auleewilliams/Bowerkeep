@@ -8,7 +8,7 @@ final class ValueModel: ScanInventoryObserver {
     let settings: SettingsModel
     private let repository: any CollectionRepository
     private let valuation: any ValuationService
-    private let didRefresh: @MainActor () async -> Void
+    private let didRefresh: @MainActor (MarketSnapshot?) async -> Void
     @ObservationIgnored private var readID = UUID()
     @ObservationIgnored private var inventory: [InventoryGroup] = []
     @ObservationIgnored private var quotes: MarketSnapshot?
@@ -20,7 +20,7 @@ final class ValueModel: ScanInventoryObserver {
 
     init(
         repository: any CollectionRepository, valuation: any ValuationService, settings: SettingsModel,
-        didRefresh: @escaping @MainActor () async -> Void = {}
+        didRefresh: @escaping @MainActor (MarketSnapshot?) async -> Void = { _ in }
     ) {
         self.repository = repository
         self.valuation = valuation
@@ -37,37 +37,53 @@ final class ValueModel: ScanInventoryObserver {
         list = ValueList(groups: inventory, market: market, threshold: settings.threshold)
     }
 
-    func reload() async {
-        if let quotes, list?.threshold != settings.threshold { updateAge(at: quotes.asOf) }
+    func reload(after refresh: MarketSnapshot? = nil) async {
+        // Apply a successful manual check to the last known quantities first.
+        // The subsequent inventory read can fail or be superseded by a write.
+        if let refresh, list != nil, refresh.isNewer(than: quotes) {
+            publish(inventory, using: refresh)
+        } else if let quotes, list?.threshold != settings.threshold {
+            updateAge(at: quotes.asOf)
+        }
         let request = UUID()
         readID = request
         do {
             let groups = try await repository.groups(matching: InventoryQuery())
-            let market = try await valuation.cached(for: Set(groups.map(\.printing.id)))
+            let cached = try? await valuation.cached(for: Set(groups.map(\.printing.id)))
             guard request == readID else { return }
-            inventory = groups
-            quotes = market
-            list = ValueList(groups: groups, market: market, threshold: settings.threshold)
-            needsReload = false
+            needsReload = cached == nil
+            if let market = cached ?? refresh {
+                publish(groups, using: market)
+            }
         } catch {
             if request == readID { needsReload = true }
         }
+    }
+
+    private func publish(_ groups: [InventoryGroup], using market: MarketSnapshot) {
+        if market.isNewer(than: quotes) { quotes = market }
+        guard let quotes else { return }
+        inventory = groups
+        list = ValueList(groups: groups, market: quotes, threshold: settings.threshold)
     }
 
     func refresh() async {
         guard !refreshing else { return }
         refreshing = true
         defer { refreshing = false }
+        let result: MarketSnapshot?
         do {
             let market = try await valuation.refresh(.manual)
+            result = market
             refreshFailed = !market.priceProblems.isEmpty || market.rateProblem != nil
         } catch {
+            result = nil
             refreshFailed = true
         }
         // One batch may have committed before another failed. Read the actual
         // cache and the latest inventory, including changes made on another tab.
-        await reload()
-        await didRefresh()
+        await reload(after: result)
+        await didRefresh(result)
         checked = true
     }
 

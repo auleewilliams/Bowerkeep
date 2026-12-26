@@ -561,7 +561,8 @@ final class ScanSessionModel {
         let end = max(startedAt, Date.now)
         do {
             if recorded { try await repository.endScan(sessionID, at: end) }
-            prices.updateAge(at: .now)
+            // A later review can update prices of earlier, already filed cards.
+            await prices.reloadCached()
             endedAt = end
             undoAvailable = false
         } catch {

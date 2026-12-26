@@ -9,10 +9,7 @@ final class ScanPrices {
     private var quotes: [UUID: MarketSnapshot] = [:]
     private var latestMarket: MarketSnapshot?
     @ObservationIgnored private var generation = UUID()
-    @ObservationIgnored private var order = 0
-    @ObservationIgnored private var marketOrder = 0
-    @ObservationIgnored private var rateReadBarrier = 0
-    @ObservationIgnored private var quoteOrder: [UUID: Int] = [:]
+    @ObservationIgnored private var requested: Set<UUID> = []
     @ObservationIgnored private(set) var pending: [UUID: Task<Void, Never>] = [:]
 
     init(valuation: any ValuationService) {
@@ -33,64 +30,45 @@ final class ScanPrices {
         let token = generation
         // Register before suspending. A manual check can recover a printing
         // even if both of its first lookups failed or are still in flight.
-        if quoteOrder[id] == nil { quoteOrder[id] = 0 }
+        requested.insert(id)
         await read([id])
         guard generation == token, pending[id] == nil else { return }
-        let request = nextOrder()
         pending[id] = Task { [weak self, valuation] in
             let updated = try? await valuation.refresh(.automatic, for: [id])
             guard let self, generation == token, !Task.isCancelled else { return }
             if let updated {
-                // Respect newer results already displayed, but discard local
-                // reads still carrying the pre-commit price or exchange rate.
-                // Another printing's pending refresh may still supply a newer rate.
-                publish(updated, for: [id], request: request)
-                quoteOrder[id] = order
-                rateReadBarrier = order
+                publish(updated, for: [id])
+            } else {
+                // A failed refresh may have committed some of its work.
+                await read([id])
             }
-            // A read started during the refresh can still be holding an old
-            // price. Read again after the commit so that result cannot win.
-            // A failed refresh may also have committed part of its work.
-            if request != order || updated == nil { await read([id]) }
             guard generation == token, !Task.isCancelled else { return }
             pending[id] = nil
             await onRefresh()
         }
     }
 
-    func reloadCached() async {
-        updateAge(at: .now)
-        await read(Set(quoteOrder.keys))
-    }
-
-    func updateAge(at date: Date) {
-        guard let latestMarket else { return }
-        self.latestMarket = latestMarket.evaluated(at: date)
+    /// An unscoped manual refresh includes the whole market. Keep its
+    /// result available even when a subsequent local read fails.
+    func reloadCached(after refresh: MarketSnapshot? = nil) async {
+        guard !requested.isEmpty else { return }
+        latestMarket = latestMarket?.evaluated(at: .now)
+        if let refresh { publish(refresh, for: requested) }
+        await read(requested)
     }
 
     private func read(_ ids: Set<UUID>) async {
-        guard !ids.isEmpty else { return }
         let token = generation
-        let request = nextOrder()
         guard let market = try? await valuation.cached(for: ids), generation == token else { return }
-        publish(market, for: ids, request: request, includeRate: request > rateReadBarrier)
+        publish(market, for: ids)
     }
 
-    private func nextOrder() -> Int {
-        order += 1
-        return order
-    }
-
-    /// Wall-clock timestamps may tie or go backwards. For each printing and
-    /// the shared rate, keep the newest successful read in this session.
-    private func publish(_ market: MarketSnapshot, for ids: Set<UUID>, request: Int, includeRate: Bool = true) {
-        if includeRate, request > marketOrder {
-            latestMarket = market
-            marketOrder = request
-        }
-        for id in ids where request > quoteOrder[id, default: 0] {
+    // A read can start during an automatic refresh and capture prices either
+    // before or after it commits. Only the capture order distinguishes them.
+    private func publish(_ market: MarketSnapshot, for ids: Set<UUID>) {
+        if market.isNewer(than: latestMarket) { latestMarket = market }
+        for id in ids where market.isNewer(than: quotes[id]) {
             quotes[id] = market
-            quoteOrder[id] = request
         }
     }
 
@@ -99,10 +77,7 @@ final class ScanPrices {
         for task in pending.values { task.cancel() }
         pending.removeAll()
         quotes.removeAll()
-        quoteOrder.removeAll()
+        requested.removeAll()
         latestMarket = nil
-        marketOrder = 0
-        rateReadBarrier = 0
-        order = 0
     }
 }

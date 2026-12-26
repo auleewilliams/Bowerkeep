@@ -45,8 +45,8 @@ struct ContentView: View {
                         guard !Task.isCancelled else { return }
                         let value = ValueModel(
                             repository: services.repository, valuation: services.valuation, settings: settings
-                        ) {
-                            await session.prices.reloadCached()
+                        ) { market in
+                            await session.prices.reloadCached(after: market)
                             await collection.reloadValues()
                             if collection.inventoryObserver === decks { await decks.reloadValues() }
                         }

@@ -255,8 +255,8 @@ struct ValueTests {
         await retained.load(id) {}
         await retained.pending[id]?.value
         #expect(retained.value(for: id, finish: .foil)?.audMinorUnits == nil)
-        let model = ValueModel(repository: store, valuation: services.valuation, settings: settings) {
-            await retained.reloadCached()
+        let model = ValueModel(repository: store, valuation: services.valuation, settings: settings) { market in
+            await retained.reloadCached(after: market)
         }
         await model.reload()
         #expect(model.list?.unconfirmed.first?.quantity == 3)
@@ -448,8 +448,8 @@ extension ValueTests {
         _ = try await store.add(card, finish: .foil, condition: .nearMint, to: .collection, quantity: 2)
         let source = PausedScanMarket()
         let scan = ScanPrices(valuation: source)
-        let value = ValueModel(repository: store, valuation: source, settings: SettingsModel(preferences: store)) {
-            await scan.reloadCached()
+        let value = ValueModel(repository: store, valuation: source, settings: SettingsModel(preferences: store)) { market in
+            await scan.reloadCached(after: market)
         }
         await source.set(market([quote(card, .foil, 700)]))
         await scan.load(card.id) {}
@@ -525,8 +525,8 @@ extension ValueTests {
         #expect(scan.count == 1 && scan.highValue.isEmpty)
         #expect(scan.value(for: card, finish: .nonfoil) == nil)
         await source.set(market([quote(card, .nonfoil, 2_000)]))
-        let value = ValueModel(repository: store, valuation: source, settings: SettingsModel(preferences: store)) {
-            await scan.prices.reloadCached()
+        let value = ValueModel(repository: store, valuation: source, settings: SettingsModel(preferences: store)) { market in
+            await scan.prices.reloadCached(after: market)
         }
         await value.refresh()
         #expect(value.list?.nearMint.first?.total == 2_000)

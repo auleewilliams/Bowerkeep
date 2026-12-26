@@ -70,13 +70,23 @@ struct IndicativeValue: Sendable {
 struct MarketSnapshot: Sendable {
     let prices: [PriceKey: PriceRecord]
     let rate: ExchangeRate?
-    let asOf: Date
+    var asOf: Date
+    // Constructed inside the serialized store read. This instant orders
+    // snapshots even when wall time changes or their delivery is delayed.
+    let capturedAt = ContinuousClock.now
     var priceProblems: [PriceKey: MarketProblem] = [:]
     var rateProblem: MarketProblem?
 
     /// Age the existing inputs even when the local store is unavailable.
     func evaluated(at date: Date) -> Self {
-        Self(prices: prices, rate: rate, asOf: date, priceProblems: priceProblems, rateProblem: rateProblem)
+        var copy = self
+        copy.asOf = date
+        return copy
+    }
+
+    func isNewer(than previous: Self?) -> Bool {
+        guard let previous else { return true }
+        return capturedAt > previous.capturedAt
     }
 
     func value(for printingID: UUID, finish: CardFinish) -> IndicativeValue {
