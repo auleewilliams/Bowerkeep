@@ -10,27 +10,27 @@ struct LibraryTabsHidden: PreferenceKey {
     }
 }
 
+enum LibraryTab: String, CaseIterable {
+    case scan, collection, decks, value
+
+    var label: String { rawValue.capitalized }
+    var symbol: String {
+        switch self {
+        case .scan: "viewfinder"
+        case .collection: "square.stack"
+        case .decks: "rectangle.stack"
+        case .value: "dollarsign.circle"
+        }
+    }
+}
+
 /// Removing Scan from the view hierarchy stops the preview and cancels capture.
 /// The app owns the scan model, so changing tabs does not start another session.
 struct LibraryTabs<Scan: View, Collection: View>: View {
+    @Binding var tab: LibraryTab
     @ViewBuilder let scan: () -> Scan
     @ViewBuilder let collection: () -> Collection
-    @State private var tab: Section = .scan
     @State private var hideTabs = false
-
-    private enum Section: String, CaseIterable {
-        case scan, collection, decks, value
-
-        var label: String { rawValue.capitalized }
-        var symbol: String {
-            switch self {
-            case .scan: "viewfinder"
-            case .collection: "square.stack"
-            case .decks: "rectangle.stack"
-            case .value: "dollarsign.circle"
-            }
-        }
-    }
 
     private var scanning: Bool { tab == .scan }
 
@@ -54,7 +54,7 @@ struct LibraryTabs<Scan: View, Collection: View>: View {
             }
             if !hideTabs {
                 HStack(alignment: .top, spacing: 0) {
-                    ForEach(Section.allCases, id: \.self) { section in
+                    ForEach(LibraryTab.allCases, id: \.self) { section in
                         item(section)
                     }
                 }
@@ -69,7 +69,7 @@ struct LibraryTabs<Scan: View, Collection: View>: View {
         .preferredColorScheme(scanning ? .dark : .light)
     }
 
-    private func item(_ section: Section) -> some View {
+    private func item(_ section: LibraryTab) -> some View {
         let selected = section == tab
         let active = scanning ? Paper.brass : Paper.forest
         let inactive = scanning ? Paper.cream.opacity(0.68) : Paper.muted

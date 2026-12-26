@@ -10,14 +10,57 @@ struct ContentView: View {
         }
     }
     @State private var startup = Startup.opening
+    @State private var tab = LibraryTab.scan
+    @State private var showingSettings = false
+    @State private var offeredBackup: Document?
+    @State private var document: URL?
+
+    private struct Document: Identifiable {
+        let id = UUID()
+        let url: URL
+    }
 
     private enum Startup {
         case opening
-        case ready(ScanCameraModel, ScanSessionModel, CollectionModel, AppServices)
+        case ready(ScanCameraModel, ScanSessionModel, CollectionModel, BackupModel, AppServices)
         case failed
     }
 
     var body: some View {
+        library
+            .onOpenURL { url in
+                guard url.isFileURL, url.pathExtension.lowercased() == "bowerkeep" else { return }
+                offeredBackup = Document(url: url)
+            }
+            .alert(item: $offeredBackup) { file in
+                Alert(
+                    title: Text("Review backup in Settings?"),
+                    message: Text("Opening a backup checks the file. Your collection stays unchanged until you confirm a restore."),
+                    primaryButton: .default(Text("Review backup")) {
+                        tab = .collection
+                        showingSettings = true
+                        document = file.url
+                    },
+                    secondaryButton: .cancel()
+                )
+            }
+    }
+
+    /// Rebuild every tab together after replacement. An undo action, selection,
+    /// or camera callback from the previous collection must never be reused.
+    private func start(_ services: AppServices, backup: BackupModel) {
+        let collection = CollectionModel(repository: services.repository, valuation: services.valuation)
+        let session = ScanSessionModel(
+            repository: services.repository, recognizer: PrintingResolver(catalog: services.catalog),
+            valuation: services.valuation, preferences: services.preferences
+        ) {
+            UINotificationFeedbackGenerator().notificationOccurred(.success)
+            AudioServicesPlaySystemSound(1104)
+        }
+        startup = .ready(makeCamera(session), session, collection, backup, services)
+    }
+
+    @ViewBuilder private var library: some View {
         switch startup {
         case .opening:
             ProgressView("Opening collection…")
@@ -25,34 +68,33 @@ struct ContentView: View {
                     do {
                         let services = try await openServices()
                         guard !Task.isCancelled else { return }
-                        let collection = CollectionModel(repository: services.repository, valuation: services.valuation)
-                        let session = ScanSessionModel(
-                            repository: services.repository, recognizer: PrintingResolver(catalog: services.catalog),
-                            valuation: services.valuation, preferences: services.preferences
-                        ) {
-                            UINotificationFeedbackGenerator().notificationOccurred(.success)
-                            AudioServicesPlaySystemSound(1104)
-                        }
-                        startup = .ready(makeCamera(session), session, collection, services)
+                        start(services, backup: BackupModel(service: services.backup))
                     } catch {
                         if !Task.isCancelled { startup = .failed }
                     }
                 }
-        case let .ready(model, session, collection, services):
+        case let .ready(model, session, collection, backup, services):
+            let actions = BackupActions(model: backup, scan: session, document: $document) {
+                start(services, backup: backup)
+            }
             // Tabs share the same SQLite writer, catalogue and request queue.
-            LibraryTabs {
+            LibraryTabs(tab: $tab) {
                 CameraFlow(model: model, session: session, catalog: services.catalog, artwork: services.artwork)
                     .preference(key: LibraryTabsHidden.self, value: session.showingSummary)
             } collection: {
                 CollectionScreen(
                     model: collection, catalog: services.catalog,
-                    artwork: services.artwork, preferences: services.preferences
+                    artwork: services.artwork, preferences: services.preferences,
+                    showingSettings: $showingSettings, backup: actions
                 )
                 // A still or rate request can outlive the camera tab. Subscribe only
                 // while browsing so ordinary scans never reload the whole collection.
                 .onAppear { session.inventoryObserver = collection }
-                .onDisappear { session.inventoryObserver = nil }
+                .onDisappear {
+                    if session.inventoryObserver === collection { session.inventoryObserver = nil }
+                }
             }
+            .id(ObjectIdentifier(session))
             .task {
                 #if !targetEnvironment(simulator)
                 guard !DeviceAuthorization.isTestLaunch(ProcessInfo.processInfo.environment) else { return }

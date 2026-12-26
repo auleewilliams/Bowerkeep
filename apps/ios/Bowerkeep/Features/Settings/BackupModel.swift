@@ -64,6 +64,11 @@ final class BackupModel {
         }
     }
 
+    func importFailed() {
+        guard !busy, exportURL == nil, inspection == nil else { return }
+        notice = .invalidBackup
+    }
+
     func inspect(_ url: URL) async {
         guard !busy, exportURL == nil else { return }
         busy = true

@@ -2,6 +2,7 @@ import SwiftUI
 
 struct SettingsScreen: View {
     let settings: SettingsModel
+    let backup: BackupActions
     @Environment(\.dismiss) private var dismiss
     @State private var saving = false
     @State private var message: String?
@@ -17,6 +18,7 @@ struct SettingsScreen: View {
                         .frame(minHeight: 44)
                 }
                 .accessibilityIdentifier("settings.done")
+                .disabled(backup.model.busy || saving)
                 Text("Settings")
                     .font(.system(.title, design: .serif, weight: .semibold))
                     .accessibilityAddTraits(.isHeader)
@@ -27,7 +29,7 @@ struct SettingsScreen: View {
                     ) { condition in
                         Task { await save(condition) }
                     }
-                    .disabled(saving)
+                    .disabled(saving || backup.model.busy)
                     Divider()
                     ViewThatFits(in: .horizontal) {
                         HStack(spacing: 10) {
@@ -48,6 +50,8 @@ struct SettingsScreen: View {
                     Button("Reload settings") { Task { await load() } }
                         .frame(minHeight: 44)
                 }
+                BackupPanel(actions: backup)
+                    .disabled(saving)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 18)

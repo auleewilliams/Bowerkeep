@@ -238,6 +238,7 @@ final class ScanSessionModel {
     /// Each visit reads Settings again. A delayed response from an earlier
     /// visit must not overwrite a newer choice or interrupt a capture.
     func prepare() async {
+        guard !ending else { return }
         let request = UUID()
         preparationID = request
         if canConfigure && !configured && manualSearch == nil { prepared = false }
@@ -259,6 +260,29 @@ final class ScanSessionModel {
             savedCondition = nil
             if !prepared && message == nil { message = Self.readError }
         }
+    }
+
+    var canReplaceCollection: Bool {
+        !busy && !ending && undoTask == nil && choice == nil && manualSearch == nil
+            && deferred.isEmpty && queue.isEmpty
+    }
+
+    /// Close the capture and undo gates before suspending. Only failure may
+    /// reactivate this generation of the scanner against its original inventory.
+    func replacingCollection(_ replace: @MainActor () async -> Bool) async -> Bool {
+        guard canReplaceCollection else { return false }
+        let wasPrepared = prepared
+        preparationID = UUID()
+        ending = true
+        prepared = false
+        guard await replace() else {
+            ending = false
+            prepared = wasPrepared
+            return false
+        }
+        inventoryObserver = nil
+        prices.reset()
+        return true
     }
 
     func configure(destination: InventoryLocation, condition: CardCondition) {

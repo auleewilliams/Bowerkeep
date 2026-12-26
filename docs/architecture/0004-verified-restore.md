@@ -18,6 +18,8 @@ Inspection copies a selected regular file into a private staging directory. Only
 
 Inspection rejects revisions that cannot be incremented in SQLite. Exchange-rate dates must be finite and the observation must be no later than retrieval. A missing default condition uses Near Mint for older collections. An unrecognised saved condition fails inspection.
 
+Selecting a backup in Files or opening a document routes it to Settings for inspection. A separate confirmation shows the counts and explicitly describes replacement. Cancel discards the staged file. A scan with an unresolved decision, queued capture or active write prevents confirmation. While restoring, the scanner cannot accept a still callback or apply Undo. A failed attempt re-enables the same session. Success rebuilds the tabs, scan session and camera together so old selections and undo actions cannot edit the imported collection.
+
 A snapshot can predate the first completed share. If it contains a backup receipt, inspection decodes it with the same reader used by Settings and rejects a negative copy count. The count describes an earlier snapshot and can differ from the current inventory.
 
 On confirmation the database actor performs the following steps without suspending.

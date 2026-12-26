@@ -10,7 +10,40 @@ enum ExampleCollection {
         }
     }
 
+    private static let backupFolder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+
+    static var selectedBackup: URL? {
+        guard ProcessInfo.processInfo.environment["BOWERKEEP_UI_TEST"] == "1",
+              ProcessInfo.processInfo.arguments.contains("-BowerkeepBackupFixture") else { return nil }
+        return backupFolder.appending(path: "Sample.bowerkeep")
+    }
+
+    /// Exercise the real SQLite file replacement with a disposable collection.
+    private static func backupExample(document: URL, damaged: Bool) async throws -> AppServices {
+        let manager = FileManager.default
+        try manager.createDirectory(at: backupFolder, withIntermediateDirectories: true)
+        let store = try AppDatabase(url: backupFolder.appending(path: "Sample.sqlite"), exportDirectory: backupFolder)
+        let catalog = SimulatedCatalog()
+        let deck = try await store.createDeck(named: "Morning mist")
+        _ = try await store.add(catalog.printing, finish: .nonfoil, condition: .played, to: .deck(deck.id), quantity: 2)
+        try await store.setDefaultCondition(.played)
+        let verified = try await store.createBackup()
+        try manager.copyItem(at: verified, to: document)
+        _ = try await store.finishSharing(verified, completed: false)
+        if damaged { try Data("Invalid example".utf8).write(to: document) }
+        _ = try await store.add(catalog.printing, finish: .nonfoil, condition: .nearMint, to: .collection, quantity: 1)
+        try await store.setDefaultCondition(.nearMint)
+        return AppServices(
+            database: store, cards: Offline(), rates: Offline(), isExpensive: { true }, catalog: catalog
+        )
+    }
+
     static func open(arguments: [String]) async throws -> AppServices {
+        if let selectedBackup {
+            return try await backupExample(
+                document: selectedBackup, damaged: arguments.contains("-BowerkeepDamagedBackup")
+            )
+        }
         let memory = try DatabaseQueue()
         let store = try AppDatabase(store: memory)
         let catalog = SimulatedCatalog(includeCompeting: arguments.contains("-BowerkeepCompetingScans"))

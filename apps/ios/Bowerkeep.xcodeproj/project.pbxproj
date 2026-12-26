@@ -98,6 +98,8 @@
 		91C93974104AB358A9DFA8C0 /* BackupModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = EF9F25B27C6D56A0959B3B2E /* BackupModelTests.swift */; };
 		BF829210B4FBD790AAB1FB8B /* BackupModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = ED873237B49298989A2E1C7D /* BackupModel.swift */; };
 		22EE3DF5C53B14F52912A0DC /* BackupFlowTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D778B1DC3A1D307EBE8CDCC7 /* BackupFlowTests.swift */; };
+		52E04E790FEDBB9C08F8EBEE /* BackupPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 72CC78BF0ED7FFB69F909A11 /* BackupPanel.swift */; };
+		3A62E63F01DBDEF061CAAEEF /* RestoreReview.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4685417095D2D3BFE9EA5988 /* RestoreReview.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -211,6 +213,8 @@
 		EF9F25B27C6D56A0959B3B2E /* BackupModelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackupModelTests.swift; sourceTree = "<group>"; };
 		ED873237B49298989A2E1C7D /* BackupModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackupModel.swift; sourceTree = "<group>"; };
 		D778B1DC3A1D307EBE8CDCC7 /* BackupFlowTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackupFlowTests.swift; sourceTree = "<group>"; };
+		72CC78BF0ED7FFB69F909A11 /* BackupPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackupPanel.swift; sourceTree = "<group>"; };
+		4685417095D2D3BFE9EA5988 /* RestoreReview.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RestoreReview.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -332,6 +336,8 @@
 				7E3FFFDF522A8C8DFBDBA674 /* SettingsModel.swift */,
 				2195CCC1E15F4675F4634A87 /* SettingsScreen.swift */,
 				ED873237B49298989A2E1C7D /* BackupModel.swift */,
+				72CC78BF0ED7FFB69F909A11 /* BackupPanel.swift */,
+				4685417095D2D3BFE9EA5988 /* RestoreReview.swift */,
 			);
 			path = Settings;
 			sourceTree = "<group>";
@@ -653,6 +659,8 @@
 				E5A5BB197BA59FA7FDB6D5B9 /* BackupFiles.swift in Sources */,
 				E2BCC6FC0E68C9DB53257BF7 /* DatabaseBackup.swift in Sources */,
 				BF829210B4FBD790AAB1FB8B /* BackupModel.swift in Sources */,
+				52E04E790FEDBB9C08F8EBEE /* BackupPanel.swift in Sources */,
+				3A62E63F01DBDEF061CAAEEF /* RestoreReview.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
