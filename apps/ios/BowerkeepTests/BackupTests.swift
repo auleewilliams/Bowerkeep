@@ -205,7 +205,7 @@ struct BackupTests {
         case unreadableFinish, badOrigin, violatedCheck, unsupportedFinish, deletedDeck, missingEdition
         case badCandidateIDs, invalidRate, nonpositiveRate, malformedReceipt, negativeReceipt, invalidCondition
         case exhaustedCopy, exhaustedDeck, exhaustedSession, exhaustedEvent
-        case rateAfterRetrieval, infiniteObservation, infiniteRetrieval
+        case rateAfterRetrieval, futureObservation, infiniteObservation, infiniteRetrieval
     }
 
     @Test(arguments: Invalid.allCases)
@@ -260,6 +260,10 @@ struct BackupTests {
                     try db.execute(sql: "UPDATE exchangeRates SET rate = '-1'")
                 case .rateAfterRetrieval:
                     try db.execute(sql: "UPDATE exchangeRates SET effectiveAt = retrievedAt + 1")
+                case .futureObservation:
+                    let future = Date.distantFuture.timeIntervalSinceReferenceDate
+                    try db.execute(sql: "UPDATE exchangeRates SET effectiveAt = ?, retrievedAt = ?",
+                                   arguments: [future, future])
                 case .infiniteObservation:
                     try db.execute(sql: "UPDATE exchangeRates SET effectiveAt = ?", arguments: [-Double.infinity])
                 case .infiniteRetrieval:
@@ -290,6 +294,35 @@ struct BackupTests {
         #expect(try snapshot(files.live) == before)
         let groups = try await store.groups(matching: .init())
         #expect(groups.reduce(0) { $0 + $1.quantity } == 2)
+    }
+
+    @Test func clockChangesDoNotBlockRetrievalTimestampsOrPrivateRollback() async throws {
+        let files = try Files()
+        defer { files.cleanUp() }
+        let pending = files.live.appendingPathExtension("restore-pending")
+        try await populate(pending)
+        try await populate(files.incoming)
+        let future = Date.distantFuture.timeIntervalSinceReferenceDate
+        let original = try DatabaseQueue(path: pending.path)
+        try await original.write { db in
+            try db.execute(sql: "UPDATE exchangeRates SET effectiveAt = ?, retrievedAt = ?",
+                           arguments: [future, future])
+        }
+        try original.close()
+        let before = try snapshot(pending)
+        // A clock adjustment must never prevent recovery of our own previous database.
+        let store = try AppDatabase(url: files.live)
+        #expect(try snapshot(files.live) == before)
+        let incoming = try DatabaseQueue(path: files.incoming.path)
+        try await incoming.write { db in
+            try db.execute(sql: "UPDATE exchangeRates SET retrievedAt = ?", arguments: [future])
+        }
+        try incoming.close()
+        let expected = try snapshot(files.incoming)
+        let report = try await store.inspect(files.incoming)
+        try await store.restore(report)
+        #expect(try snapshot(files.live) == expected)
+        #expect(try snapshot(files.live.appendingPathExtension("rollback")) == before)
     }
 
     @Test(arguments: [BackupCheckpoint.writingRollback, .beforeInstall, .afterInstall, .afterReopen])

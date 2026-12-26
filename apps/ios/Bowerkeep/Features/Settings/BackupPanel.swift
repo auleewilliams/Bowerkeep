@@ -57,7 +57,7 @@ struct BackupPanel: View {
                 Button(action: choose) {
                     Text("Restore from backup…")
                         .font(.subheadline.weight(.semibold))
-                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                        .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
