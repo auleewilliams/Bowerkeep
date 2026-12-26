@@ -20,6 +20,7 @@ final class CollectionModel: ScanInventoryObserver {
     @ObservationIgnored private var writeOrder = 0
     @ObservationIgnored private var lastSuccessfulOrder = 0
     @ObservationIgnored weak var visibleDetail: CopyDetailModel?
+    @ObservationIgnored weak var scanSession: ScanSessionModel?
     @ObservationIgnored weak var inventoryObserver: (any ScanInventoryObserver)?
     @ObservationIgnored private var refreshID = UUID()
     @ObservationIgnored private var priceRequest = UUID()
@@ -31,7 +32,7 @@ final class CollectionModel: ScanInventoryObserver {
     private(set) var needsRefresh = false
     private(set) var hasSnapshot = false
     var filters = CollectionFilters()
-    var threshold: Int64 = 2_000
+    var threshold = ValueThreshold.defaultCents
 
     init(repository: any CollectionRepository, valuation: (any ValuationService)? = nil) {
         self.repository = repository
@@ -167,6 +168,7 @@ final class CollectionModel: ScanInventoryObserver {
                 _ = try? await valuation.refresh(.automatic, for: [printing.id])
                 await self?.reloadValues()
                 await self?.inventoryObserver?.reloadValues()
+                await self?.scanSession?.prices.reloadCached()
             }
         }
         return added
@@ -227,9 +229,11 @@ final class CollectionModel: ScanInventoryObserver {
     private func update(
         _ copy: OwnedCardCopy, _ change: CopyChange, revision: Int64? = nil
     ) async throws -> OwnedCardCopy {
-        try await write {
+        let committed = try await write {
             try await repository.update(copy.id, change, matchingRevision: revision ?? copy.sync.revision)
         }
+        scanSession?.copyChanged(committed)
+        return committed
     }
 
     private func write<Result: Sendable>(_ operation: @MainActor () async throws -> Result) async throws -> Result {

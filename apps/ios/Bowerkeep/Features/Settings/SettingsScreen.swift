@@ -6,6 +6,7 @@ struct SettingsScreen: View {
     @Environment(\.dismiss) private var dismiss
     @State private var saving = false
     @State private var message: String?
+    @State private var editingThreshold = false
 
     var body: some View {
         ScrollView {
@@ -22,6 +23,8 @@ struct SettingsScreen: View {
                     .font(.system(.title, design: .serif, weight: .semibold))
                     .accessibilityAddTraits(.isHeader)
                 CollectionPanel(heading: "SCANNING") {
+                    threshold
+                    Divider()
                     CollectionMenu(
                         title: "Default condition", identifier: "settings.condition",
                         value: settings.defaultCondition, options: CardCondition.allCases, name: { $0.label }
@@ -57,7 +60,38 @@ struct SettingsScreen: View {
         }
         .background(Paper.background.ignoresSafeArea())
         .navigationBarBackButtonHidden()
-        .task { await load() }
+        .task {
+            await load()
+            if settings.thresholdUnavailable { try? await settings.loadThreshold() }
+        }
+        .sheet(isPresented: $editingThreshold) { ThresholdSheet(settings: settings) }
+    }
+
+    private var threshold: some View {
+        let amount = CollectionText.aud(settings.threshold)
+        let label = settings.thresholdUnavailable ? "Unreadable threshold. Using \(amount)" : amount
+        return Button { editingThreshold = true } label: {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 10) {
+                    Text("High-value threshold").fixedSize()
+                    Spacer(minLength: 0)
+                    Text(label).monospaced().foregroundStyle(Paper.forest).fixedSize()
+                }
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("High-value threshold")
+                    Text(label).monospaced().foregroundStyle(Paper.forest)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .font(.subheadline.weight(.medium))
+            .foregroundStyle(Paper.ink)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 12)
+            .frame(minHeight: 48)
+            .contentShape(Rectangle())
+        }
+        .accessibilityLabel("High-value threshold, \(label)")
+        .accessibilityIdentifier("settings.threshold")
     }
 
     private var explanation: some View {

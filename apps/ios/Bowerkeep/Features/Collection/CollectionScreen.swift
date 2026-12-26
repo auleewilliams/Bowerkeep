@@ -2,7 +2,7 @@ import SwiftUI
 
 struct CollectionScreen: View {
     let model: CollectionModel
-    @State private var settings: SettingsModel
+    private let settings: SettingsModel
     private let catalog: any PrintingCatalog
     private let artwork: any ArtworkProviding
     private let csv: any CollectionCSVExporting
@@ -16,10 +16,10 @@ struct CollectionScreen: View {
 
     init(
         model: CollectionModel, catalog: any PrintingCatalog,
-        artwork: any ArtworkProviding, preferences: any SettingsRepository, csv: any CollectionCSVExporting
+        artwork: any ArtworkProviding, settings: SettingsModel, csv: any CollectionCSVExporting
     ) {
         self.model = model
-        _settings = State(initialValue: SettingsModel(preferences: preferences))
+        self.settings = settings
         self.catalog = catalog
         self.artwork = artwork
         self.csv = csv

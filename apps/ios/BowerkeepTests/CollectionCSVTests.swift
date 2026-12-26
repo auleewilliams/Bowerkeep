@@ -191,6 +191,10 @@ struct CollectionCSVTests {
             _ = try await store.add(card, finish: finish, condition: .played, to: .collection, quantity: 2)
         }
         let bytes = try await report(store)
+        // Value can hide all three finishes. CSV still covers the entire collection.
+        try await store.setValueThreshold(2_001)
+        let aboveHighestPrice = try await report(store)
+        #expect(aboveHighestPrice == bytes)
         let rows = try read(bytes)
         #expect(rows.count == 3)
         for row in rows {

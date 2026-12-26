@@ -100,6 +100,14 @@
 		44F7AA892B2C50FF0F077839 /* DeckScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = C656DC918E929B27E2882500 /* DeckScreen.swift */; };
 		ACB3E186115FACBF49B81070 /* DeckRows.swift in Sources */ = {isa = PBXBuildFile; fileRef = AF8FD40DF99C79FCCC55899E /* DeckRows.swift */; };
 		BD4C1CCDC2F707ACA0B4B124 /* DeckActionSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5FF70F733BCBCDB55B5E003B /* DeckActionSheet.swift */; };
+		6DE2E516DA982A372599FD1A /* ValueTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9CC3AE04CEFA5474CAE73EC1 /* ValueTests.swift */; };
+		5CB0868D0705EB3BD581901F /* ValueFlowTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = ED99DD30374532217087B34F /* ValueFlowTests.swift */; };
+		D870617E9CCA4CDFD9AAB98E /* ValueThreshold.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9E8371E8F2405C7F48F8709C /* ValueThreshold.swift */; };
+		971B33EE22E859FAAFF3BC52 /* ValueList.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8D30523B409AE6FE9BE35BB7 /* ValueList.swift */; };
+		4FF7FF98FD774A07E36D23FD /* ValueModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = F53F4CC73668F4CDA32B1D95 /* ValueModel.swift */; };
+		9AD43A1BD9C7861D7F1353D0 /* ThresholdSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4D9D053F2F09640F5ACB6FF1 /* ThresholdSheet.swift */; };
+		379AE462C11EF3E527CA113B /* ValueRow.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7862D408C86A66DEB6B82E5E /* ValueRow.swift */; };
+		7C5C707C16D7562000A41D1E /* ValueScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 94D32151E492852ED9F759FE /* ValueScreen.swift */; };
 		5AEA37F04E5F6A0FB2732FF5 /* CollectionCSVTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC2A1BF64B12101E4B920CCF /* CollectionCSVTests.swift */; };
 		34195C26CEB815E1C2C21C26 /* CollectionCSV.swift in Sources */ = {isa = PBXBuildFile; fileRef = F3C3256E600E3377DEB5D1EC /* CollectionCSV.swift */; };
 		EF8FBF3057413848ACD375CB /* CSVExportModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 21DED9A32B33A21FD7CCF351 /* CSVExportModelTests.swift */; };
@@ -221,6 +229,14 @@
 		C656DC918E929B27E2882500 /* DeckScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeckScreen.swift; sourceTree = "<group>"; };
 		AF8FD40DF99C79FCCC55899E /* DeckRows.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeckRows.swift; sourceTree = "<group>"; };
 		5FF70F733BCBCDB55B5E003B /* DeckActionSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeckActionSheet.swift; sourceTree = "<group>"; };
+		9CC3AE04CEFA5474CAE73EC1 /* ValueTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ValueTests.swift; sourceTree = "<group>"; };
+		ED99DD30374532217087B34F /* ValueFlowTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ValueFlowTests.swift; sourceTree = "<group>"; };
+		9E8371E8F2405C7F48F8709C /* ValueThreshold.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ValueThreshold.swift; sourceTree = "<group>"; };
+		8D30523B409AE6FE9BE35BB7 /* ValueList.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ValueList.swift; sourceTree = "<group>"; };
+		F53F4CC73668F4CDA32B1D95 /* ValueModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ValueModel.swift; sourceTree = "<group>"; };
+		4D9D053F2F09640F5ACB6FF1 /* ThresholdSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ThresholdSheet.swift; sourceTree = "<group>"; };
+		7862D408C86A66DEB6B82E5E /* ValueRow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ValueRow.swift; sourceTree = "<group>"; };
+		94D32151E492852ED9F759FE /* ValueScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ValueScreen.swift; sourceTree = "<group>"; };
 		FC2A1BF64B12101E4B920CCF /* CollectionCSVTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CollectionCSVTests.swift; sourceTree = "<group>"; };
 		F3C3256E600E3377DEB5D1EC /* CollectionCSV.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CollectionCSV.swift; sourceTree = "<group>"; };
 		21DED9A32B33A21FD7CCF351 /* CSVExportModelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CSVExportModelTests.swift; sourceTree = "<group>"; };
@@ -352,12 +368,23 @@
 			path = Decks;
 			sourceTree = "<group>";
 		};
-		C10000000000000000000008 /* Value */ = {isa = PBXGroup; children = (); path = Value; sourceTree = "<group>"; };
+		C10000000000000000000008 /* Value */ = {
+			isa = PBXGroup;
+			children = (
+				8D30523B409AE6FE9BE35BB7 /* ValueList.swift */,
+				F53F4CC73668F4CDA32B1D95 /* ValueModel.swift */,
+				7862D408C86A66DEB6B82E5E /* ValueRow.swift */,
+				94D32151E492852ED9F759FE /* ValueScreen.swift */,
+			);
+			path = Value;
+			sourceTree = "<group>";
+		};
 		C10000000000000000000009 /* Settings */ = {
 			isa = PBXGroup;
 			children = (
 				7E3FFFDF522A8C8DFBDBA674 /* SettingsModel.swift */,
 				2195CCC1E15F4675F4634A87 /* SettingsScreen.swift */,
+				4D9D053F2F09640F5ACB6FF1 /* ThresholdSheet.swift */,
 				BC19C46562661366152941FF /* CSVExportModel.swift */,
 				57C8726A09E22AC00B934B36 /* CSVExportPanel.swift */,
 			);
@@ -388,6 +415,7 @@
 				F1548A533BA8183CD9CC089C /* PrintingResolver.swift */,
 				B14F420C9653F269F87E0070 /* ScanRepository.swift */,
 				ECF7EC5560D665DF0B25E09D /* DeckInventory.swift */,
+				9E8371E8F2405C7F48F8709C /* ValueThreshold.swift */,
 			);
 			path = Domain;
 			sourceTree = "<group>";
@@ -457,6 +485,7 @@
 				37EA15E76DDE2E649375767B /* CopyDetailModelTests.swift */,
 				7EE09C32F38CC9C3239B6A9B /* CollectionLifecycleTests.swift */,
 				C51658F325B55053E14D0CFE /* DeckModelTests.swift */,
+				9CC3AE04CEFA5474CAE73EC1 /* ValueTests.swift */,
 				FC2A1BF64B12101E4B920CCF /* CollectionCSVTests.swift */,
 				21DED9A32B33A21FD7CCF351 /* CSVExportModelTests.swift */,
 			);
@@ -471,6 +500,7 @@
 				A83C5088FD668238E36AD825 /* ScanSessionFlowTests.swift */,
 				0B8E02BA4CC90799A055B416 /* CollectionFlowTests.swift */,
 				5E643F9C662204562A52B0D3 /* DeckFlowTests.swift */,
+				ED99DD30374532217087B34F /* ValueFlowTests.swift */,
 				C3002FB22C9B126C0686870A /* CollectionCSVFlowTests.swift */,
 			);
 			path = BowerkeepUITests;
@@ -686,6 +716,12 @@
 				44F7AA892B2C50FF0F077839 /* DeckScreen.swift in Sources */,
 				ACB3E186115FACBF49B81070 /* DeckRows.swift in Sources */,
 				BD4C1CCDC2F707ACA0B4B124 /* DeckActionSheet.swift in Sources */,
+				D870617E9CCA4CDFD9AAB98E /* ValueThreshold.swift in Sources */,
+				971B33EE22E859FAAFF3BC52 /* ValueList.swift in Sources */,
+				4FF7FF98FD774A07E36D23FD /* ValueModel.swift in Sources */,
+				9AD43A1BD9C7861D7F1353D0 /* ThresholdSheet.swift in Sources */,
+				379AE462C11EF3E527CA113B /* ValueRow.swift in Sources */,
+				7C5C707C16D7562000A41D1E /* ValueScreen.swift in Sources */,
 				34195C26CEB815E1C2C21C26 /* CollectionCSV.swift in Sources */,
 				DC5642240D823C5FE9A76ABB /* CSVExportModel.swift in Sources */,
 				E0F8EE7F9E2DF6966F157D68 /* CSVExportPanel.swift in Sources */,
@@ -713,6 +749,7 @@
 				E4136F829F58483B405524AA /* CopyDetailModelTests.swift in Sources */,
 				28C9A94F4FFDBEFF67DB4CAD /* CollectionLifecycleTests.swift in Sources */,
 				403C3C9EAD9D2FB7E6B8CF7A /* DeckModelTests.swift in Sources */,
+				6DE2E516DA982A372599FD1A /* ValueTests.swift in Sources */,
 				5AEA37F04E5F6A0FB2732FF5 /* CollectionCSVTests.swift in Sources */,
 				EF8FBF3057413848ACD375CB /* CSVExportModelTests.swift in Sources */,
 			);
@@ -727,6 +764,7 @@
 				F78577DE4930685C7D35FF70 /* ScanSessionFlowTests.swift in Sources */,
 				7932FDCA2018B9F806133B04 /* CollectionFlowTests.swift in Sources */,
 				FCA35A088138660AD0984B3A /* DeckFlowTests.swift in Sources */,
+				5CB0868D0705EB3BD581901F /* ValueFlowTests.swift in Sources */,
 				20A99AD751474399349A95E1 /* CollectionCSVFlowTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

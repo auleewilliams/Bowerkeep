@@ -229,8 +229,8 @@ final class CollectionFlowTests: XCTestCase {
         let rows = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'collection.row.WLD.74'"))
         XCTAssertTrue(rows.element(boundBy: 1).waitForExistence(timeout: 5))
         XCTAssertEqual(rows.count, 2)
-        let a = rows.element(boundBy: 0)
-        let b = rows.element(boundBy: 1)
+        let a = try rows.element(boundBy: 0).snapshot()
+        let b = try rows.element(boundBy: 1).snapshot()
         capture(app, "Similar copies")
         XCTAssertNotEqual(a.label, b.label)
         XCTAssertNotEqual(a.identifier, b.identifier)
@@ -242,18 +242,26 @@ final class CollectionFlowTests: XCTestCase {
         for (identifier, year, frame) in [(old, "1999", "Frame 1997"), (new, "2026", "Frame 2015")] {
             let row = app.buttons[identifier]
             XCTAssertTrue(row.waitForExistence(timeout: 10))
-            expect(row, contains: year)
-            let label = row.label
+            let item = try row.snapshot()
+            XCTAssertEqual(item.identifier, identifier)
+            let label = item.label
+            XCTAssertTrue(label.contains(year))
             XCTAssertTrue(label.contains(frame))
             XCTAssertTrue(label.contains("Non-foil"))
             XCTAssertTrue(label.contains("1 copy"))
             let id = try XCTUnwrap(identifier.split(separator: ".").last)
             let shortID = "ID \(id.prefix(8))"
             XCTAssertTrue(label.contains(shortID))
-            tap(row)
-            expect(app.staticTexts["detail.edition"], contains: year)
-            expect(app.staticTexts["detail.edition"], contains: frame)
-            expect(app.staticTexts["detail.edition"], contains: shortID)
+            XCTAssertTrue(item.isEnabled || row.wait(for: \.isEnabled, toEqual: true, timeout: 10))
+            row.tap()
+            let edition = app.staticTexts.matching(NSPredicate(
+                format: "identifier == %@ AND label CONTAINS %@", "detail.edition", shortID
+            )).firstMatch
+            XCTAssertTrue(edition.waitForExistence(timeout: 6))
+            let selected = try edition.snapshot().label
+            XCTAssertTrue(selected.contains(year))
+            XCTAssertTrue(selected.contains(frame))
+            XCTAssertTrue(selected.contains(shortID))
             let move = app.buttons["detail.move"]
             let ready = expectation(for: NSPredicate(format: "exists == true AND hittable == true"), evaluatedWith: move)
             wait(for: [ready], timeout: 10)
@@ -270,14 +278,36 @@ final class CollectionFlowTests: XCTestCase {
     @MainActor
     func testEditAndDeleteAffectOnlyTheSelectedPhysicalCopy() throws {
         let app = try launch(populated: true)
-        let row = app.buttons["collection.row.TST.42"].firstMatch
-        expect(row, contains: "2 copies")
-        tap(row)
+        let rows = app.buttons.matching(identifier: "collection.row.TST.42")
+        let pair = rows.matching(NSPredicate(format: "label CONTAINS[c] %@", "2 copies")).firstMatch
+        XCTAssertTrue(pair.waitForExistence(timeout: 6))
+        let initial = try pair.snapshot()
+        XCTAssertTrue(initial.label.localizedCaseInsensitiveContains("2 copies"))
+        XCTAssertTrue(initial.label.contains("Near Mint"))
+        XCTAssertTrue(initial.isEnabled || pair.wait(for: \.isEnabled, toEqual: true, timeout: 10))
+        pair.tap()
         let copies = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'detail.copy.'"))
         let second = copies.element(boundBy: 1)
         XCTAssertTrue(second.waitForExistence(timeout: 5))
-        let retained = app.buttons[copies.firstMatch.identifier]
-        let selected = app.buttons[second.identifier]
+
+        // Resolve both identities in one accessibility snapshot. Asking the
+        // simulator to find the first and second button separately can span
+        // different navigation frames and trigger a long firstMatch retry.
+        var pending = [try app.snapshot()]
+        var identifiers: [String] = []
+        while let node = pending.popLast() {
+            if node.elementType == .button, node.identifier.hasPrefix("detail.copy.") {
+                identifiers.append(node.identifier)
+                XCTAssertTrue(node.label.contains("Near Mint"))
+            }
+            pending.append(contentsOf: node.children.reversed())
+        }
+        XCTAssertEqual(identifiers.count, 2)
+        let firstID = try XCTUnwrap(identifiers.first)
+        let secondID = try XCTUnwrap(identifiers.last)
+        XCTAssertNotEqual(firstID, secondID)
+        let retained = app.buttons[firstID]
+        let selected = app.buttons[secondID]
         tap(selected)
         tap(app.buttons["detail.edit"])
         tap(app.buttons["edit.condition"])
@@ -306,8 +336,10 @@ final class CollectionFlowTests: XCTestCase {
         XCTAssertTrue(app.buttons["detail.move"].exists)
         XCTAssertTrue(app.buttons["detail.delete"].exists)
         tap(app.buttons["detail.back"])
+        let row = rows.firstMatch
         expect(row, contains: "1 copy")
         XCTAssertTrue(row.label.contains("Near Mint"))
+        XCTAssertEqual(rows.count, 1)
     }
 
     @MainActor
@@ -453,8 +485,12 @@ final class CollectionFlowTests: XCTestCase {
     @MainActor
     func testSettingsDriveNewScansAndSwitchingTabsKeepsTheSamePhysicalCopyAndSession() throws {
         let app = try launch()
-        tap(app.buttons["collection.settings"])
-        tap(app.buttons["settings.condition"])
+        // The Settings button appears before the first local collection read
+        // finishes. Wait for the resulting empty inventory before navigating.
+        XCTAssertTrue(app.staticTexts["Your collection is empty"].waitForExistence(timeout: 10))
+        XCTAssertEqual(try app.staticTexts["collection.total"].snapshot().label, "0 physical copies, 0 printings")
+        XCTAssertEqual(try app.buttons["collection.highValue"].snapshot().label, "A$20+")
+        try openConditionMenu(in: app, expecting: "Near Mint")
         tap(app.buttons["Played"])
         expect(app.buttons["settings.condition"], contains: "Played")
         tap(app.buttons["settings.done"])
@@ -467,10 +503,11 @@ final class CollectionFlowTests: XCTestCase {
         wait(for: [added], timeout: 10)
         tap(app.buttons["tab.collection"])
         let river = app.buttons["collection.row.TST.42"].firstMatch
-        expect(river, contains: "Played")
-        expect(river, contains: "1 copy")
-        tap(app.buttons["collection.settings"])
-        tap(app.buttons["settings.condition"])
+        XCTAssertTrue(river.waitForExistence(timeout: 10))
+        let filed = try river.snapshot().label
+        XCTAssertTrue(filed.contains("Played"))
+        XCTAssertTrue(filed.contains("1 copy"))
+        try openConditionMenu(in: app, expecting: "Played")
         tap(app.buttons["Damaged"])
         expect(app.buttons["settings.condition"], contains: "Damaged")
         tap(app.buttons["settings.done"])
@@ -522,6 +559,19 @@ final class CollectionFlowTests: XCTestCase {
         tap(selected)
         expect(app.staticTexts["detail.edition"], contains: "1996")
         XCTAssertTrue(app.staticTexts["Ash and Snow"].exists)
+    }
+
+    @MainActor
+    private func openConditionMenu(in app: XCUIApplication, expecting condition: String) throws {
+        tap(app.buttons["collection.settings"])
+        let menu = app.buttons.matching(NSPredicate(
+            format: "identifier == %@ AND label CONTAINS %@", "settings.condition", condition
+        )).firstMatch
+        XCTAssertTrue(menu.waitForExistence(timeout: 10))
+        let control = try menu.snapshot()
+        XCTAssertTrue(control.label.contains(condition))
+        XCTAssertTrue(control.isEnabled || menu.wait(for: \.isEnabled, toEqual: true, timeout: 10))
+        menu.tap()
     }
 
     @MainActor

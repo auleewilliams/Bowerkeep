@@ -467,6 +467,36 @@ struct CollectionModelTests {
         #expect(edited.condition == .damaged)
     }
 
+    @Test(arguments: [false, true])
+    func leavingDetailBeforeAnEditOrDeletionCommitsUpdatesTheValueTab(delete: Bool) async throws {
+        let store = try AppDatabase()
+        let card = CardPrinting.fixture()
+        let date = Date(timeIntervalSince1970: 1_704_196_800)
+        let price = PriceRecord(printingID: card.id, finish: .foil, usdMinorUnits: 2_000,
+                                retrievedAt: date, source: "Fixture")
+        try await store.cachePrintings([card], alias: nil, at: date, prices: [price])
+        try await store.cacheRate(ExchangeRate(audPerUSD: 1, effectiveAt: date, retrievedAt: date, source: "Fixture"))
+        let copies = try await store.add(card, finish: .foil, condition: .nearMint, to: .collection, quantity: 1)
+        let copy = try #require(copies.first)
+        let repository = SplitReadRepository(store: store, deckID: UUID())
+        let collection = CollectionModel(repository: repository)
+        let services = AppServices(database: store, cards: CatalogStub(), rates: CatalogStub(), now: { date })
+        let value = ValueModel(repository: store, valuation: services.valuation, settings: SettingsModel(preferences: store))
+        let pending = await repository.holdNextUpdate()
+        let action = Task {
+            if delete { try await collection.delete(copy) }
+            else { _ = try await collection.edit(copy, finish: .foil, condition: .played) }
+        }
+        await pending.waitUntilStarted()
+        collection.inventoryObserver = value
+        await value.reload()
+        #expect(value.list?.nearMint.first?.total == 2_000)
+        pending.resume()
+        try await action.value
+        #expect(value.list?.nearMint.isEmpty == true)
+        #expect(value.list?.otherConditions.count == (delete ? 0 : 1))
+    }
+
     @Test func aDelayedDetailSnapshotCannotReinstateTheRevisionFromBeforeAnEdit() async throws {
         let store = try AppDatabase()
         let card = CardPrinting.fixture()
@@ -650,6 +680,10 @@ struct CollectionModelTests {
 }
 
 private actor DelayedPreferences: SettingsRepository {
+    private var threshold = ValueThreshold.defaultCents
+    func valueThreshold() -> Int64 { threshold }
+    func setValueThreshold(_ cents: Int64) { threshold = cents }
+
     private let started = AsyncStream<Void>.makeStream()
     private var pending: CheckedContinuation<CardCondition, Never>?
     private(set) var saved: CardCondition = .nearMint

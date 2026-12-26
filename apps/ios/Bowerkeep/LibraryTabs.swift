@@ -12,10 +12,11 @@ struct LibraryTabsHidden: PreferenceKey {
 
 /// Removing Scan from the view hierarchy stops the preview and cancels capture.
 /// The app owns the scan model, so changing tabs does not start another session.
-struct LibraryTabs<Scan: View, Collection: View, Decks: View>: View {
+struct LibraryTabs<Scan: View, Collection: View, Decks: View, Value: View>: View {
     @ViewBuilder let scan: () -> Scan
     @ViewBuilder let collection: () -> Collection
     @ViewBuilder let decks: () -> Decks
+    @ViewBuilder let value: () -> Value
     @State private var tab: Section = .scan
     @State private var hideTabs = false
 
@@ -44,10 +45,7 @@ struct LibraryTabs<Scan: View, Collection: View, Decks: View>: View {
                 case .scan: scan()
                 case .collection: collection()
                 case .decks: decks()
-                case .value:
-                    ContentUnavailableView(tab.label, systemImage: tab.symbol)
-                        .foregroundStyle(Paper.ink)
-                        .background(Paper.background.ignoresSafeArea())
+                case .value: value()
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)

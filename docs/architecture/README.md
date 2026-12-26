@@ -23,6 +23,7 @@ The [Bowerkeep MVP implementation plan](../superpowers/plans/2026-08-30-bowerkee
 - [0007 · Filing a scan exactly once](0007-scan-sessions.md)
 - [0008 · Grouped inventory and individual copy actions](0008-collection-snapshots.md)
 - [0009 · Physical Commander decks](0009-commander-decks.md)
+- [0010 · Alerts for a physical copy](0010-value-alerts.md)
 
 Create an architecture decision record when a change establishes or reverses a project-wide technical constraint, including:
 

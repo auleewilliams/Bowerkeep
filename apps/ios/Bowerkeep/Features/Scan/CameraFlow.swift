@@ -7,6 +7,7 @@ struct CameraFlow: View {
     let session: ScanSessionModel
     let catalog: any PrintingCatalog
     let artwork: any ArtworkProviding
+    @Environment(\.scenePhase) private var phase
     @State private var configuring = false
     @State private var opened = false
 
@@ -52,6 +53,11 @@ struct CameraFlow: View {
             // Keep the camera off until this tab has loaded its own settings.
             await session.prepare()
             if !Task.isCancelled { opened = true }
+        }
+        .onChange(of: phase) { _, phase in
+            if phase == .active && opened {
+                Task { await session.prices.reloadCached() }
+            }
         }
         .sheet(isPresented: sheet) {
             Group {
