@@ -219,6 +219,39 @@ struct DeckModelTests {
         #expect(requests.isEmpty && conversions.isEmpty)
     }
 
+    @Test(arguments: [false, true])
+    func renamedScanDestinationKeepsItsIdentityWhenPreferencesFail(alreadyFiled: Bool) async throws {
+        let queue = try DatabaseQueue()
+        let store = try AppDatabase(store: queue)
+        let catalog = SessionCatalog()
+        let services = AppServices(database: store, cards: CatalogStub(), rates: CatalogStub(), isExpensive: { true })
+        let scan = ScanSessionModel(
+            repository: store, recognizer: PrintingResolver(catalog: catalog), valuation: services.valuation,
+            preferences: services.preferences
+        )
+        let model = DeckModel(repository: store)
+        let deck = try await model.create("Dawn")
+        await scan.prepare()
+        scan.configure(destination: .deck(deck.id), condition: .played)
+        if alreadyFiled { await scan.selectManually(catalog.river) }
+
+        let renamed = try await model.rename(deck, to: "Dusk")
+        let replacement = try await model.create("Dawn")
+        try await queue.write { db in
+            try db.execute(sql: "INSERT INTO settings (key, value) VALUES ('defaultCondition', 'unreadable')")
+        }
+        await scan.prepare()
+        #expect(scan.canScan)
+        #expect(scan.destinationName == renamed.name)
+        #expect(scan.deckNames[replacement.id] == replacement.name)
+        #expect(scan.destination == .deck(renamed.id))
+        #expect(scan.condition == .played)
+        await scan.selectManually(catalog.river)
+        let copies = try await store.copies(of: nil, includeDeleted: false)
+        #expect(copies.count == (alreadyFiled ? 2 : 1))
+        #expect(copies.allSatisfy { $0.location == .deck(renamed.id) && $0.condition == .played })
+    }
+
     @Test func openDeckPicksUpLateScansAndUndoAndDeletingTheDestinationStartsFresh() async throws {
         let store = try AppDatabase()
         let catalog = SessionCatalog()
