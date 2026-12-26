@@ -151,6 +151,7 @@ final class ScanSessionModel {
     private let preferences: (any SettingsRepository)?
     private let recognizer: any PrintingRecognizing
     private let confirm: @MainActor () -> Void
+    let edits = LibraryEdits()
     let prices: ScanPrices
     @ObservationIgnored weak var inventoryObserver: (any ScanInventoryObserver)?
     @ObservationIgnored private var preparationID = UUID()
@@ -281,7 +282,7 @@ final class ScanSessionModel {
     }
 
     var canReplaceCollection: Bool {
-        !busy && !ending && undoTask == nil && choice == nil && manualSearch == nil
+        edits.canReplace && !busy && !ending && undoTask == nil && choice == nil && manualSearch == nil
             && deferred.isEmpty && queue.isEmpty
     }
 
@@ -293,7 +294,7 @@ final class ScanSessionModel {
         preparationID = UUID()
         ending = true
         prepared = false
-        guard await replace() else {
+        guard await edits.replacing(replace) else {
             ending = false
             prepared = wasPrepared
             return false

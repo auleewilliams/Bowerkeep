@@ -44,8 +44,6 @@ struct ContentView: View {
     /// Rebuild every tab together after replacement. An undo action, selection,
     /// or camera callback from the previous collection must never be reused.
     private func start(_ services: AppServices, backup: BackupModel) {
-        let collection = CollectionModel(repository: services.repository, valuation: services.valuation)
-        let decks = DeckModel(repository: services.repository, valuation: services.valuation)
         let session = ScanSessionModel(
             repository: services.repository, recognizer: PrintingResolver(catalog: services.catalog),
             valuation: services.valuation, preferences: services.preferences
@@ -53,6 +51,10 @@ struct ContentView: View {
             UINotificationFeedbackGenerator().notificationOccurred(.success)
             AudioServicesPlaySystemSound(1104)
         }
+        let collection = CollectionModel(
+            repository: services.repository, valuation: services.valuation, edits: session.edits
+        )
+        let decks = DeckModel(repository: services.repository, valuation: services.valuation, edits: session.edits)
         startup = .ready(makeCamera(session), session, collection, decks, backup, services)
     }
 

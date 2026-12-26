@@ -22,7 +22,7 @@ struct CollectionScreen: View {
         self.model = model
         _showingSettings = showingSettings
         self.backup = backup
-        _settings = State(initialValue: SettingsModel(preferences: preferences))
+        _settings = State(initialValue: SettingsModel(preferences: preferences, edits: backup.scan.edits))
         self.catalog = catalog
         self.artwork = artwork
     }

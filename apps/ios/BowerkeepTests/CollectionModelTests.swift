@@ -889,6 +889,42 @@ extension CollectionModelTests {
         #expect(model.copyCount == 1)
     }
 
+    @Test func replacementWaitsForEveryOutstandingCardMove() async throws {
+        let store = try AppDatabase()
+        let services = AppServices(database: store, cards: CatalogStub(), rates: CatalogStub())
+        let scan = ScanSessionModel(
+            repository: store, recognizer: PrintingResolver(catalog: SessionCatalog()), valuation: services.valuation
+        )
+        let deck = try await store.createDeck(named: "Evening")
+        let copies = try await store.add(.fixture(), finish: .foil, condition: .played, to: .collection, quantity: 2)
+        try #require(copies.count == 2)
+        let repository = SplitReadRepository(store: store, deckID: deck.id)
+        let model = CollectionModel(repository: repository, edits: scan.edits)
+        let first = await repository.holdNextUpdate()
+        let earlier = Task { try await model.move(copies[0], to: .deck(deck.id)) }
+        await first.waitUntilStarted()
+        let second = await repository.holdNextUpdate()
+        let later = Task { try await model.move(copies[1], to: .deck(deck.id)) }
+        await second.waitUntilStarted()
+
+        #expect(!scan.canReplaceCollection)
+        first.resume()
+        _ = try await earlier.value
+        #expect(!scan.canReplaceCollection)
+        let replaced = await scan.replacingCollection {
+            Issue.record("Restore began while a card move was waiting to commit")
+            return false
+        }
+        #expect(!replaced)
+        second.resume()
+        _ = try await later.value
+        #expect(scan.canReplaceCollection)
+        let saved = try await store.copies(of: nil, includeDeleted: false)
+        #expect(saved.count == 2)
+        #expect(Set(saved.map(\.id)) == Set(copies.map(\.id)))
+        #expect(saved.allSatisfy { $0.location == .deck(deck.id) })
+    }
+
     @Test func openingDecksDuringAMoveReceivesTheFinalAllocation() async throws {
         let store = try AppDatabase()
         let deck = try await store.createDeck(named: "Evening")

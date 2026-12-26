@@ -26,7 +26,9 @@ struct RestoreReview: View {
                     .font(.subheadline)
                     .foregroundStyle(Paper.muted)
                 if !actions.scan.canReplaceCollection {
-                    Text("Finish the current scan and resolve any cards awaiting review before restoring.")
+                    Text(actions.scan.edits.canReplace
+                        ? "Finish the current scan and resolve any cards awaiting review before restoring."
+                        : "Wait for the current changes to finish before restoring.")
                         .font(.footnote.weight(.medium))
                         .foregroundStyle(Paper.ochre)
                 }

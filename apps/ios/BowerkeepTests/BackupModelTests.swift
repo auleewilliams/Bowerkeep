@@ -270,9 +270,9 @@ struct BackupModelTests {
         let scan = ScanSessionModel(
             repository: store, recognizer: PrintingResolver(catalog: SessionCatalog()), valuation: services.valuation
         )
-        let collection = CollectionModel(repository: store)
-        let decks = DeckModel(repository: store)
-        let settings = SettingsModel(preferences: store)
+        let collection = CollectionModel(repository: store, edits: scan.edits)
+        let decks = DeckModel(repository: store, edits: scan.edits)
+        let settings = SettingsModel(preferences: store, edits: scan.edits)
         let card = CardPrinting.fixture()
         let copies = try await collection.add(card, finish: .foil, condition: .played, to: .collection, quantity: 1)
         let copy = try #require(copies.first)
@@ -302,9 +302,9 @@ struct BackupModelTests {
         let scan = ScanSessionModel(
             repository: store, recognizer: PrintingResolver(catalog: SessionCatalog()), valuation: services.valuation
         )
-        let collection = CollectionModel(repository: store)
-        let decks = DeckModel(repository: store)
-        let settings = SettingsModel(preferences: store)
+        let collection = CollectionModel(repository: store, edits: scan.edits)
+        let decks = DeckModel(repository: store, edits: scan.edits)
+        let settings = SettingsModel(preferences: store, edits: scan.edits)
         let deck = try await decks.create("Winter")
         let card = CardPrinting.fixture()
         let copies = try await collection.add(card, finish: .foil, condition: .played, to: .collection, quantity: 1)

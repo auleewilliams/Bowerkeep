@@ -9,6 +9,7 @@ final class CollectionModel: ScanInventoryObserver {
         let revision: Int64
     }
 
+    private let edits: LibraryEdits
     private let repository: any CollectionRepository
     private let valuation: (any ValuationService)?
     private var market: MarketSnapshot?
@@ -33,7 +34,11 @@ final class CollectionModel: ScanInventoryObserver {
     var filters = CollectionFilters()
     var threshold: Int64 = 2_000
 
-    init(repository: any CollectionRepository, valuation: (any ValuationService)? = nil) {
+    init(
+        repository: any CollectionRepository, valuation: (any ValuationService)? = nil,
+        edits: LibraryEdits = LibraryEdits()
+    ) {
+        self.edits = edits
         self.repository = repository
         self.valuation = valuation
     }
@@ -71,10 +76,10 @@ final class CollectionModel: ScanInventoryObserver {
     }
 
     var visibleCount: Int { rows.reduce(0) { $0 + $1.quantity } }
-    var canUndoMove: Bool { lastMove != nil }
+    var canUndoMove: Bool { !edits.writesBlocked && lastMove != nil }
 
     func canUndoMove(for copy: OwnedCardCopy) -> Bool {
-        lastMove?.original.id == copy.id && lastMove?.revision == copy.sync.revision
+        canUndoMove && lastMove?.original.id == copy.id && lastMove?.revision == copy.sync.revision
     }
 
     func reload() async throws {
@@ -234,7 +239,7 @@ final class CollectionModel: ScanInventoryObserver {
 
     private func write<Result: Sendable>(_ operation: @MainActor () async throws -> Result) async throws -> Result {
         do {
-            return try await operation()
+            return try await edits.write(operation)
         } catch let failure as InventoryError {
             switch failure {
             case .staleCopy, .missingCopy, .invalidLocation:

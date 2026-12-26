@@ -3,6 +3,7 @@ import Observation
 
 @MainActor @Observable
 final class DeckModel: ScanInventoryObserver {
+    private let edits: LibraryEdits
     private let repository: any DeckRepository
     private let valuation: (any ValuationService)?
     @ObservationIgnored private var readID = UUID()
@@ -37,7 +38,11 @@ final class DeckModel: ScanInventoryObserver {
         multipleEditions = editions
     }
 
-    init(repository: any DeckRepository, valuation: (any ValuationService)? = nil) {
+    init(
+        repository: any DeckRepository, valuation: (any ValuationService)? = nil,
+        edits: LibraryEdits = LibraryEdits()
+    ) {
+        self.edits = edits
         self.repository = repository
         self.valuation = valuation
     }
@@ -123,7 +128,7 @@ final class DeckModel: ScanInventoryObserver {
         busy = true
         defer { busy = false }
         do {
-            let result = try await operation()
+            let result = try await edits.write(operation)
             await reload()
             return result
         } catch {

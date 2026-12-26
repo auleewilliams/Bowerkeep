@@ -109,6 +109,7 @@
 		22EE3DF5C53B14F52912A0DC /* BackupFlowTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D778B1DC3A1D307EBE8CDCC7 /* BackupFlowTests.swift */; };
 		52E04E790FEDBB9C08F8EBEE /* BackupPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 72CC78BF0ED7FFB69F909A11 /* BackupPanel.swift */; };
 		3A62E63F01DBDEF061CAAEEF /* RestoreReview.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4685417095D2D3BFE9EA5988 /* RestoreReview.swift */; };
+		254EDE410470FAC1B73583D4 /* LibraryEdits.swift in Sources */ = {isa = PBXBuildFile; fileRef = B13C7B60328EB2FCD7C9F259 /* LibraryEdits.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -233,6 +234,7 @@
 		D778B1DC3A1D307EBE8CDCC7 /* BackupFlowTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackupFlowTests.swift; sourceTree = "<group>"; };
 		72CC78BF0ED7FFB69F909A11 /* BackupPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackupPanel.swift; sourceTree = "<group>"; };
 		4685417095D2D3BFE9EA5988 /* RestoreReview.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RestoreReview.swift; sourceTree = "<group>"; };
+		B13C7B60328EB2FCD7C9F259 /* LibraryEdits.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryEdits.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -292,6 +294,7 @@
 				652BCB48DB8B985E405A4E4B /* AppServices.swift */,
 				FBF66525EA4315732D112E4C /* LibraryTabs.swift */,
 				807AB1EC77D2D8353C53B960 /* ExampleCollection.swift */,
+				B13C7B60328EB2FCD7C9F259 /* LibraryEdits.swift */,
 			);
 			path = Bowerkeep;
 			sourceTree = "<group>";
@@ -701,6 +704,7 @@
 				BF829210B4FBD790AAB1FB8B /* BackupModel.swift in Sources */,
 				52E04E790FEDBB9C08F8EBEE /* BackupPanel.swift in Sources */,
 				3A62E63F01DBDEF061CAAEEF /* RestoreReview.swift in Sources */,
+				254EDE410470FAC1B73583D4 /* LibraryEdits.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

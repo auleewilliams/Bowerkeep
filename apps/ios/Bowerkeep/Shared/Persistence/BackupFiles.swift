@@ -23,10 +23,20 @@ struct BackupFiles: Sendable {
     var candidate: URL { staging.appending(path: "candidate.sqlite") }
     var current: URL { staging.appending(path: "current.sqlite") }
     private var pending: URL { live.appendingPathExtension("restore-pending") }
+    private var verification: URL { staging.appending(path: "rollback.sha256") }
     private var rollback: URL { live.appendingPathExtension("rollback") }
     private static let sidecarSuffixes = ["-wal", "-shm", "-journal"]
 
+    // With a saved digest, either snapshot signals an unconfirmed install.
+    // A pending file by itself is also a recovery signal from an earlier version.
+    private var needsRecovery: Bool {
+        let manager = FileManager.default
+        return manager.fileExists(atPath: pending.path)
+            || (manager.fileExists(atPath: verification.path) && manager.fileExists(atPath: current.path))
+    }
+
     func removeStaging() {
+        guard !needsRecovery else { return }
         try? FileManager.default.removeItem(at: staging)
     }
 
@@ -108,25 +118,58 @@ struct BackupFiles: Sendable {
     }
 
     /// Called only with closed writers. Never move a single file out from under a live journal.
-    func install() throws {
+    func install(rollbackDigest: Data) throws {
         try Self.requireStandalone(live)
         try Self.requireStandalone(candidate)
         try Self.requireStandalone(current)
-        try Self.move(current, to: pending)
+        try Self.requireNoSidecars(pending)
+        // Finish the independent copy before publishing either recovery signal.
+        // A partial copy or lack of space leaves the original file in place.
+        let spare = staging.appending(path: "spare.sqlite")
+        try FileManager.default.copyItem(at: current, to: spare)
+        guard try Self.digest(of: spare) == rollbackDigest else { throw InventoryError.invalidRecord }
+        try rollbackDigest.write(to: verification, options: .atomic)
+        try Self.move(spare, to: pending)
         try Self.move(candidate, to: live)
     }
 
-    /// A single rename retains the previous collection and clears the recovery signal.
-    func confirm() throws {
-        try Self.move(pending, to: rollback)
+    /// Removing the extra copy still leaves current as a recovery signal.
+    /// Renaming current is the single commit point.
+    func confirm(rollbackDigest: Data) throws {
+        try Self.requireStandalone(current)
+        try Self.requireStandalone(pending)
+        guard try Data(contentsOf: verification) == rollbackDigest,
+              try Self.digest(of: current) == rollbackDigest,
+              try Self.digest(of: pending) == rollbackDigest else { throw InventoryError.invalidRecord }
+        try FileManager.default.removeItem(at: pending)
+        try Self.move(current, to: rollback)
     }
 
-    /// Runs before ordinary launch as well as on a failed install. Until confirmation
-    /// the pending file is the verified, pre-restore database, even after process death.
+    private func recoverySource() throws -> URL {
+        guard FileManager.default.fileExists(atPath: verification.path) else { return pending }
+        try Self.requireRegularFile(verification)
+        let expected = try Data(contentsOf: verification)
+        // A structurally valid file can still have lost the user's last edit.
+        // If one copy changed, promote the other only after verifying its bytes.
+        if (try? Self.digest(of: current)) != expected {
+            try Self.requireStandalone(pending)
+            guard try Self.digest(of: pending) == expected else { throw InventoryError.invalidRecord }
+            try Self.requireNoSidecars(current)
+            try Self.move(pending, to: current)
+        }
+        return current
+    }
+
+    /// Runs before ordinary launch as well as on a failed install.
     func recoverIfNeeded() throws {
-        guard FileManager.default.fileExists(atPath: pending.path) else { return }
-        try Self.requireStandalone(pending)
-        _ = try BackupContents.read(pending)
+        guard needsRecovery else { return }
+        let source = try recoverySource()
+        try Self.requireStandalone(source)
+        _ = try BackupContents.read(source)
+        if source == current, FileManager.default.fileExists(atPath: pending.path) {
+            try Self.requireRegularFile(pending, allowEmpty: true)
+            try FileManager.default.removeItem(at: pending)
+        }
         // install() required a standalone original and closed writers. Sidecars
         // created since then belong to the unconfirmed replacement. Never let
         // SQLite replay one of those journals against the recovered collection.
@@ -138,9 +181,9 @@ struct BackupFiles: Sendable {
             try manager.createDirectory(at: staging, withIntermediateDirectories: true)
             try Self.move(file, to: staging.appending(path: "interrupted" + suffix))
         }
-        // A second interruption leaves pending intact until this final rename.
+        // A second interruption leaves the recovery source intact until this final rename.
         try Self.requireNoSidecars(live)
-        try Self.move(pending, to: live)
+        try Self.move(source, to: live)
     }
 
     private static func requireStandalone(_ file: URL) throws {

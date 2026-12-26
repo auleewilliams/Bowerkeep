@@ -591,7 +591,7 @@ struct BackupTests {
         #expect(saved.contains(added))
     }
 
-    enum RollbackDamage: CaseIterable, Sendable { case changedDeck, truncated }
+    enum RollbackDamage: CaseIterable, Sendable { case changedDeck, truncated, removed }
 
     @Test(arguments: RollbackDamage.allCases)
     func aChangedRollbackStopsInstallationWhileTheOriginalWriterIsStillOpen(_ damage: RollbackDamage) async throws {
@@ -613,6 +613,8 @@ struct BackupTests {
                 }
             case .truncated:
                 try Data("incomplete".utf8).write(to: file)
+            case .removed:
+                try FileManager.default.removeItem(at: file)
             }
         })
         let backup: any BackupService = store
@@ -631,9 +633,24 @@ struct BackupTests {
         #expect(saved.contains(another))
     }
 
+    private enum RollbackLocation: Sendable { case pending, staged }
+
     @Test(arguments: RollbackDamage.allCases, [true, false])
     func aDamagedPendingRollbackCannotReplaceTheLastEdits(
         _ damage: RollbackDamage, interrupt: Bool
+    ) async throws {
+        try await checkRollback(damage, location: .pending, interrupt: interrupt)
+    }
+
+    @Test(arguments: RollbackDamage.allCases, [true, false])
+    func aDamagedStagedRollbackRecoversFromTheVerifiedPendingCopy(
+        _ damage: RollbackDamage, interrupt: Bool
+    ) async throws {
+        try await checkRollback(damage, location: .staged, interrupt: interrupt)
+    }
+
+    private func checkRollback(
+        _ damage: RollbackDamage, location: RollbackLocation, interrupt: Bool
     ) async throws {
         let files = try Files()
         defer { files.cleanUp() }
@@ -643,7 +660,9 @@ struct BackupTests {
         try await populate(files.incoming)
         let store = try AppDatabase(url: files.live, backupCheckpoint: { step in
             guard step == .afterInstall else { return }
-            let pending = files.live.appendingPathExtension("restore-pending")
+            let pending = location == .pending
+                ? files.live.appendingPathExtension("restore-pending")
+                : BackupFiles(live: files.live).current
             switch damage {
             case .changedDeck:
                 let changed = try DatabaseQueue(path: pending.path)
@@ -653,6 +672,8 @@ struct BackupTests {
                 }
             case .truncated:
                 try Data("incomplete".utf8).write(to: pending)
+            case .removed:
+                try FileManager.default.removeItem(at: pending)
             }
             // Independently reopen the exact state that a terminated process left on disk.
             try FileManager.default.copyItem(at: files.root, to: interrupted)

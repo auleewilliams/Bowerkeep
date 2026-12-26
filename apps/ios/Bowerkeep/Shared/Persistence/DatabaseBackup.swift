@@ -83,13 +83,13 @@ extension AppDatabase: BackupService {
         // Even a structurally valid rollback could have lost an edit. Keep the
         // original writer open unless both private files are exactly as verified.
         guard try BackupFiles.digest(of: files.candidate) == snapshot.digest,
-              try BackupFiles.digest(of: files.current) == rollbackDigest else {
+              (try? BackupFiles.digest(of: files.current)) == rollbackDigest else {
             throw InventoryError.invalidRecord
         }
         try Task.checkCancellation()
         try store.close()
         do {
-            try files.install()
+            try files.install(rollbackDigest: rollbackDigest)
             try backupCheckpoint(.afterInstall)
             let replacement = try DatabaseQueue(path: files.live.path)
             do {
@@ -105,7 +105,7 @@ extension AppDatabase: BackupService {
                     throw InventoryError.invalidRecord
                 }
                 try Task.checkCancellation()
-                try files.confirm()
+                try files.confirm(rollbackDigest: rollbackDigest)
                 useReopenedStore(replacement, deviceID: contents.deviceID)
                 collectionGeneration = UUID()
             } catch {
