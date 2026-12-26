@@ -346,3 +346,108 @@ struct ValueTests {
         #expect(model.list?.nearMint.first?.quantity == 9_999)
     }
 }
+
+/// An in-memory market that can release an old snapshot after a later one.
+private actor PausedScanMarket: ValuationService {
+    enum Pause: Equatable, Sendable { case read, refresh }
+
+    private var current: MarketSnapshot?
+    private var pause: Pause?
+    private let started = AsyncStream<Void>.makeStream()
+    private let release = AsyncStream<Void>.makeStream()
+    private(set) var reads: [Set<UUID>?] = []
+
+    func set(_ snapshot: MarketSnapshot) { current = snapshot }
+    func hold(_ operation: Pause) { pause = operation }
+    func waitForSnapshot() async { for await _ in started.stream {} }
+    func resume() { release.continuation.finish() }
+
+    func unblock() {
+        started.continuation.finish()
+        resume()
+    }
+
+    func cached(for ids: Set<UUID>?) async throws -> MarketSnapshot {
+        reads.append(ids)
+        return try await snapshot(.read)
+    }
+
+    func refresh(_ trigger: PriceRefresh, for ids: Set<UUID>?) async throws -> MarketSnapshot {
+        try await snapshot(.refresh)
+    }
+
+    private func snapshot(_ operation: Pause) async throws -> MarketSnapshot {
+        guard let current else { throw MarketProblem.unavailable }
+        if pause == operation {
+            pause = nil
+            started.continuation.finish()
+            for await _ in release.stream {}
+        }
+        return current
+    }
+}
+
+extension ValueTests {
+    @Test func aManualRefreshCanPriceAScanEvenIfBothOriginalLookupsFailed() async throws {
+        let store = try AppDatabase()
+        let catalog = SessionCatalog()
+        let card = catalog.river
+        let source = PausedScanMarket()
+        let scan = ScanSessionModel(
+            repository: store, recognizer: PrintingResolver(catalog: catalog), valuation: source
+        )
+        await scan.prepare()
+        await scan.selectManually(card)
+        await scan.prices.pending[card.id]?.value
+        #expect(scan.count == 1 && scan.highValue.isEmpty)
+        #expect(scan.value(for: card, finish: .nonfoil) == nil)
+        await source.set(market([quote(card, .nonfoil, 2_000)]))
+        let value = ValueModel(repository: store, valuation: source, settings: SettingsModel(preferences: store)) {
+            await scan.prices.reloadCached()
+        }
+        await value.refresh()
+        #expect(value.list?.nearMint.first?.total == 2_000)
+        #expect(scan.highValue.count == 1)
+        #expect(scan.value(for: card, finish: .nonfoil)?.audMinorUnits == 2_000)
+        await scan.end()
+        scan.scanAgain()
+        let calls = await source.reads
+        await scan.prices.reloadCached()
+        let afterReset = await source.reads
+        #expect(afterReset == calls)
+        #expect(scan.value(for: card, finish: .nonfoil) == nil)
+    }
+
+    @Test(arguments: ["initial", "reload", "automatic"])
+    func anOlderSnapshotCannotReplaceANewerScanQuote(operation: String) async throws {
+        let card = CardPrinting.fixture()
+        let source = PausedScanMarket()
+        let scan = ScanPrices(valuation: source)
+        // Identical timestamps force publication order to be independent of wall time.
+        await source.set(market([quote(card, .foil, 700)]))
+        if operation == "reload" {
+            await scan.load(card.id) {}
+            await scan.pending[card.id]?.value
+        }
+        await source.hold(operation == "automatic" ? .refresh : .read)
+        let watchdog = Task {
+            try await Task.sleep(for: .seconds(15))
+            Issue.record("No held quote request")
+            await source.unblock()
+        }
+        defer { watchdog.cancel() }
+        let older = Task {
+            if operation == "reload" { await scan.reloadCached() }
+            else { await scan.load(card.id) {} }
+        }
+        await source.waitForSnapshot()
+        await source.set(market([quote(card, .foil, 1_500)], rate: 2))
+        await scan.reloadCached()
+        #expect(scan.value(for: card.id, finish: .foil)?.audMinorUnits == 3_000)
+        await source.resume()
+        await older.value
+        await scan.pending[card.id]?.value
+        #expect(scan.value(for: card.id, finish: .foil)?.audMinorUnits == 3_000)
+        #expect(scan.value(for: card.id, finish: .foil)?.rate?.audPerUSD == 2)
+    }
+}
