@@ -252,6 +252,54 @@ struct DeckModelTests {
         #expect(copies.allSatisfy { $0.location == .deck(renamed.id) && $0.condition == .played })
     }
 
+    @Test(arguments: [false, true])
+    func failedDestinationReadPausesScanningUntilTheRenamedDeckIsVerified(alreadyFiled: Bool) async throws {
+        let queue = try DatabaseQueue()
+        let store = try AppDatabase(store: queue)
+        let catalog = SessionCatalog()
+        let services = AppServices(database: store, cards: CatalogStub(), rates: CatalogStub(), isExpensive: { true })
+        let scan = ScanSessionModel(
+            repository: store, recognizer: PrintingResolver(catalog: catalog), valuation: services.valuation
+        )
+        let model = DeckModel(repository: store)
+        let deck = try await model.create("Dawn")
+        await scan.prepare()
+        scan.configure(destination: .deck(deck.id), condition: .played)
+        if alreadyFiled { await scan.selectManually(catalog.river) }
+        let original = scan.recent.first?.id
+        let renamed = try await model.rename(deck, to: "Dusk")
+        let replacement = try await model.create("Dawn")
+        try await queue.write { try $0.execute(sql: "ALTER TABLE decks RENAME TO unavailableDecks") }
+        await scan.prepare()
+        #expect(!scan.canScan)
+        #expect(scan.decks.isEmpty && scan.deckNames.isEmpty)
+        #expect(scan.destinationName != replacement.name)
+        #expect(scan.message != nil)
+
+        // Even if the next write would succeed, don't file behind an unverified label.
+        try await queue.write { try $0.execute(sql: "ALTER TABLE unavailableDecks RENAME TO decks") }
+        await scan.selectManually(catalog.river)
+        await scan.accept(CardEvidence(face: .front), captureID: UUID())
+        #expect(!scan.needsChoice)
+        #expect(scan.recent.first?.id == original)
+        #expect(scan.count == (alreadyFiled ? 1 : 0))
+
+        await scan.prepare()
+        #expect(scan.message == nil && scan.canScan)
+        #expect(scan.destination == .deck(renamed.id) && scan.destinationName == renamed.name)
+        #expect(scan.deckNames[replacement.id] == replacement.name)
+        #expect(scan.condition == .played)
+        if alreadyFiled {
+            #expect(scan.canUndo)
+            await scan.undo(expected: original)
+            #expect(scan.count == 0)
+        }
+        await scan.selectManually(catalog.river)
+        let stored = try await store.copies(of: nil, includeDeleted: false)
+        #expect(stored.count == 1)
+        #expect(stored.first?.location == .deck(renamed.id) && stored.first?.condition == .played)
+    }
+
     @Test func openDeckPicksUpLateScansAndUndoAndDeletingTheDestinationStartsFresh() async throws {
         let store = try AppDatabase()
         let catalog = SessionCatalog()
