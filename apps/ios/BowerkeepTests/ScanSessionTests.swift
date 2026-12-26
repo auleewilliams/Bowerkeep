@@ -1822,6 +1822,42 @@ extension ScanSessionTests {
         #expect(priceRequests.isEmpty && rateRequests.isEmpty)
     }
 
+    @Test func aFailedSaveStillPublishesTheCataloguePriceWithoutAddingACopy() async throws {
+        let queue = try DatabaseQueue()
+        let store = try AppDatabase(store: queue)
+        let card = catalog.river
+        let date = Date.now
+        let scan = scanner(store)
+        await scan.prepare()
+        await scan.selectManually(card)
+        await scan.prices.pending[card.id]?.value
+        let first = try #require(scan.recent.first)
+        let service = AppServices(database: store, cards: CatalogStub(), rates: CatalogStub())
+        let values = ValueModel(
+            repository: store, valuation: service.valuation, settings: SettingsModel(preferences: store)
+        )
+        scan.inventoryObserver = values
+        await values.reload()
+        #expect(scan.highValue.isEmpty && values.list?.nearMint.isEmpty == true)
+        try await queue.write { db in
+            try db.execute(sql: """
+                CREATE TRIGGER stopSave BEFORE INSERT ON recognitionEvents
+                BEGIN SELECT RAISE(ABORT, 'simulated interruption'); END
+                """)
+        }
+        let price = PriceRecord(
+            printingID: card.id, finish: .nonfoil, usdMinorUnits: 3_000, retrievedAt: date, source: "Fixture"
+        )
+        try await store.cachePrintings([card], alias: nil, at: date, prices: [price])
+        try await store.cacheRate(ExchangeRate(audPerUSD: 1, effectiveAt: date, retrievedAt: date, source: "Fixture"))
+        await scan.accept(reading(card), captureID: UUID())
+        #expect(scan.unsaved?.printing.id == card.id)
+        #expect(scan.count == 1 && scan.highValue.map(\.id) == [first.id])
+        #expect(values.list?.nearMint.first?.total == 3_000)
+        let copies = try await store.copies(of: nil, includeDeleted: true)
+        #expect(copies == [first.copy])
+    }
+
     @Test func alertsFollowCorrectionsAndDeletionsWithoutGrantingUndoOfAnEditedCopy() async throws {
         let store = try AppDatabase()
         let date = Date.now
@@ -1833,7 +1869,7 @@ extension ScanSessionTests {
         try await store.cacheRate(ExchangeRate(audPerUSD: 1, effectiveAt: date, retrievedAt: date, source: "Fixture"))
         let scan = scanner(store)
         let collection = CollectionModel(repository: store)
-        collection.scanPrices = scan.prices
+        collection.scanSession = scan
         await scan.prepare()
         for finish in [CardFinish.foil, .foil, .nonfoil] {
             await scan.selectManually(card)
@@ -1848,6 +1884,8 @@ extension ScanSessionTests {
         try await collection.delete(filed[1].copy)
         #expect(scan.highValue.isEmpty)
         let higher = try await collection.edit(filed[2].copy, finish: .foil, condition: .played)
+        // An earlier callback with the original finish can arrive after a correction.
+        scan.copyChanged(filed[2].copy)
         await scan.prepare()
         #expect(scan.highValue.map(\.copy) == [higher])
         await scan.undo()

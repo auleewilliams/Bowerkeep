@@ -18,7 +18,9 @@ Opening Value reads the local cache. The last complete inventory and its quotes 
 
 Scan registers each requested printing before its first lookup. If a lookup fails, a later manual refresh can still price that card. Keep the newest successful read for each printing and the latest exchange rate shared across the session. Record a monotonic instant when SQLite supplies each snapshot. This marker stays in memory and survives recalculation of the quote's age. A read started during a refresh may capture either the previous or the updated price. Delivery order can differ from capture order, and a wall clock can repeat or move backwards. Only a newer snapshot can replace a price or rate.
 
-Returning to Scan, bringing it to the foreground or opening the summary checks retained printings locally. Recalculate their age even if that read fails. These checks make no network requests. When a delayed lookup requires review, reload the visible inventory's cached values in case the catalogue updated a price. Only the user's subsequent choice can file that copy. Starting a new session discards earlier requests and quotes.
+Returning to Scan, bringing it to the foreground or opening the summary checks retained printings locally. Recalculate their age even if that read fails. These checks make no network requests. Closing a review in the summary rechecks earlier cards as well. A search may have changed a different edition's price. After a delayed review, a suppressed repeat or a failed save, reload the visible inventory's cached values without filing another copy.
+
+An edit in Collection updates the session's alerts with the committed finish and condition. A deleted copy no longer qualifies. Keep the original filing and its revision for the session count and Undo so that Undo cannot delete an edited copy. Starting a new session discards earlier corrections, requests and quotes.
 
 The buylist button hands a fixed public URL to the system. It sends no card, price, quantity or collection data. Only the debug UI test host can intercept that handoff.
 

@@ -188,7 +188,7 @@ struct CollectionLifecycleTests {
         let online = AppServices(database: store, cards: CatalogStub(), rates: rates,
                                  isExpensive: { false }, now: { date })
         let collection = CollectionModel(repository: store, valuation: online.valuation)
-        collection.scanPrices = scan.prices
+        collection.scanSession = scan
         _ = try await collection.add(card, finish: .nonfoil, condition: .nearMint, to: .collection, quantity: 1)
         await rates.waitForRequest()
         #expect(scan.highValue.isEmpty)

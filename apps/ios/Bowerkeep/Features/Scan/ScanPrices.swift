@@ -48,6 +48,13 @@ final class ScanPrices {
         }
     }
 
+    /// A lookup can change the local price even when no copy was filed.
+    /// Do not register a new printing or schedule another network refresh.
+    func reloadRetained(_ id: UUID) async {
+        guard requested.contains(id) else { return }
+        await read([id])
+    }
+
     /// An unscoped manual refresh includes the whole market. Keep its
     /// result available even when a subsequent local read fails.
     func reloadCached(after refresh: MarketSnapshot? = nil) async {
