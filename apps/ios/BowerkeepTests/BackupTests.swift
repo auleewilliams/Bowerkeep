@@ -339,7 +339,15 @@ struct BackupTests {
         try original.close()
         let before = try snapshot(pending)
         // A clock adjustment must never prevent recovery of our own previous database.
-        let store = try AppDatabase(url: files.live)
+        let store = try AppDatabase(url: files.live, exportDirectory: files.root)
+        #expect(try snapshot(files.live) == before)
+        // Publishing the same observation as a verified export would give the user
+        // a document the app refuses to inspect on this device.
+        await #expect(throws: InventoryError.invalidRecord) { try await store.createBackup() }
+        let filesLeft = try FileManager.default.contentsOfDirectory(atPath: files.root.path)
+        #expect(filesLeft.filter { $0.hasSuffix(".bowerkeep") } == [files.incoming.lastPathComponent])
+        let receipt = try await store.lastBackup()
+        #expect(receipt == nil)
         #expect(try snapshot(files.live) == before)
         let incoming = try DatabaseQueue(path: files.incoming.path)
         try await incoming.write { db in
@@ -652,17 +660,10 @@ struct BackupTests {
     private func checkRollback(
         _ damage: RollbackDamage, location: RollbackLocation, interrupt: Bool
     ) async throws {
-        let files = try Files()
-        defer { files.cleanUp() }
-        let interrupted = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
-        defer { try? FileManager.default.removeItem(at: interrupted) }
-        try await populate(files.live)
-        try await populate(files.incoming)
-        let store = try AppDatabase(url: files.live, backupCheckpoint: { step in
-            guard step == .afterInstall else { return }
+        try await checkRecovery(interrupt: interrupt) { live in
             let pending = location == .pending
-                ? files.live.appendingPathExtension("restore-pending")
-                : BackupFiles(live: files.live).current
+                ? live.appendingPathExtension("restore-pending")
+                : BackupFiles(live: live).current
             switch damage {
             case .changedDeck:
                 let changed = try DatabaseQueue(path: pending.path)
@@ -675,6 +676,45 @@ struct BackupTests {
             case .removed:
                 try FileManager.default.removeItem(at: pending)
             }
+        }
+    }
+
+    enum RecoveryFault: CaseIterable, Sendable {
+        case emptyDigest, incorrectDigest, lostDigest, stagedJournal, pendingJournal, stagedWAL, pendingSHM
+    }
+
+    @Test(arguments: RecoveryFault.allCases, [true, false])
+    func redundantRollbackSurvivesASingleMetadataOrSidecarFailure(
+        _ fault: RecoveryFault, interrupt: Bool
+    ) async throws {
+        try await checkRecovery(interrupt: interrupt) { live in
+            let staged = BackupFiles(live: live).current
+            let pending = live.appendingPathExtension("restore-pending")
+            let digest = staged.deletingLastPathComponent().appending(path: "rollback.sha256")
+            switch fault {
+            case .emptyDigest: try Data().write(to: digest)
+            case .incorrectDigest: try Data(repeating: 7, count: 32).write(to: digest)
+            case .lostDigest: try FileManager.default.removeItem(at: digest)
+            case .stagedJournal: try Data().write(to: URL(fileURLWithPath: staged.path + "-journal"))
+            case .pendingJournal: try Data().write(to: URL(fileURLWithPath: pending.path + "-journal"))
+            case .stagedWAL: try Data().write(to: URL(fileURLWithPath: staged.path + "-wal"))
+            case .pendingSHM: try Data().write(to: URL(fileURLWithPath: pending.path + "-shm"))
+            }
+        }
+    }
+
+    private func checkRecovery(
+        interrupt: Bool, damage: @escaping @Sendable (URL) throws -> Void
+    ) async throws {
+        let files = try Files()
+        defer { files.cleanUp() }
+        let interrupted = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: interrupted) }
+        try await populate(files.live)
+        try await populate(files.incoming)
+        let store = try AppDatabase(url: files.live, backupCheckpoint: { step in
+            guard step == .afterInstall else { return }
+            try damage(files.live)
             // Independently reopen the exact state that a terminated process left on disk.
             try FileManager.default.copyItem(at: files.root, to: interrupted)
             if interrupt { throw Interruption.simulated }
@@ -688,11 +728,41 @@ struct BackupTests {
         let recovered = try AppDatabase(url: path)
         #expect(try snapshot(path) == original)
         _ = try await recovered.createDeck(named: "Writable after relaunch")
+        // An orphaned rollback journal must not block the next legitimate restore.
+        let anotherReport = try await recovered.inspect(files.incoming)
+        try await recovered.restore(anotherReport)
+        let imported = try snapshot(files.incoming)
+        #expect(try snapshot(path) == imported)
         try #require(try snapshot(files.live) == original)
         let another = try await store.createDeck(named: "Still writable")
         let reopened = try AppDatabase(url: files.live)
         let decks = try await reopened.decks(includeDeleted: false)
         #expect(decks.contains(edit) && decks.contains(another))
+    }
+
+    @Test(arguments: [true, false])
+    func recoveryCannotGuessBetweenDifferentValidSnapshotsWithoutAMatchingDigest(missing: Bool) async throws {
+        let files = try Files()
+        defer { files.cleanUp() }
+        let rollback = BackupFiles(live: files.live)
+        let staged = rollback.current
+        let directory = staged.deletingLastPathComponent()
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let pending = files.live.appendingPathExtension("restore-pending")
+        try await populate(files.live)
+        try await populate(staged)
+        try await populate(pending)
+        if !missing {
+            try Data(repeating: 7, count: 32).write(to: directory.appending(path: "rollback.sha256"))
+        }
+        let verified = try Data(contentsOf: staged)
+        let alternative = try Data(contentsOf: pending)
+        let live = try Data(contentsOf: files.live)
+        try #require(verified != alternative)
+        #expect(throws: (any Error).self) { try rollback.recoverIfNeeded() }
+        #expect(try Data(contentsOf: staged) == verified)
+        #expect(try Data(contentsOf: pending) == alternative)
+        #expect(try Data(contentsOf: files.live) == live)
     }
 
     @Test func discardedInspectionsDeleteTheirPrivateCopyAndCannotBeConfirmed() async throws {
