@@ -97,6 +97,7 @@
 		E2BCC6FC0E68C9DB53257BF7 /* DatabaseBackup.swift in Sources */ = {isa = PBXBuildFile; fileRef = B4498EB3AA8F3824EF0520FF /* DatabaseBackup.swift */; };
 		91C93974104AB358A9DFA8C0 /* BackupModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = EF9F25B27C6D56A0959B3B2E /* BackupModelTests.swift */; };
 		BF829210B4FBD790AAB1FB8B /* BackupModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = ED873237B49298989A2E1C7D /* BackupModel.swift */; };
+		22EE3DF5C53B14F52912A0DC /* BackupFlowTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = D778B1DC3A1D307EBE8CDCC7 /* BackupFlowTests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -209,6 +210,7 @@
 		B4498EB3AA8F3824EF0520FF /* DatabaseBackup.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DatabaseBackup.swift; sourceTree = "<group>"; };
 		EF9F25B27C6D56A0959B3B2E /* BackupModelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackupModelTests.swift; sourceTree = "<group>"; };
 		ED873237B49298989A2E1C7D /* BackupModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackupModel.swift; sourceTree = "<group>"; };
+		D778B1DC3A1D307EBE8CDCC7 /* BackupFlowTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackupFlowTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -439,6 +441,7 @@
 				549A35FB18B7A4C7337833A7 /* CameraFlowTests.swift */,
 				A83C5088FD668238E36AD825 /* ScanSessionFlowTests.swift */,
 				0B8E02BA4CC90799A055B416 /* CollectionFlowTests.swift */,
+				D778B1DC3A1D307EBE8CDCC7 /* BackupFlowTests.swift */,
 			);
 			path = BowerkeepUITests;
 			sourceTree = "<group>";
@@ -686,6 +689,7 @@
 				0443782A02764150B81984BB /* CameraFlowTests.swift in Sources */,
 				F78577DE4930685C7D35FF70 /* ScanSessionFlowTests.swift in Sources */,
 				7932FDCA2018B9F806133B04 /* CollectionFlowTests.swift in Sources */,
+				22EE3DF5C53B14F52912A0DC /* BackupFlowTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

@@ -221,4 +221,73 @@ struct BackupModelTests {
         let copies = try await store.copies(of: nil, includeDeleted: false)
         #expect(copies.isEmpty)
     }
+
+    @Test func restoreBlocksLateScanWritesAndRetiresOnlyTheReplacedSession() async throws {
+        let folder = try Folder()
+        defer { folder.remove() }
+        let store = try AppDatabase(url: folder.live, exportDirectory: folder.url)
+        let catalog = SessionCatalog()
+        let services = AppServices(database: store, cards: CatalogStub(), rates: CatalogStub(), isExpensive: { true })
+        let scan = ScanSessionModel(
+            repository: store, recognizer: PrintingResolver(catalog: catalog), valuation: services.valuation
+        )
+        let backup = BackupModel(service: store)
+        await scan.prepare()
+        await scan.selectManually(catalog.river)
+        let snapshot = try await store.createBackup()
+        await scan.selectManually(catalog.river)
+        #expect(scan.count == 2 && scan.canUndo)
+        let interrupted = await scan.replacingCollection {
+            #expect(!scan.canScan && !scan.canUndo)
+            await scan.selectManually(catalog.river)
+            await scan.undo()
+            return false
+        }
+        #expect(!interrupted && scan.count == 2 && scan.canUndo)
+        await backup.inspect(snapshot)
+        let report = try #require(backup.inspection)
+        let restored = await scan.replacingCollection { await backup.confirm(report) }
+        #expect(restored)
+        #expect(!scan.canScan && !scan.canUndo)
+        await scan.prepare()
+        await scan.selectManually(catalog.river)
+        await scan.undo()
+        let copies = try await store.copies(of: nil, includeDeleted: true)
+        #expect(copies.count == 1 && copies.first?.sync.deletedAt == nil)
+        let fresh = ScanSessionModel(
+            repository: store, recognizer: PrintingResolver(catalog: catalog), valuation: services.valuation
+        )
+        await fresh.prepare()
+        #expect(fresh.count == 0 && !fresh.canUndo && fresh.canScan)
+        await fresh.selectManually(catalog.river)
+        let after = try await store.copies(of: nil, includeDeleted: false)
+        #expect(after.count == 2)
+    }
+
+    @Test func aPendingFinishOrDeferredReadingCannotBeSilentlyDiscardedByRestore() async throws {
+        let store = try AppDatabase()
+        let catalog = SessionCatalog()
+        let services = AppServices(database: store, cards: CatalogStub(), rates: CatalogStub(), isExpensive: { true })
+        let scan = ScanSessionModel(
+            repository: store, recognizer: PrintingResolver(catalog: catalog), valuation: services.valuation
+        )
+        await scan.prepare()
+        await scan.selectManually(catalog.glade)
+        #expect(scan.needsChoice)
+        let first = await scan.replacingCollection {
+            Issue.record("Pending finish must keep its session")
+            return true
+        }
+        #expect(!first && scan.finishPrinting == catalog.glade)
+        await scan.deferChoice()
+        let second = await scan.replacingCollection {
+            Issue.record("Deferred decision must keep its session")
+            return true
+        }
+        #expect(!second && scan.unresolvedCount == 1)
+        await scan.end()
+        scan.reviewNext()
+        await scan.chooseFinish(.foil)
+        #expect(scan.unresolvedCount == 0 && scan.count == 1)
+    }
 }
