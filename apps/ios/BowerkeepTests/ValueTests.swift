@@ -502,6 +502,42 @@ extension ValueTests {
         #expect(afterReturn == refreshes)
     }
 
+    @Test(arguments: ["return", "foreground", "summary"])
+    func retainedQuotesAgeEvenIfTheLocalReadFails(event: String) async throws {
+        let store = try AppDatabase()
+        let catalog = SessionCatalog()
+        let card = catalog.river
+        let source = PausedScanMarket()
+        let scan = ScanSessionModel(
+            repository: store, recognizer: PrintingResolver(catalog: catalog), valuation: source
+        )
+        // The earlier snapshot was fresh when the session was last active.
+        let then = Date.now.addingTimeInterval(-2 * MarketState.quoteLifetime)
+        let price = PriceRecord(
+            printingID: card.id, finish: .nonfoil, usdMinorUnits: 2_000, retrievedAt: then, source: "Fixture"
+        )
+        let rate = ExchangeRate(audPerUSD: 1, effectiveAt: then, retrievedAt: then, source: "Fixture")
+        await source.set(MarketSnapshot(prices: [price.key: price], rate: rate, asOf: then))
+        await scan.prepare()
+        await scan.selectManually(card)
+        await scan.prices.pending[card.id]?.value
+        #expect(scan.value(for: card, finish: .nonfoil)?.isStale == false)
+        let refreshes = await source.refreshCount
+        await source.failReads(true)
+        switch event {
+        case "return": await scan.prepare()
+        case "foreground": await scan.prices.reloadCached()
+        default: await scan.end()
+        }
+        let value = try #require(scan.value(for: card, finish: .nonfoil))
+        #expect(value.priceState == .stale)
+        #expect(value.rateState == .stale)
+        #expect(value.price == price && value.rate == rate)
+        #expect(value.audMinorUnits == 2_000 && scan.highValue.count == 1)
+        let after = await source.refreshCount
+        #expect(after == refreshes)
+    }
+
     @Test func anUnrelatedReadAndFailedRecheckCannotDiscardASuccessfulAutomaticQuote() async {
         let first = CardPrinting.fixture()
         let second = CardPrinting.fixture()

@@ -1436,6 +1436,49 @@ extension ScanSessionTests {
         #expect(session.condition == .damaged)
     }
 
+    @Test func aDelayedReviewRefreshesTheVisibleValueListWithoutFilingAnotherCopy() async throws {
+        let store = try AppDatabase()
+        let card = catalog.river
+        let date = Date.now
+        let old = date.addingTimeInterval(-2 * MarketState.quoteLifetime)
+        let previous = PriceRecord(
+            printingID: card.id, finish: .nonfoil, usdMinorUnits: 700, retrievedAt: old, source: "Fixture"
+        )
+        try await store.cachePrintings([card], alias: nil, at: old, prices: [previous])
+        try await store.cacheRate(ExchangeRate(audPerUSD: 1, effectiveAt: date, retrievedAt: date, source: "Fixture"))
+        let owned = try await store.add(card, finish: .nonfoil, condition: .nearMint, to: .collection, quantity: 1)
+        let cards = CatalogStub()
+        let rates = CatalogStub()
+        let services = AppServices(database: store, cards: cards, rates: rates, isExpensive: { false }, now: { date })
+        let resolver = HeldRecognition(catalog)
+        let scan = ScanSessionModel(repository: store, recognizer: resolver, valuation: services.valuation)
+        await scan.prepare()
+        let capture = Task { await scan.accept(reading(card, confidence: 0.84), captureID: UUID()) }
+        await resolver.waitForStart()
+        let value = ValueModel(
+            repository: store, valuation: services.valuation, settings: SettingsModel(preferences: store)
+        )
+        scan.inventoryObserver = value
+        await value.reload()
+        #expect(value.list?.unconfirmed.first?.total == 700)
+        // The catalogue can commit a price before the resolver asks for review.
+        let updated = PriceRecord(
+            printingID: card.id, finish: .nonfoil, usdMinorUnits: 3_000, retrievedAt: date, source: "Fixture"
+        )
+        try await store.cachePrintings([card], alias: nil, at: date, prices: [updated])
+        await resolver.release()
+        await capture.value
+        #expect(scan.review?.reason == .lowConfidence)
+        #expect(scan.count == 0 && !scan.canUndo)
+        #expect(value.list?.nearMint.first?.total == 3_000)
+        #expect(value.list?.unconfirmed.isEmpty == true)
+        let live = try await store.copies(of: nil, includeDeleted: false)
+        #expect(live == owned)
+        let lookups = await cards.requests
+        let conversions = await rates.requests
+        #expect(lookups.isEmpty && conversions.isEmpty)
+    }
+
     @Test func openingCollectionDuringRecognitionKeepsTheListAndOpenDetailInSyncThroughUndo() async throws {
         let store = try AppDatabase()
         let original = try await store.add(
