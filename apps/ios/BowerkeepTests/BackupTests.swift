@@ -204,6 +204,8 @@ struct BackupTests {
         case empty, csv, truncated, future, foreign, incomplete, brokenIndex, orphan, trigger
         case unreadableFinish, badOrigin, violatedCheck, unsupportedFinish, deletedDeck, missingEdition
         case badCandidateIDs, invalidRate, nonpositiveRate, malformedReceipt, negativeReceipt, invalidCondition
+        case exhaustedCopy, exhaustedDeck, exhaustedSession, exhaustedEvent
+        case rateAfterRetrieval, infiniteObservation, infiniteRetrieval
     }
 
     @Test(arguments: Invalid.allCases)
@@ -238,6 +240,14 @@ struct BackupTests {
                     try db.execute(sql: "UPDATE printingSearches SET printingID = ?", arguments: [UUID()])
                 case .violatedCheck:
                     try db.execute(sql: "PRAGMA ignore_check_constraints = ON; UPDATE copies SET revision = 0")
+                case .exhaustedCopy:
+                    try db.execute(sql: "UPDATE copies SET revision = ? WHERE deletedAt IS NULL", arguments: [Int64.max])
+                case .exhaustedDeck:
+                    try db.execute(sql: "UPDATE decks SET revision = ? WHERE deletedAt IS NULL", arguments: [Int64.max])
+                case .exhaustedSession:
+                    try db.execute(sql: "UPDATE scanSessions SET revision = ?", arguments: [Int64.max])
+                case .exhaustedEvent:
+                    try db.execute(sql: "UPDATE recognitionEvents SET revision = ?", arguments: [Int64.max])
                 case .unsupportedFinish:
                     try db.execute(sql: "UPDATE copies SET finish = 'nonfoil'")
                 case .deletedDeck:
@@ -248,6 +258,12 @@ struct BackupTests {
                     try db.execute(sql: "UPDATE exchangeRates SET rate = '1.5oops'")
                 case .nonpositiveRate:
                     try db.execute(sql: "UPDATE exchangeRates SET rate = '-1'")
+                case .rateAfterRetrieval:
+                    try db.execute(sql: "UPDATE exchangeRates SET effectiveAt = retrievedAt + 1")
+                case .infiniteObservation:
+                    try db.execute(sql: "UPDATE exchangeRates SET effectiveAt = ?", arguments: [-Double.infinity])
+                case .infiniteRetrieval:
+                    try db.execute(sql: "UPDATE exchangeRates SET retrievedAt = ?", arguments: [Double.infinity])
                 case .invalidCondition:
                     try db.execute(sql: "UPDATE settings SET value = 'unknown' WHERE key = 'defaultCondition'")
                 case .malformedReceipt:
