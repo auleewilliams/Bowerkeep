@@ -18,6 +18,7 @@ The [Bowerkeep MVP implementation plan](../superpowers/plans/2026-08-30-bowerkee
 - [0001 · Local inventory and versioned storage](0001-local-inventory.md)
 - [0002 · Offline catalogue lookups](0002-catalogue-cache.md)
 - [0003 · Evidence from a single card face](0003-ocr-evidence.md)
+- [0004 · Verified collection restore](0004-verified-restore.md)
 - [0005 · Indicative AUD values](0005-indicative-values.md)
 - [0006 · Recognising one exact printing](0006-printing-resolution.md)
 - [0007 · Filing a scan exactly once](0007-scan-sessions.md)

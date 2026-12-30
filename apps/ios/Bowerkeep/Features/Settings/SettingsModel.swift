@@ -3,6 +3,7 @@ import Observation
 
 @MainActor @Observable
 final class SettingsModel {
+    private let edits: LibraryEdits
     private let preferences: any SettingsRepository
     @ObservationIgnored private var conditionRequest = UUID()
     private(set) var defaultCondition: CardCondition = .nearMint
@@ -14,9 +15,10 @@ final class SettingsModel {
     private(set) var thresholdUnavailable = false
 
     init(
-        preferences: any SettingsRepository,
+        preferences: any SettingsRepository, edits: LibraryEdits = LibraryEdits(),
         thresholdChanged: @escaping @MainActor (Int64) -> Void = { _ in }
     ) {
+        self.edits = edits
         self.preferences = preferences
         self.thresholdChanged = thresholdChanged
     }
@@ -38,7 +40,7 @@ final class SettingsModel {
         guard let cents = ValueThreshold.parse(amount) else { throw ValueThreshold.Error.invalidAmount }
         let request = UUID()
         thresholdRequest = request
-        try await preferences.setValueThreshold(cents)
+        try await edits.write { try await preferences.setValueThreshold(cents) }
         guard thresholdRequest == request else { return }
         publish(cents)
     }
@@ -60,7 +62,7 @@ final class SettingsModel {
     func setDefaultCondition(_ condition: CardCondition) async throws {
         let request = UUID()
         conditionRequest = request
-        try await preferences.setDefaultCondition(condition)
+        try await edits.write { try await preferences.setDefaultCondition(condition) }
         guard conditionRequest == request else { return }
         defaultCondition = condition
     }

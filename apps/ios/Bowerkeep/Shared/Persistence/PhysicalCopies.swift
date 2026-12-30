@@ -97,7 +97,7 @@ extension AppDatabase {
 
             try db.execute(sql: """
                 UPDATE copies SET deckID = ?, isCommander = ?, finish = ?, condition = ?,
-                    modifiedAt = ?, deletedAt = ?, revision = revision + 1 WHERE id = ?
+                    modifiedAt = ?, deletedAt = ?, revision = \(InventoryRows.nextRevisionSQL) WHERE id = ?
                 """, arguments: [location.deckID, commander, finish.rawValue, condition.rawValue, now, deleted, id])
             return try Self.copy(id, in: db)
         }

@@ -37,7 +37,8 @@ extension AppDatabase: DeckRepository {
             guard current.sync.revision == deck.sync.revision else { throw DeckError.staleDeck }
             guard current.name != trimmed else { return current }
             try db.execute(sql: """
-                UPDATE decks SET name = ?, modifiedAt = max(modifiedAt, ?), revision = revision + 1
+                UPDATE decks SET name = ?, modifiedAt = max(modifiedAt, ?),
+                    revision = \(InventoryRows.nextRevisionSQL)
                 WHERE id = ?
                 """, arguments: [trimmed, Date.now.timeIntervalSinceReferenceDate, deck.id])
             return try Self.liveDeck(deck.id, in: db)

@@ -108,12 +108,12 @@ struct ExchangeRate: Equatable, Sendable {
 
 protocol ExchangeRateProvider: Sendable {
     /// A successful lookup reads or updates the same daily cache used by market snapshots.
-    func usdToAUD(allowExpensive: Bool) async throws -> ExchangeRate
+    func usdToAUD(allowExpensive: Bool, generation: UUID?) async throws -> ExchangeRate
 }
 
 extension ExchangeRateProvider {
     func usdToAUD() async throws -> ExchangeRate {
-        try await usdToAUD(allowExpensive: true)
+        try await usdToAUD(allowExpensive: true, generation: nil)
     }
 }
 
@@ -124,8 +124,16 @@ struct BackupInspection: Identifiable, Equatable, Sendable {
     let decks: Int
 }
 
+struct BackupReceipt: Codable, Equatable, Sendable {
+    let createdAt: Date
+    let copies: Int
+}
+
 protocol BackupService: Sendable {
     func createBackup() async throws -> URL
+    func finishSharing(_ url: URL, completed: Bool) async throws -> BackupReceipt?
+    func lastBackup() async throws -> BackupReceipt?
     func inspect(_ url: URL) async throws -> BackupInspection
     func restore(_ inspection: BackupInspection) async throws
+    func discardInspection(_ inspection: BackupInspection) async
 }
