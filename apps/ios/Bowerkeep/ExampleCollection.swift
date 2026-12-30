@@ -10,9 +10,56 @@ enum ExampleCollection {
         }
     }
 
+    private static let backupFolder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+
+    static var selectedBackup: URL? {
+        guard ProcessInfo.processInfo.environment["BOWERKEEP_UI_TEST"] == "1",
+              ProcessInfo.processInfo.arguments.contains("-BowerkeepBackupFixture") else { return nil }
+        return backupFolder.appending(path: "Sample.bowerkeep")
+    }
+
+    /// Exercise the real SQLite file replacement with a disposable collection.
+    private static func backupExample(document: URL, damaged: Bool) async throws -> AppServices {
+        let manager = FileManager.default
+        try manager.createDirectory(at: backupFolder, withIntermediateDirectories: true)
+        let store = try AppDatabase(url: backupFolder.appending(path: "Sample.sqlite"), exportDirectory: backupFolder)
+        let catalog = SimulatedCatalog()
+        let deck = try await store.createDeck(named: "Morning mist")
+        _ = try await store.add(catalog.printing, finish: .nonfoil, condition: .played, to: .deck(deck.id), quantity: 2)
+        try await store.setDefaultCondition(.played)
+        try await store.setValueThreshold(1_235)
+        let verified = try await store.createBackup()
+        try manager.copyItem(at: verified, to: document)
+        _ = try await store.finishSharing(verified, completed: false)
+        if damaged { try Data("Invalid example".utf8).write(to: document) }
+        _ = try await store.add(catalog.printing, finish: .nonfoil, condition: .nearMint, to: .collection, quantity: 1)
+        try await store.setDefaultCondition(.nearMint)
+        try await store.setValueThreshold(ValueThreshold.defaultCents)
+        return AppServices(
+            database: store, cards: Offline(), rates: Offline(), isExpensive: { true }, catalog: catalog
+        )
+    }
+
     static func open(arguments: [String]) async throws -> AppServices {
-        let memory = try DatabaseQueue()
-        let store = try AppDatabase(store: memory)
+        if let selectedBackup {
+            return try await backupExample(
+                document: selectedBackup, damaged: arguments.contains("-BowerkeepDamagedBackup")
+            )
+        }
+        let memory: DatabaseQueue?
+        let store: AppDatabase
+        if arguments.contains("-BowerkeepUnreadableExample") || arguments.contains("-BowerkeepRejectMove") {
+            let queue = try DatabaseQueue()
+            memory = queue
+            store = try AppDatabase(store: queue)
+        } else {
+            // A normal simulated session must support the same file replacement
+            // as the device. Give each launch its own disposable database.
+            memory = nil
+            let file = FileManager.default.temporaryDirectory
+                .appending(path: "Bowerkeep-Example-\(UUID().uuidString).sqlite")
+            store = try AppDatabase(url: file)
+        }
         let catalog = SimulatedCatalog(includeCompeting: arguments.contains("-BowerkeepCompetingScans"))
         let now = Date.now
         let quotes = CardFinish.allCases.map { finish in
@@ -55,12 +102,12 @@ enum ExampleCollection {
             }
         }
         // Only this disposable in-memory writer can be used for the failure fixtures.
-        if arguments.contains("-BowerkeepUnreadableExample") {
+        if let memory, arguments.contains("-BowerkeepUnreadableExample") {
             try await memory.write { db in
                 try db.execute(sql: "ALTER TABLE copies RENAME TO unavailableCopies")
             }
         }
-        if arguments.contains("-BowerkeepRejectMove") {
+        if let memory, arguments.contains("-BowerkeepRejectMove") {
             _ = try await store.add(river, finish: .nonfoil, condition: .nearMint, to: .collection, quantity: 48)
             try await memory.write { db in
                 try db.execute(sql: """
@@ -114,6 +161,26 @@ enum ExampleCollection {
             try await store.cachePrintings([card], alias: nil, at: now, prices: [quote])
             _ = try await store.add(card, finish: finish, condition: condition, to: destination, quantity: count)
         }
+    }
+}
+
+// Only synthetic fixtures populate the cache without a network round trip.
+// Live callers must supply the generation captured before awaiting the response.
+extension AppDatabase {
+    func cachePrintings(
+        _ printings: [CardPrinting], alias: String?, at date: Date, prices: [PriceRecord] = []
+    ) throws {
+        try cachePrintings(printings, alias: alias, at: date, prices: prices, generation: collectionGeneration)
+    }
+
+    func cacheEditionSearch(
+        _ printings: [CardPrinting], for seed: CardPrinting, at date: Date, prices: [PriceRecord]
+    ) throws {
+        try cacheEditionSearch(printings, for: seed, at: date, prices: prices, generation: collectionGeneration)
+    }
+
+    func cacheRate(_ rate: ExchangeRate) throws {
+        try cacheRate(rate, generation: collectionGeneration)
     }
 }
 #endif

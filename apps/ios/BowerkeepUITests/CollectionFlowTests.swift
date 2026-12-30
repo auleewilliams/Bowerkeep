@@ -365,12 +365,33 @@ final class CollectionFlowTests: XCTestCase {
         tap(app.buttons["filter.location"])
         // Both the tab and the open menu have a button labelled Collection.
         tap(app.collectionViews.buttons["Collection"])
-        expect(app.buttons["filter.location"], contains: "Location, Collection")
+        // Match the updated menu in one query. Reading existence and label
+        // separately can span the menu dismissal and a second accessibility pass.
+        let selected = app.buttons.matching(NSPredicate(
+            format: "identifier == %@ AND label == %@", "filter.location", "Location, Collection"
+        )).firstMatch
+        XCTAssertTrue(selected.waitForExistence(timeout: 6))
+        var pending = [try app.snapshot()]
+        var choices: [String: [String]] = [:]
+        while let item = pending.popLast() {
+            if item.elementType == .button, item.identifier.hasPrefix("filter.") {
+                choices[item.identifier, default: []].append(item.label)
+            }
+            pending.append(contentsOf: item.children)
+        }
+        XCTAssertEqual(choices["filter.set"], ["Set, TST"])
+        XCTAssertEqual(choices["filter.condition"], ["Condition, Near Mint"])
+        XCTAssertEqual(choices["filter.finish"], ["Finish, Non-foil"])
+        XCTAssertEqual(choices["filter.location"], ["Location, Collection"])
         capture(app, "Collection filters")
         tap(app.buttons["filter.apply"])
-        expect(row, contains: "Collection")
-        XCTAssertTrue(row.label.contains("Near Mint"))
-        XCTAssertTrue(row.label.contains("Non-foil"))
+        let filtered = app.buttons.matching(NSPredicate(
+            format: "identifier == %@ AND label CONTAINS %@", "collection.row.TST.42", "Collection"
+        )).firstMatch
+        XCTAssertTrue(filtered.waitForExistence(timeout: 6))
+        let result = try filtered.snapshot().label
+        XCTAssertTrue(result.contains("River Gate, 2 copies, TST · 42"))
+        XCTAssertTrue(result.contains("Non-foil, Near Mint, Collection"))
         XCTAssertEqual(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'collection.row.'")).count, 1)
         tap(app.buttons["collection.inDecks"])
         XCTAssertTrue(row.waitForNonExistence(timeout: 5))

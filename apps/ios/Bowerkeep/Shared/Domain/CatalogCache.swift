@@ -18,12 +18,18 @@ struct CachedPrinting: Sendable {
     }
 }
 
-protocol CatalogCache: Sendable {
+/// A successful restore replaces the collection while the same network
+/// services can still be awaiting responses for its predecessor.
+protocol CollectionCache: Sendable {
+    var collectionGeneration: UUID { get async }
+}
+
+protocol CatalogCache: CollectionCache {
     func cachedPrintings(for query: CatalogQuery) async throws -> [CachedPrinting]
     func cachePrintings(
-        _ printings: [CardPrinting], alias: String?, at date: Date, prices: [PriceRecord]
+        _ printings: [CardPrinting], alias: String?, at date: Date, prices: [PriceRecord], generation: UUID
     ) async throws
     func cacheEditionSearch(
-        _ printings: [CardPrinting], for seed: CardPrinting, at date: Date, prices: [PriceRecord]
+        _ printings: [CardPrinting], for seed: CardPrinting, at date: Date, prices: [PriceRecord], generation: UUID
     ) async throws
 }

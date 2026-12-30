@@ -166,6 +166,66 @@ struct CollectionCSVTests {
         #expect(retained == copies)
     }
 
+    @Test func exportedCSVIsNeverARestoreSourceAndTheNextExportUsesTheRestoredCollection() async throws {
+        let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = try AppDatabase(url: directory.appending(path: "library.sqlite"), exportDirectory: directory)
+        let card = CardPrinting.fixture(name: "Harvest Moon")
+        _ = try await store.add(card, finish: .foil, condition: .played, to: .collection, quantity: 2)
+        let snapshot = try await report(store)
+        let backup = try await store.createBackup()
+        _ = try await store.add(card, finish: .foil, condition: .played, to: .collection, quantity: 1)
+        let edited = try await report(store)
+        #expect(edited != snapshot)
+
+        for filename in ["Collection.csv", "Renamed.bowerkeep"] {
+            let url = directory.appending(path: filename)
+            try snapshot.write(to: url)
+            await #expect(throws: (any Error).self) { try await store.inspect(url) }
+            let untouched = try await report(store)
+            #expect(untouched == edited)
+        }
+        let inspection = try await store.inspect(backup)
+        #expect(inspection.copies == 2)
+        try await store.restore(inspection)
+        let restored = try await report(store)
+        #expect(restored == snapshot)
+        let rows = try read(restored)
+        #expect(rows.map { $0["quantity"] } == ["2"])
+    }
+
+    @Test func renamingAndDeletingSameNameDecksRegroupsTheReleasedCommanderExactlyOnce() async throws {
+        let store = try AppDatabase()
+        let first = try await store.createDeck(named: "Autumn frost")
+        let second = try await store.createDeck(named: first.name)
+        let card = CardPrinting.fixture()
+        for deck in [first, second] {
+            let added = try await store.add(card, finish: .foil, condition: .nearMint, to: .deck(deck.id), quantity: 1)
+            let copy = try #require(added.first)
+            _ = try await store.update(copy.id, .commander(true))
+        }
+        _ = try await store.add(card, finish: .foil, condition: .nearMint, to: .collection, quantity: 1)
+        let renamed = try await store.renameDeck(first, to: "North, sunrise")
+        try await store.deleteDeck(second.id)
+        let bytes = try await report(store)
+        let rows = try read(bytes)
+        #expect(rows.count == 2)
+        let held = try #require(rows.first { $0["location_type"] == "deck" })
+        #expect(held["location"] == renamed.name)
+        #expect(held["deck_number"] == "1")
+        #expect(held["quantity"] == "1")
+        #expect(held["commander"] == "true")
+        let returned = try #require(rows.first { $0["location_type"] == "collection" })
+        #expect(returned["location"] == "Collection")
+        #expect(returned["deck_number"] == "")
+        #expect(returned["quantity"] == "2")
+        #expect(returned["commander"] == "false")
+        let active = try await store.copies(of: nil, includeDeleted: false)
+        #expect(active.count == 3)
+        #expect(rows.compactMap { $0["quantity"].flatMap(Int.init) }.reduce(0, +) == active.count)
+    }
+
     @Test func groupedQuantitiesReconcileAcrossTenThousandCopiesMovesAndTombstones() async throws {
         let store = try AppDatabase()
         let first = CardPrinting.fixture()

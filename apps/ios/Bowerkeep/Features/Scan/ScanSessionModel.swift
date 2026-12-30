@@ -151,6 +151,7 @@ final class ScanSessionModel {
     private let preferences: (any SettingsRepository)?
     private let recognizer: any PrintingRecognizing
     private let confirm: @MainActor () -> Void
+    let edits = LibraryEdits()
     let prices: ScanPrices
     @ObservationIgnored weak var inventoryObserver: (any ScanInventoryObserver)?
     @ObservationIgnored private var preparationID = UUID()
@@ -251,6 +252,7 @@ final class ScanSessionModel {
     /// Each visit reads Settings again. A delayed response from an earlier
     /// visit must not overwrite a newer choice or interrupt a capture.
     func prepare() async {
+        guard !ending else { return }
         let request = UUID()
         preparationID = request
         if canConfigure && !configured && manualSearch == nil { prepared = false }
@@ -294,6 +296,29 @@ final class ScanSessionModel {
         await drain()
     }
 
+    var canReplaceCollection: Bool {
+        edits.canReplace && !busy && !ending && undoTask == nil && choice == nil && manualSearch == nil
+            && deferred.isEmpty && queue.isEmpty
+    }
+
+    /// Close the capture and undo gates before suspending. Only failure may
+    /// reactivate this generation of the scanner against its original inventory.
+    func replacingCollection(_ replace: @MainActor () async -> Bool) async -> Bool {
+        guard canReplaceCollection else { return false }
+        let wasPrepared = prepared
+        preparationID = UUID()
+        ending = true
+        prepared = false
+        guard await edits.replacing(replace) else {
+            ending = false
+            prepared = wasPrepared
+            return false
+        }
+        inventoryObserver = nil
+        prices.reset()
+        return true
+    }
+
     func configure(destination: InventoryLocation, condition: CardCondition) {
         guard canConfigure else { return }
         if let id = destination.deckID, !decks.contains(where: { $0.id == id }) { return }
@@ -305,9 +330,11 @@ final class ScanSessionModel {
     /// Freeze the destination while the repository closes its session and
     /// returns the cards in one transaction. A failure leaves Undo available.
     func removingDeck(_ id: UUID, perform remove: @MainActor (UUID?) async throws -> Void) async throws {
+        // A retired scanner can still have the same deck IDs as the import.
+        guard !ending else { throw DeckError.pendingScan }
         let current = destination == .deck(id)
         if current {
-            guard !busy, !ending, manualSearch == nil, choice == nil, deferred.isEmpty, queue.isEmpty else {
+            guard !busy, manualSearch == nil, choice == nil, deferred.isEmpty, queue.isEmpty else {
                 throw DeckError.pendingScan
             }
             busy = true

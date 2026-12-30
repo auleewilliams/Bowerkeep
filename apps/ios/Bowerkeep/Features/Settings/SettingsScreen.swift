@@ -2,6 +2,7 @@ import SwiftUI
 
 struct SettingsScreen: View {
     let settings: SettingsModel
+    let backup: BackupActions
     let csv: any CollectionCSVExporting
     @Environment(\.dismiss) private var dismiss
     @State private var saving = false
@@ -19,11 +20,13 @@ struct SettingsScreen: View {
                         .frame(minHeight: 44)
                 }
                 .accessibilityIdentifier("settings.done")
+                .disabled(backup.model.busy || saving)
                 Text("Settings")
                     .font(.system(.title, design: .serif, weight: .semibold))
                     .accessibilityAddTraits(.isHeader)
                 CollectionPanel(heading: "SCANNING") {
                     threshold
+                        .disabled(saving || backup.model.busy)
                     Divider()
                     CollectionMenu(
                         title: "Default condition", identifier: "settings.condition",
@@ -31,7 +34,7 @@ struct SettingsScreen: View {
                     ) { condition in
                         Task { await save(condition) }
                     }
-                    .disabled(saving)
+                    .disabled(saving || backup.model.busy)
                     Divider()
                     ViewThatFits(in: .horizontal) {
                         HStack(spacing: 10) {
@@ -52,6 +55,8 @@ struct SettingsScreen: View {
                     Button("Reload settings") { Task { await load() } }
                         .frame(minHeight: 44)
                 }
+                BackupPanel(actions: backup)
+                    .disabled(saving || editingThreshold)
                 CSVExportPanel(exporter: csv)
             }
             .frame(maxWidth: .infinity, alignment: .leading)

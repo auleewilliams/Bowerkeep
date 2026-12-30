@@ -10,15 +10,19 @@ struct CollectionScreen: View {
     @FocusState private var searching: Bool
     @State private var loading = true
     @State private var showingFilters = false
-    @State private var showingSettings = false
+    @Binding private var showingSettings: Bool
+    private let backup: BackupActions
     @State private var adding = false
     @State private var selected: InventoryGroup?
 
     init(
         model: CollectionModel, catalog: any PrintingCatalog,
-        artwork: any ArtworkProviding, settings: SettingsModel, csv: any CollectionCSVExporting
+        artwork: any ArtworkProviding, settings: SettingsModel,
+        showingSettings: Binding<Bool>, backup: BackupActions, csv: any CollectionCSVExporting
     ) {
         self.model = model
+        _showingSettings = showingSettings
+        self.backup = backup
         self.settings = settings
         self.catalog = catalog
         self.artwork = artwork
@@ -61,7 +65,7 @@ struct CollectionScreen: View {
                 CopyDetailScreen(model: CopyDetailModel(collection: model, group: group), artwork: artwork)
             }
             .navigationDestination(isPresented: $showingSettings) {
-                SettingsScreen(settings: settings, csv: csv)
+                SettingsScreen(settings: settings, backup: backup, csv: csv)
             }
             .sheet(isPresented: $showingFilters) { CollectionFilterSheet(model: model) }
             .sheet(isPresented: $adding) {

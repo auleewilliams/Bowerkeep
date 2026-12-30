@@ -19,6 +19,12 @@ final class CollectionCSVFlowTests: XCTestCase {
         XCTAssertTrue(settings.waitForExistence(timeout: 5))
         settings.tap()
 
+        let create = app.buttons["backup.create"]
+        let restore = app.buttons["backup.restore"]
+        XCTAssertTrue(create.waitForExistence(timeout: 10))
+        XCTAssertTrue(restore.waitForExistence(timeout: 10))
+        XCTAssertTrue(create.wait(for: \.isEnabled, toEqual: true, timeout: 10))
+        XCTAssertTrue(restore.isEnabled)
         let export = app.buttons["settings.exportCSV"]
         XCTAssertTrue(export.waitForExistence(timeout: 5))
         if !export.isHittable { app.swipeUp() }
@@ -45,6 +51,8 @@ final class CollectionCSVFlowTests: XCTestCase {
         XCTAssertTrue(save.waitForExistence(timeout: 15))
         XCTAssertTrue(save.isHittable)
         XCTAssertFalse(export.isEnabled)
+        XCTAssertFalse(create.isEnabled)
+        XCTAssertFalse(restore.isEnabled)
         XCTAssertEqual(export.value as? String, "Bowerkeep Collection.csv")
         #if targetEnvironment(simulator)
         let sheet = XCTAttachment(data: app.screenshot().pngRepresentation, uniformTypeIdentifier: "public.png")
@@ -60,5 +68,7 @@ final class CollectionCSVFlowTests: XCTestCase {
         XCTAssertTrue(export.isHittable)
         XCTAssertNotEqual(export.value as? String, "Bowerkeep Collection.csv")
         XCTAssertFalse(app.staticTexts["settings.csvError"].exists)
+        XCTAssertTrue(create.isEnabled)
+        XCTAssertTrue(restore.isEnabled)
     }
 }
