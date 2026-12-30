@@ -27,6 +27,10 @@ protocol SettingsRepository: Sendable {
     func setValueThreshold(_ cents: Int64) async throws
 }
 
+protocol CollectionCSVExporting: Sendable {
+    func collectionCSV(at date: Date) async throws -> Data
+}
+
 enum CatalogError: Error, Equatable {
     case invalidQuery
     case notFound

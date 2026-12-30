@@ -78,11 +78,21 @@ final class CollectionFlowTests: XCTestCase {
         XCTAssertEqual(add.label, "Add 2 copies")
         capture(app, "Manual add")
         tap(add)
-        let row = app.buttons["collection.row.TST.42"].firstMatch
-        expect(row, contains: "2 copies")
-        XCTAssertTrue(row.label.contains("River Gate"))
-        XCTAssertTrue(row.label.contains("Near Mint"))
-        XCTAssertTrue(row.label.contains("Collection"))
+        // Resolve the row and quantity together, then check the remaining
+        // fields on that same accessibility snapshot.
+        let rows = app.buttons.matching(identifier: "collection.row.TST.42")
+        @MainActor func verifyRow(quantity: String, location: String) throws -> XCUIElement {
+            let row = rows.matching(NSPredicate(
+                format: "label CONTAINS %@ AND label CONTAINS %@", quantity, location
+            )).firstMatch
+            XCTAssertTrue(row.waitForExistence(timeout: 6))
+            let label = try row.snapshot().label
+            XCTAssertTrue(label.contains("River Gate, \(quantity), TST · 42"), label)
+            XCTAssertTrue(label.contains("Non-foil, Near Mint, \(location)"), label)
+            XCTAssertEqual(rows.count, 1)
+            return row
+        }
+        let row = try verifyRow(quantity: "2 copies", location: "Collection")
         let tabs = app.buttons["tab.collection"]
         XCTAssertTrue(tabs.isSelected)
         let bottom = tabs.frame.maxY
@@ -111,24 +121,30 @@ final class CollectionFlowTests: XCTestCase {
         XCTAssertTrue(deck.waitForExistence(timeout: 5))
         capture(app, "Move one copy")
         tap(deck)
-        let moved = app.buttons[identity]
-        expect(moved, contains: "Morning mist")
+        @MainActor func verifyCopy(in location: String) throws {
+            let moved = copies.matching(NSPredicate(
+                format: "identifier == %@ AND label CONTAINS %@", identity, location
+            )).firstMatch
+            XCTAssertTrue(moved.waitForExistence(timeout: 6))
+            let copy = try moved.snapshot()
+            XCTAssertEqual(copy.identifier, identity)
+            XCTAssertTrue(copy.label.contains("Non-foil, Near Mint, \(location)"), copy.label)
+            XCTAssertTrue(copy.isSelected)
+        }
+        try verifyCopy(in: "Morning mist")
         XCTAssertEqual(copies.count, 2)
         tap(app.buttons["move.undo"])
-        expect(moved, contains: "Collection")
-        XCTAssertTrue(moved.isSelected)
+        try verifyCopy(in: "Collection")
         XCTAssertEqual(copies.count, 2)
 
         tap(app.buttons["detail.move"])
         tap(deck)
-        expect(moved, contains: "Morning mist")
+        try verifyCopy(in: "Morning mist")
         tap(app.buttons["detail.back"])
         XCTAssertTrue(tabs.waitForExistence(timeout: 10))
         XCTAssertTrue(tabs.isSelected)
         tap(app.buttons["collection.inDecks"])
-        expect(row, contains: "Morning mist")
-        XCTAssertTrue(row.label.contains("1 copy"))
-        XCTAssertEqual(app.buttons.matching(identifier: "collection.row.TST.42").count, 1)
+        _ = try verifyRow(quantity: "1 copy", location: "Morning mist")
         expect(app.staticTexts["collection.total"], contains: "2 physical copies")
 
         // Visiting the camera and returning must reopen the same library.
@@ -140,8 +156,7 @@ final class CollectionFlowTests: XCTestCase {
         XCTAssertTrue(shutter.waitForNonExistence(timeout: 5))
         expect(app.staticTexts["collection.total"], contains: "2 physical copies")
         tap(app.buttons["collection.inDecks"])
-        expect(row, contains: "Morning mist")
-        XCTAssertTrue(row.label.contains("1 copy"))
+        _ = try verifyRow(quantity: "1 copy", location: "Morning mist")
     }
 
     @MainActor
@@ -471,8 +486,19 @@ final class CollectionFlowTests: XCTestCase {
     @MainActor
     func testRejectedMoveStaysVisibleAboveActionsEvenWhenThereAreFiftyCopies() throws {
         let app = try launch(populated: true, arguments: ["-BowerkeepRejectMove"])
-        let row = app.buttons["collection.row.TST.42"].firstMatch
-        expect(row, contains: "50 copies")
+        // Resolve the identifier and count in the same accessibility query.
+        // A second lookup of firstMatch can span different navigation frames.
+        let rows = app.buttons.matching(identifier: "collection.row.TST.42")
+        let row = rows.matching(NSPredicate(format: "label CONTAINS[c] %@", "50 copies")).firstMatch
+        @MainActor func verifyGroup() throws {
+            XCTAssertTrue(row.waitForExistence(timeout: 6))
+            let label = try row.snapshot().label
+            XCTAssertTrue(label.localizedCaseInsensitiveContains("50 copies"))
+            XCTAssertTrue(label.contains("River Gate, 50 copies,"))
+            XCTAssertTrue(label.contains("Collection"))
+            XCTAssertEqual(rows.count, 1)
+        }
+        try verifyGroup()
         tap(row)
         tap(app.buttons["detail.move"])
         tap(app.buttons["move.Morning mist"])
@@ -489,8 +515,8 @@ final class CollectionFlowTests: XCTestCase {
         let total = app.staticTexts["collection.total"]
         XCTAssertTrue(total.waitForExistence(timeout: 15))
         expect(total, contains: "63 physical copies")
-        XCTAssertTrue(row.waitForExistence(timeout: 10))
-        expect(row, contains: "50 copies")
+        XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 10))
+        try verifyGroup()
     }
 
     @MainActor

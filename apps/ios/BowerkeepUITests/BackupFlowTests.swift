@@ -32,6 +32,9 @@ final class BackupFlowTests: XCTestCase {
         if !create.isHittable { app.swipeUp() }
         XCTAssertEqual(create.label, "Create .bowerkeep backup")
         expect(app.staticTexts["backup.last"], contains: "No backup yet")
+        let export = app.buttons["settings.exportCSV"]
+        XCTAssertTrue(export.waitForExistence(timeout: 10))
+        XCTAssertTrue(export.wait(for: \.isEnabled, toEqual: true, timeout: 10))
         capture(app, "Backup in Settings")
         tap(create)
         // The system hosts its activity controller in a remote view. Check both
@@ -44,6 +47,7 @@ final class BackupFlowTests: XCTestCase {
         XCTAssertTrue(save.waitForExistence(timeout: 15))
         XCTAssertTrue(save.isHittable)
         XCTAssertFalse(create.isEnabled)
+        XCTAssertFalse(export.isEnabled)
         let filename = create.value as? String
         XCTAssertTrue(filename?.hasPrefix("Bowerkeep-") == true)
         XCTAssertTrue(filename?.hasSuffix(".bowerkeep") == true)
@@ -53,6 +57,7 @@ final class BackupFlowTests: XCTestCase {
         XCTAssertTrue(create.wait(for: \.isEnabled, toEqual: true, timeout: 10))
         XCTAssertTrue(create.isHittable)
         XCTAssertNotEqual(create.value as? String, filename)
+        XCTAssertTrue(export.isEnabled)
         expect(app.staticTexts["backup.last"], contains: "No backup yet")
         XCTAssertFalse(app.staticTexts["backup.notice"].exists)
     }

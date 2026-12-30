@@ -8,6 +8,10 @@ struct BackupActions {
     @Binding var document: BackupDocument?
     let didRestore: @MainActor () async -> Void
 
+    var occupied: Bool {
+        model.busy || model.exportURL != nil || model.inspection != nil || document != nil
+    }
+
     func restore(_ report: BackupInspection) async {
         guard document == nil, model.inspection == report else { return }
         _ = await scan.replacingCollection {
@@ -18,17 +22,20 @@ struct BackupActions {
 
 struct BackupPanel: View {
     let actions: BackupActions
-    @State private var choosing = false
+    @Binding var choosing: Bool
+    let available: @MainActor () -> Bool
     @State private var sharing = false
     @State private var reviewing = false
 
     private var model: BackupModel { actions.model }
     private var occupied: Bool {
-        model.busy || model.exportURL != nil || model.inspection != nil || actions.document != nil
+        !available() || choosing || sharing || actions.occupied
     }
 
     private var incoming: BackupDocument? {
-        guard !choosing, !sharing, model.exportURL == nil, !model.busy || model.inspecting else { return nil }
+        // Keep the document queued while another Settings sheet owns presentation.
+        guard available(), !choosing, !sharing, model.exportURL == nil,
+              !model.busy || model.inspecting else { return nil }
         return actions.document
     }
 
@@ -92,7 +99,7 @@ struct BackupPanel: View {
         ) { result in
             Task { @MainActor in
                 switch result {
-                case .success(let url): await model.inspect(url)
+                case .success(let url): actions.document = BackupDocument(url: url)
                 case .failure: model.importFailed()
                 }
             }
@@ -119,6 +126,7 @@ struct BackupPanel: View {
     private var createButton: some View {
         Button {
             Task {
+                guard !occupied else { return }
                 await model.create()
                 sharing = model.exportURL != nil
             }
@@ -173,9 +181,10 @@ struct BackupPanel: View {
     }
 
     private func choose() {
+        guard !occupied else { return }
         #if DEBUG
         if let example = ExampleCollection.selectedBackup {
-            Task { await model.inspect(example) }
+            actions.document = BackupDocument(url: example)
             return
         }
         #endif
