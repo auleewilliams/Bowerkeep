@@ -24,12 +24,16 @@ final class AccessibilityFlowTests: XCTestCase {
     func testPrimaryScreensExposeOrderedNamedTabsAndAccessibleActions() throws {
         let app = launch()
         let screens = [
-            ("Scan", "camera.shutter"), ("Collection", "collection.total"),
-            ("Decks", "deck.open.Morning mist"), ("Value", "value.terms")
+            ("Scan", "camera.shutter", "camera.shutter"),
+            ("Collection", "collection.total", "collection.add"),
+            ("Decks", "deck.open.Morning mist", "deck.new"),
+            ("Value", "value.terms", "value.refresh")
         ]
-        for (name, loaded) in screens {
+        for (name, loaded, action) in screens {
             let tab = app.buttons["tab." + name.lowercased()]
             XCTAssertTrue(tab.waitForExistence(timeout: 15))
+            XCTAssertTrue(tab.isEnabled)
+            XCTAssertTrue(tab.isHittable)
             if name != "Scan" { tab.tap() }
             let content = app.descendants(matching: .any).matching(identifier: loaded).firstMatch
             XCTAssertTrue(content.waitForExistence(timeout: 15))
@@ -40,7 +44,7 @@ final class AccessibilityFlowTests: XCTestCase {
                 XCTAssertGreaterThanOrEqual(item.frame.width, 44)
                 XCTAssertGreaterThanOrEqual(item.frame.height, 44)
             }
-            try audit(app)
+            try audit(app, action: action)
         }
     }
 
@@ -61,7 +65,7 @@ final class AccessibilityFlowTests: XCTestCase {
         for edit in navigation.dropFirst() {
             XCTAssertLessThanOrEqual(back.frame.maxY, edit.frame.minY)
         }
-        try audit(app)
+        try audit(app, action: "deck.rename")
         tap(app.buttons["deck.rename"])
         XCTAssertTrue(app.textFields["deck.name"].waitForExistence(timeout: 15))
     }
@@ -85,7 +89,7 @@ final class AccessibilityFlowTests: XCTestCase {
         XCTAssertEqual(labels["settings.confidence"], "Auto-add confidence gate, 0.85. Below this, cards go to review.")
         XCTAssertEqual(labels["backup.last"], "Last backup, No backup yet")
         XCTAssertEqual(labels["settings.exportCSV"], "Export CSV")
-        try audit(app)
+        try audit(app, action: "settings.threshold")
         app.swipeUp()
         XCTAssertTrue(app.buttons["backup.create"].isHittable)
         capture(app, "File actions at largest text")
@@ -107,7 +111,7 @@ final class AccessibilityFlowTests: XCTestCase {
         ])
         XCTAssertEqual(actions.first?.label, "1 card filed")
         XCTAssertTrue(app.buttons["summary.again"].isHittable)
-        try audit(app)
+        try audit(app, action: "summary.again")
         XCTAssertEqual(previous.label, "Undo")
         XCTAssertEqual(previous.value as? String, "River Gate, TST · 42 · EN, Non-foil")
         tap(app.buttons["summary.again"])
@@ -133,10 +137,15 @@ final class AccessibilityFlowTests: XCTestCase {
     }
 
     @MainActor
-    private func audit(_ app: XCUIApplication) throws {
-        // XCTest reports every issue from these audits. The geometry, label
-        // and Dynamic Type assertions above cover the app's specific controls.
-        try app.performAccessibilityAudit(for: [.action, .sufficientElementDescription, .trait])
+    private func audit(_ app: XCUIApplication, action: String) throws {
+        // XCTest's action audit is macOS-only. Verify each iPhone screen's
+        // primary action directly and audit hit regions across the screen.
+        let button = app.buttons[action]
+        XCTAssertTrue(button.waitForExistence(timeout: 15), action)
+        XCTAssertTrue(button.wait(for: \.isEnabled, toEqual: true, timeout: 15), action)
+        XCTAssertTrue(button.isHittable, action)
+        XCTAssertFalse(button.label.isEmpty, action)
+        try app.performAccessibilityAudit(for: [.hitRegion, .sufficientElementDescription, .trait])
     }
 
     @MainActor
