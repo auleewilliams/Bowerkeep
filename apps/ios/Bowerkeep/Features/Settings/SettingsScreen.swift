@@ -3,11 +3,22 @@ import SwiftUI
 struct SettingsScreen: View {
     let settings: SettingsModel
     let backup: BackupActions
-    let csv: any CollectionCSVExporting
+    @State private var csv: CSVExportModel
+    @State private var choosingBackup = false
     @Environment(\.dismiss) private var dismiss
     @State private var saving = false
     @State private var message: String?
     @State private var editingThreshold = false
+
+    init(settings: SettingsModel, backup: BackupActions, csv: any CollectionCSVExporting) {
+        self.settings = settings
+        self.backup = backup
+        _csv = State(initialValue: CSVExportModel(exporter: csv))
+    }
+
+    private var occupied: Bool {
+        saving || editingThreshold || choosingBackup || backup.occupied || csv.active
+    }
 
     var body: some View {
         ScrollView {
@@ -20,13 +31,13 @@ struct SettingsScreen: View {
                         .frame(minHeight: 44)
                 }
                 .accessibilityIdentifier("settings.done")
-                .disabled(backup.model.busy || saving)
+                .disabled(occupied)
                 Text("Settings")
                     .font(.system(.title, design: .serif, weight: .semibold))
                     .accessibilityAddTraits(.isHeader)
                 CollectionPanel(heading: "SCANNING") {
                     threshold
-                        .disabled(saving || backup.model.busy)
+                        .disabled(occupied)
                     Divider()
                     CollectionMenu(
                         title: "Default condition", identifier: "settings.condition",
@@ -34,7 +45,7 @@ struct SettingsScreen: View {
                     ) { condition in
                         Task { await save(condition) }
                     }
-                    .disabled(saving || backup.model.busy)
+                    .disabled(occupied)
                     Divider()
                     ViewThatFits(in: .horizontal) {
                         HStack(spacing: 10) {
@@ -54,10 +65,12 @@ struct SettingsScreen: View {
                     Text(message).font(.callout).foregroundStyle(Paper.ochre)
                     Button("Reload settings") { Task { await load() } }
                         .frame(minHeight: 44)
+                        .disabled(occupied)
                 }
-                BackupPanel(actions: backup)
-                    .disabled(saving || editingThreshold)
-                CSVExportPanel(exporter: csv)
+                BackupPanel(actions: backup, choosing: $choosingBackup) {
+                    !saving && !editingThreshold && !csv.active
+                }
+                CSVExportPanel(model: csv) { !occupied }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 18)
@@ -123,7 +136,7 @@ struct SettingsScreen: View {
     }
 
     private func save(_ condition: CardCondition) async {
-        guard !saving else { return }
+        guard !occupied else { return }
         saving = true
         defer { saving = false }
         do {

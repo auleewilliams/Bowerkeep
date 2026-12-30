@@ -14,12 +14,14 @@ final class CSVExportModel {
     private(set) var share: Share?
     private(set) var failed = false
 
+    var active: Bool { preparing || share != nil }
+
     init(exporter: any CollectionCSVExporting) {
         self.exporter = exporter
     }
 
     func prepare(at date: Date = .now) async {
-        guard !preparing, share == nil, !Task.isCancelled else { return }
+        guard !active, !Task.isCancelled else { return }
         preparing = true
         failed = false
         defer { preparing = false }

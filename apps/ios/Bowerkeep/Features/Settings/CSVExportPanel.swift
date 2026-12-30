@@ -2,13 +2,10 @@ import SwiftUI
 
 /// Keep the prepared snapshot alive only while the activity sheet can request it.
 struct CSVExportPanel: View {
-    @State private var model: CSVExportModel
+    let model: CSVExportModel
+    let canStart: @MainActor () -> Bool
     @State private var preparing: Task<Void, Never>?
     @State private var presented: CSVExportModel.Share?
-
-    init(exporter: any CollectionCSVExporting) {
-        _model = State(initialValue: CSVExportModel(exporter: exporter))
-    }
 
     var body: some View {
         CollectionPanel(heading: "EXPORT") {
@@ -29,7 +26,7 @@ struct CSVExportPanel: View {
                 .buttonStyle(.plain)
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(Paper.forest)
-                .disabled(preparing != nil || model.share != nil)
+                .disabled(preparing != nil || !canStart())
                 .accessibilityLabel("Export CSV")
                 .accessibilityValue(Text(model.share?.provider.suggestedName ?? ""))
                 .accessibilityHint("Share an inventory snapshot. Use a Bowerkeep backup to restore your collection.")
@@ -55,9 +52,11 @@ struct CSVExportPanel: View {
     }
 
     private func export() {
-        guard preparing == nil, model.share == nil else { return }
+        guard preparing == nil, canStart() else { return }
         preparing = Task {
             defer { preparing = nil }
+            // Another file action can start before this task runs.
+            guard canStart() else { return }
             await model.prepare()
             if Task.isCancelled {
                 finish()

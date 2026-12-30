@@ -7,6 +7,31 @@ import UniformTypeIdentifiers
 struct CSVExportModelTests {
     private let date = Date(timeIntervalSinceReferenceDate: 424_242)
 
+    @Test func fileActionsStayOccupiedFromPreparationUntilTheMatchingDismissal() async throws {
+        let source = ObservedExport()
+        let model = CSVExportModel(exporter: source)
+        var preparations = 0
+        source.onPrepare = { [weak model] in
+            preparations += 1
+            #expect(model?.preparing == true)
+            #expect(model?.share == nil)
+            #expect(model?.active == true)
+        }
+        #expect(!model.active)
+        await model.prepare(at: date)
+        let first = try #require(model.share)
+        #expect(model.active)
+        model.finish(first.id)
+        #expect(!model.active)
+        await model.prepare(at: date)
+        let second = try #require(model.share)
+        #expect(preparations == 2)
+        model.finish(first.id)
+        #expect(model.active)
+        model.finish(second.id)
+        #expect(!model.active)
+    }
+
     @Test func shareOffersOnlyThePreparedCSVAndDoesNotFollowLaterEdits() async throws {
         let store = try AppDatabase()
         let model = CSVExportModel(exporter: store)
@@ -66,6 +91,7 @@ struct CSVExportModelTests {
         let model = CSVExportModel(exporter: source)
         await model.prepare(at: date)
         #expect(model.failed)
+        #expect(!model.active)
         #expect(!model.preparing)
         #expect(model.share == nil)
         await model.prepare(at: date)
@@ -82,6 +108,7 @@ struct CSVExportModelTests {
         let task = Task { await model.prepare(at: date) }
         await task.value
         #expect(task.isCancelled)
+        #expect(!model.active)
         #expect(!model.preparing)
         #expect(!model.failed)
         #expect(model.share == nil)
@@ -95,6 +122,16 @@ struct CSVExportModelTests {
                 else { continuation.resume(throwing: InventoryError.invalidRecord) }
             }
         }
+    }
+}
+
+@MainActor
+private final class ObservedExport: CollectionCSVExporting {
+    var onPrepare: @MainActor () -> Void = {}
+
+    func collectionCSV(at date: Date) async throws -> Data {
+        onPrepare()
+        return ExportDouble.bytes
     }
 }
 
