@@ -13,7 +13,8 @@ enum Paper {
     static let nightRaised = Color(hex: 0x1E1B16)
     static let cream = Color(hex: 0xF4F0E6)
     static let brass = Color(hex: 0xC8B06A)
-    static let ochre = Color(hex: 0x8F6B2F)
+    // Keep small prices and warnings above 4.5:1 even on the darker paper.
+    static let ochre = Color(hex: 0x886325)
 }
 
 private extension Color {
@@ -53,9 +54,15 @@ struct ViewfinderCorners: Shape {
 struct ShutterStyle: ButtonStyle {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    static func feedback(pressed: Bool, reduceMotion: Bool) -> (scale: CGFloat, animation: Animation?) {
+        guard !reduceMotion else { return (1, nil) }
+        return (pressed ? 0.94 : 1, .easeOut(duration: 0.09))
+    }
+
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.94 : 1)
-            .animation(reduceMotion ? nil : .easeOut(duration: 0.09), value: configuration.isPressed)
+        let feedback = Self.feedback(pressed: configuration.isPressed, reduceMotion: reduceMotion)
+        return configuration.label
+            .scaleEffect(feedback.scale)
+            .animation(feedback.animation, value: configuration.isPressed)
     }
 }

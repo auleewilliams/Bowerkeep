@@ -5,6 +5,12 @@ struct FiledScan: Identifiable {
     let printing: CardPrinting
     let copy: OwnedCardCopy
     var id: UUID { copy.id }
+    var spokenPrinting: String { "\(printing.name), \(printing.printingLabel), \(copy.finish.label)" }
+
+    func confirmation(compact: Bool) -> String {
+        let prefix = compact ? "+1" : "Added"
+        return "\(prefix) \(printing.name) · \(copy.finish.label)"
+    }
 }
 
 /// A pending choice exists only for the current session. The store receives IDs and

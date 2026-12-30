@@ -120,28 +120,37 @@ struct CameraScreen: View {
         return steady ? "STEADY · FOCUS OK" : "SEEKING EDGES"
     }
 
+    private var focusReadout: some View {
+        let percentage = confidence.map { $0.formatted(.percent) } ?? "No reading"
+        return VStack(alignment: .leading, spacing: 6) {
+            ProgressView(value: progress).tint(guideColor)
+            // Reserve a full line so a change of focus cannot move the guide or reset OCR.
+            Text(" ")
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .hidden()
+                .overlay(alignment: .leading) {
+                    Text(focusMessage)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.6)
+                }
+                .font(.caption2.monospaced())
+                .foregroundStyle(Paper.cream.opacity(0.76))
+        }
+        .frame(minHeight: 48, alignment: .topLeading)
+        .accessibilityElement(children: .ignore)
+        .accessibilityAddTraits(.isStaticText)
+        .accessibilityLabel("Title confidence")
+        .accessibilityValue(Text(verbatim: "\(percentage), \(focusMessage)"))
+        .accessibilityIdentifier("camera.confidence")
+    }
+
     private var controls: some View {
         VStack(spacing: 0) {
             HStack(alignment: .top, spacing: 12) {
                 VStack(alignment: .leading, spacing: 6) {
                     doneButton
-                    ProgressView(value: progress)
-                        .tint(guideColor)
-                        .accessibilityLabel("Title confidence")
-                        .accessibilityValue(confidence.map { $0.formatted(.percent) } ?? "No reading")
-                    // The longer focus message scales down at accessibility sizes.
-                    // Reserve a full line so this cannot move the guide or reset OCR.
-                    Text(" ")
-                        .fixedSize(horizontal: false, vertical: true)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .hidden()
-                        .overlay(alignment: .leading) {
-                            Text(focusMessage)
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.6)
-                        }
-                        .font(.caption2.monospaced())
-                        .foregroundStyle(Paper.cream.opacity(0.76))
+                    focusReadout
                 }
                 .frame(maxWidth: typeSize.isAccessibilitySize ? .infinity : 150, alignment: .leading)
                 Spacer(minLength: 0)
@@ -151,7 +160,7 @@ struct CameraScreen: View {
             }
             .padding(.horizontal, 18)
             .padding(.top, 10)
-            .padding(.bottom, typeSize.isAccessibilitySize ? 6 : 26)
+            .padding(.bottom, 6)
             .background(LinearGradient(colors: [Paper.night.opacity(0.86), .clear],
                                        startPoint: .top, endPoint: .bottom).ignoresSafeArea())
             Spacer(minLength: 0)
@@ -274,10 +283,10 @@ struct CameraScreen: View {
     }
 
     private var undoButton: some View {
-        let displayed = session.recent.first?.id
+        let displayed = session.recent.first
         return Button {
             guard let displayed else { return }
-            Task { await session.undo(expected: displayed) }
+            Task { await session.undo(expected: displayed.id) }
         } label: {
             Group {
                 if typeSize.isAccessibilitySize {
@@ -290,6 +299,7 @@ struct CameraScreen: View {
             .contentShape(Rectangle())
         }
         .accessibilityLabel("Undo")
+        .accessibilityValue(Text(session.canUndo ? displayed?.spokenPrinting ?? "" : ""))
         .accessibilityHint("Remove the most recently filed copy")
         .foregroundStyle(Paper.cream.opacity(session.canUndo ? 1 : 0.35))
         .disabled(!session.canUndo)

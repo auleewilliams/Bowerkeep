@@ -5,6 +5,7 @@ struct DeckScreen: View {
     let scan: ScanSessionModel
     @State private var selected: UUID?
     @State private var action: DeckAction?
+    @Environment(\.dynamicTypeSize) private var textSize
 
     var body: some View {
         ScrollView {
@@ -104,7 +105,8 @@ struct DeckScreen: View {
         Button { action = .create } label: {
             Label("New deck", systemImage: "plus")
                 .font(.subheadline.weight(.semibold))
-                .frame(minHeight: 44)
+                .frame(minHeight: 48)
+                .contentShape(Rectangle())
         }
         .accessibilityIdentifier("deck.new")
     }
@@ -118,23 +120,34 @@ struct DeckScreen: View {
 
     @ViewBuilder
     private func detail(_ deck: CommanderDeck) -> some View {
+        let navigation = textSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8))
+            : AnyLayout(HStackLayout(spacing: 14))
         VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 14) {
+            navigation {
                 Button { selected = nil } label: {
                     Label("Decks", systemImage: "chevron.left")
-                        .frame(minWidth: 44, minHeight: 44)
+                        .frame(minWidth: 48, minHeight: 48)
+                        .contentShape(Rectangle())
                 }
                 .accessibilityLabel("Back to decks")
                 .accessibilityIdentifier("deck.back")
-                Spacer(minLength: 0)
-                Button("Rename") { action = .rename(deck.deck) }
-                    .frame(minWidth: 44, minHeight: 44)
+                HStack(spacing: 14) {
+                    Spacer(minLength: 0)
+                    Button { action = .rename(deck.deck) } label: {
+                        Text("Rename")
+                            .frame(minWidth: 48, minHeight: 48)
+                            .contentShape(Rectangle())
+                    }
                     .accessibilityIdentifier("deck.rename")
-                Button { action = .delete(deck) } label: {
-                    Image(systemName: "trash").frame(width: 44, height: 44)
+                    Button { action = .delete(deck) } label: {
+                        Image(systemName: "trash")
+                            .frame(minWidth: 48, minHeight: 48)
+                            .contentShape(Rectangle())
+                    }
+                    .accessibilityLabel("Delete deck")
+                    .accessibilityIdentifier("deck.delete")
                 }
-                .accessibilityLabel("Delete deck")
-                .accessibilityIdentifier("deck.delete")
             }
             .font(.subheadline.weight(.semibold))
             VStack(alignment: .leading, spacing: 5) {

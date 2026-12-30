@@ -37,6 +37,9 @@ final class AccessibilityFlowTests: XCTestCase {
             if name != "Scan" { tab.tap() }
             let content = app.descendants(matching: .any).matching(identifier: loaded).firstMatch
             XCTAssertTrue(content.waitForExistence(timeout: 15))
+            if name == "Scan" {
+                try assertFocusReadout(app, value: "No reading, SEEKING EDGES")
+            }
             let items = try orderedElements(app, identifiers: screens.map { "tab." + $0.0.lowercased() })
             XCTAssertEqual(items.map { $0.label }, screens.map { $0.0 })
             XCTAssertEqual(items.filter { $0.isSelected }.map { $0.label }, [name])
@@ -102,6 +105,7 @@ final class AccessibilityFlowTests: XCTestCase {
         let undo = app.buttons["scan.undo"]
         XCTAssertTrue(undo.wait(for: \.isEnabled, toEqual: true, timeout: 15))
         let previous = try undo.snapshot()
+        try assertFocusReadout(app, value: "96%, STEADY")
         tap(app.buttons["scan.done"])
         XCTAssertTrue(app.staticTexts["summary.count"].waitForExistence(timeout: 15))
         capture(app, "Scan summary at largest text")
@@ -118,6 +122,14 @@ final class AccessibilityFlowTests: XCTestCase {
         XCTAssertTrue(undo.waitForExistence(timeout: 15))
         XCTAssertFalse(undo.isEnabled)
         XCTAssertNotEqual(undo.value as? String, previous.value as? String)
+    }
+
+    @MainActor
+    private func assertFocusReadout(_ app: XCUIApplication, value: String) throws {
+        let status = try app.descendants(matching: .any).matching(identifier: "camera.confidence").firstMatch.snapshot()
+        XCTAssertEqual(status.label, "Title confidence")
+        XCTAssertEqual(status.value as? String, value)
+        XCTAssertGreaterThanOrEqual(status.frame.height, 44)
     }
 
     /// Use one immutable accessibility tree, walking children in their exposed

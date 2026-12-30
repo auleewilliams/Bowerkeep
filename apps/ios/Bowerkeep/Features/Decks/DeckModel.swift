@@ -13,6 +13,7 @@ final class DeckModel: ScanInventoryObserver {
     private(set) var busy = false
     private(set) var decks: [CommanderDeck] = []
     private(set) var available: [DeckCard] = []
+    @ObservationIgnored private var searchIndex = PrintingSearchIndex()
     private var repeatedLabels: Set<String> = []
     private var multipleEditions: Set<String> = []
 
@@ -49,6 +50,12 @@ final class DeckModel: ScanInventoryObserver {
 
     func deck(_ id: UUID) -> CommanderDeck? { decks.first { $0.id == id } }
 
+    func available(matching search: String) -> [DeckCard] {
+        guard !search.isEmpty else { return available }
+        let matches = searchIndex.matching(search)
+        return available.filter { matches.contains($0.printing.id) }
+    }
+
     func reload() async {
         let token = UUID()
         readID = token
@@ -56,13 +63,17 @@ final class DeckModel: ScanInventoryObserver {
             let snapshot = try await repository.deckSnapshot()
             guard readID == token else { return }
             let ordered = Dictionary(grouping: snapshot.cards, by: \.copy.location)
+            let loose = ordered[.collection] ?? []
+            let index = await PrintingSearchIndex.build(loose.map(\.printing), includeLabel: true)
+            guard readID == token else { return }
             let names = Deck.labels(for: snapshot.decks)
             indexLabels(snapshot.cards)
             decks = snapshot.decks.map { deck in
                 CommanderDeck(deck: deck, label: names[deck.id] ?? deck.name,
                               cards: ordered[.deck(deck.id)] ?? [])
             }
-            available = ordered[.collection] ?? []
+            searchIndex = index
+            available = loose
             hasSnapshot = true
             needsReload = false
             await reloadValues()

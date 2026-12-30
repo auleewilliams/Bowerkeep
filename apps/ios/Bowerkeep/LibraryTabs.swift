@@ -14,6 +14,12 @@ enum LibraryTab: String, CaseIterable {
     case scan, collection, decks, value
 
     var label: String { rawValue.capitalized }
+
+    func colorScheme(tabsHidden: Bool) -> ColorScheme {
+        // The summary replaces the dark camera and its tabs with light paper.
+        self == .scan && !tabsHidden ? .dark : .light
+    }
+
     var symbol: String {
         switch self {
         case .scan: "viewfinder"
@@ -66,7 +72,7 @@ struct LibraryTabs<Scan: View, Collection: View, Decks: View, Value: View>: View
                 .background(scanning ? Paper.night : Paper.raised)
             }
         }
-        .preferredColorScheme(scanning ? .dark : .light)
+        .preferredColorScheme(tab.colorScheme(tabsHidden: hideTabs))
     }
 
     private func item(_ section: LibraryTab) -> some View {

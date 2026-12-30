@@ -13,7 +13,8 @@ final class CollectionModel: ScanInventoryObserver {
     private let repository: any CollectionRepository
     private let valuation: (any ValuationService)?
     private var market: MarketSnapshot?
-    private var groups: [InventoryGroup] = []
+    @ObservationIgnored private var groups: [InventoryGroup] = []
+    @ObservationIgnored private var searchIndex = PrintingSearchIndex()
     private var sharedPrintingLabels: Set<String> = []
     private var counts: [InventoryLocation: Int] = [:]
     private var deckNames: [UUID: String] = [:]
@@ -32,8 +33,13 @@ final class CollectionModel: ScanInventoryObserver {
     private(set) var setCodes: [String] = []
     private(set) var needsRefresh = false
     private(set) var hasSnapshot = false
-    var filters = CollectionFilters()
-    var threshold = ValueThreshold.defaultCents
+    private(set) var rows: [InventoryGroup] = []
+    var filters = CollectionFilters() {
+        didSet { if filters != oldValue { applyFilters() } }
+    }
+    var threshold = ValueThreshold.defaultCents {
+        didSet { if threshold != oldValue && filters.quick == .highValue { applyFilters() } }
+    }
 
     init(
         repository: any CollectionRepository, valuation: (any ValuationService)? = nil,
@@ -68,11 +74,21 @@ final class CollectionModel: ScanInventoryObserver {
         return deckNames[id] ?? "Unavailable deck"
     }
 
-    var rows: [InventoryGroup] {
-        guard filters != CollectionFilters() else { return groups }
-        return groups.filter { group in
-            let cents = filters.quick == .highValue ? value(for: group)?.audMinorUnits : nil
-            return filters.matches(group, audMinorUnits: cents, threshold: threshold)
+    /// The result count and list share one pass. Inventory changes always
+    /// invalidate it. Only the high-value chip also depends on price changes.
+    private func applyFilters() {
+        let filters = self.filters
+        guard filters != CollectionFilters() else {
+            rows = groups
+            return
+        }
+        let matches = filters.search.isEmpty ? nil : searchIndex.matching(filters.search)
+        let threshold = self.threshold
+        let market = self.market
+        rows = groups.filter { group in
+            let cents = filters.quick == .highValue
+                ? market?.value(for: group.printing.id, finish: group.finish).audMinorUnits : nil
+            return filters.matches(group, audMinorUnits: cents, threshold: threshold, matchingPrintings: matches)
         }
     }
 
@@ -105,8 +121,12 @@ final class CollectionModel: ScanInventoryObserver {
                 let token = refreshID
                 let snapshot = try await repository.inventorySnapshot(includingCopiesOf: printingID)
                 if refreshID == publisher {
-                    publish(snapshot.groups, decks: snapshot.decks)
-                    await reloadValues()
+                    let index = await PrintingSearchIndex.build(snapshot.groups.map(\.printing))
+                    if refreshID == publisher {
+                        searchIndex = index
+                        publish(snapshot.groups, decks: snapshot.decks)
+                        await reloadValues()
+                    }
                 }
                 // A previous screen can finish a write while this detail is loading.
                 // Re-read the current revision without competing to publish the list.
@@ -126,6 +146,7 @@ final class CollectionModel: ScanInventoryObserver {
 
     private func publish(_ latest: [InventoryGroup], decks: [Deck]) {
         groups = latest
+        applyFilters()
         self.decks = decks
         deckNames = Deck.labels(for: decks)
         counts = latest.reduce(into: [:]) { $0[$1.location, default: 0] += $1.quantity }
@@ -155,6 +176,7 @@ final class CollectionModel: ScanInventoryObserver {
         let snapshot = try? await valuation.cached(for: Set(groups.map(\.printing.id)))
         guard priceRequest == token else { return }
         market = snapshot
+        if filters.quick == .highValue { applyFilters() }
     }
 
     func add(

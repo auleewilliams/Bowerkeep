@@ -42,10 +42,11 @@ struct BackupPanel: View {
     var body: some View {
         CollectionPanel(heading: "BACKUP") {
             VStack(alignment: .leading, spacing: 4) {
-                Text("Last backup").font(.subheadline.weight(.medium))
+                Text("Last backup").font(.subheadline.weight(.medium)).accessibilityHidden(true)
                 Text(lastBackup)
                     .font(.caption.monospaced())
                     .foregroundStyle(Paper.muted)
+                    .accessibilityLabel("Last backup, \(lastBackup)")
                     .accessibilityIdentifier("backup.last")
                 if let notice {
                     Text(notice)

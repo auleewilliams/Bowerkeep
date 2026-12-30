@@ -5,6 +5,50 @@ import Testing
 @Suite(.timeLimit(.minutes(2)))
 @MainActor
 struct CollectionModelTests {
+    @Test func searchFollowsFaceMetadataAndPhysicalCopiesAcrossSnapshotChanges() async throws {
+        let store = try AppDatabase()
+        let deck = try await store.createDeck(named: "Sunset")
+        var card = CardPrinting.fixture(name: "Winter Sky", setCode: "WNT", number: "02a")
+        card.faceNames = ["Dawn", "Héron’s Flight"]
+        let copies = try await store.add(card, finish: .foil, condition: .played, to: .collection, quantity: 2)
+        let collection = CollectionModel(repository: store)
+        collection.filters = CollectionFilters(search: "  heron's FLIGHT ", location: .collection)
+        try await collection.reload()
+        #expect(collection.visibleCount == 2)
+        let group = try #require(collection.rows.first)
+        #expect(collection.filters.matches(group, audMinorUnits: nil, threshold: collection.threshold))
+        let copy = try #require(copies.first)
+        _ = try await collection.move(copy, to: .deck(deck.id))
+        #expect(collection.visibleCount == 1)
+        #expect(collection.rows.map(\.location) == [.collection])
+        collection.filters.location = nil
+        #expect(collection.rows.count == 2)
+
+        card.faceNames = ["Dawn", "Bell’s Reach"]
+        try await store.cachePrintings([card], alias: nil, at: .now, prices: [])
+        try await collection.reload()
+        #expect(collection.rows.isEmpty)
+        #expect(collection.visibleCount == 0)
+        for query in ["Bell‘s Reach", "winter sky", "wnt", "TEST EDITION", "02A", "   "] {
+            collection.filters.search = query
+            #expect(collection.visibleCount == 2)
+        }
+        collection.filters.search = "sky WNT"
+        #expect(collection.rows.isEmpty, "A query must not join the name and set into a new field")
+        collection.filters.search = "bell's"
+        #expect(!collection.filters.matches(group, audMinorUnits: nil, threshold: collection.threshold))
+        collection.filters.quick = .inDecks
+        #expect(collection.visibleCount == 1)
+        let restored = try await collection.undoMove()
+        #expect(collection.rows.isEmpty)
+        collection.filters.quick = .all
+        #expect(collection.rows.map(\.quantity) == [2])
+        let returned = try #require(restored)
+        try await collection.delete(returned)
+        #expect(collection.visibleCount == 1)
+        #expect(collection.rows.map(\.quantity) == [1])
+    }
+
     @Test func combinedFiltersKeepOnlyMatchingPhysicalCopiesAcrossEditions() async throws {
         let store = try AppDatabase()
         let deck = try await store.createDeck(named: "Morning mist")

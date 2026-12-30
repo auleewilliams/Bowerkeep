@@ -8,6 +8,7 @@ struct LibraryPerformanceTests {
     private struct Samples {
         var groups: [Duration] = []
         var search: [Duration] = []
+        var availableSearch: [Duration] = []
         var update: [Duration] = []
         var move: [Duration] = []
         var counts: [Duration] = []
@@ -15,6 +16,7 @@ struct LibraryPerformanceTests {
         func verify() throws {
             try check("database grouping", groups, below: .milliseconds(700))
             try check("Collection search and result count", search, below: .milliseconds(100))
+            try check("Decks available-copy search", availableSearch, below: .milliseconds(100))
             try check("revision-checked database move", update, below: .milliseconds(100))
             try check("Collection move and list reload", move, below: .seconds(1))
             try check("Decks reload and counts", counts, below: .seconds(1))
@@ -98,6 +100,13 @@ struct LibraryPerformanceTests {
             #expect(changed.cards.filter { $0.id == original.id }.count == 1)
             #expect(decks.available.count == 8_999)
             #expect(!decks.available.contains { $0.id == original.id })
+
+            let availableStart = ContinuousClock.now
+            let candidates = decks.available(matching: query)
+            times.availableSearch.append(availableStart.duration(to: .now))
+            #expect(candidates.count == (index == 0 ? 3 : 4))
+            #expect(candidates.allSatisfy { $0.printing.name == "Héron’s Lantern \(number)" })
+            #expect(!candidates.contains { $0.id == original.id })
 
             let undone = try await collection.undoMove()
             current = try #require(undone)

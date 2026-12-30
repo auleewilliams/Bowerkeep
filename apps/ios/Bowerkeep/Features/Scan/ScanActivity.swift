@@ -65,7 +65,7 @@ struct ScanActivity: View {
                 .padding(.horizontal, 11)
                 .background(Paper.forest.opacity(0.94), in: RoundedRectangle(cornerRadius: 10))
                 .accessibilityElement(children: .combine)
-                .accessibilityLabel("Added \(item.printing.name), \(item.printing.printingLabel), \(item.copy.finish.label)")
+                .accessibilityLabel("Added \(item.spokenPrinting)")
             }
         }
     }
@@ -74,10 +74,12 @@ struct ScanActivity: View {
         let value = session.value(for: item.printing, finish: item.copy.finish)
         return HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 4) {
-                Text("Added \(item.printing.name) · \(item.copy.finish.label)")
+                Text(item.confirmation(compact: typeSize.isAccessibilitySize))
                     .font(.subheadline.weight(.medium))
                     .lineLimit(typeSize.isAccessibilitySize ? 1 : 2)
+                    .truncationMode(.middle)
                     .minimumScaleFactor(0.6)
+                    .accessibilityLabel("Added \(item.spokenPrinting)")
                 if let value, let amount = value.audMinorUnits, amount >= session.threshold {
                     Text("\(value.amountLabel) · Indicative")
                         .font(.caption.monospaced().weight(.medium))
@@ -92,6 +94,7 @@ struct ScanActivity: View {
                     .font(.subheadline.weight(.semibold))
                     .frame(minWidth: 44, minHeight: 44)
                     .foregroundStyle(Paper.brass)
+                    .accessibilityValue(Text(item.spokenPrinting))
                     .accessibilityIdentifier("scan.toastUndo")
             }
         }

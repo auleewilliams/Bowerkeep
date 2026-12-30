@@ -197,15 +197,6 @@ private struct AvailableCards: View {
     @State private var search = ""
     @Environment(\.dismiss) private var dismiss
 
-    private var results: [DeckCard] {
-        let text = CardTextParser.normalizedTitle(search)
-        guard !text.isEmpty else { return model.available }
-        return model.available.filter { card in
-            CardTextParser.normalizedTitle(card.printing.name).localizedCaseInsensitiveContains(text)
-                || card.printing.printingLabel.localizedCaseInsensitiveContains(text)
-        }
-    }
-
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
@@ -230,7 +221,7 @@ private struct AvailableCards: View {
             .padding(.horizontal, 18)
             .padding(.top, 20)
             .padding(.bottom, 12)
-            let cards = results
+            let cards = model.available(matching: search)
             if cards.isEmpty {
                 Text(model.available.isEmpty ? "No loose copies in Collection." : "No matching copies.")
                     .foregroundStyle(Paper.muted)

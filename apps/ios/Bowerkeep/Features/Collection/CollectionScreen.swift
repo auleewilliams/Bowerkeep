@@ -121,12 +121,15 @@ struct CollectionScreen: View {
 
     private var actions: some View {
         HStack(spacing: 12) {
-            Button("Settings") {
+            Button {
                 searching = false
                 showingSettings = true
+            } label: {
+                Text("Settings")
+                    .font(.subheadline.weight(.semibold))
+                    .frame(minHeight: 46)
+                    .contentShape(Rectangle())
             }
-            .font(.subheadline.weight(.semibold))
-            .frame(minHeight: 44)
             .accessibilityIdentifier("collection.settings")
             Button {
                 searching = false
@@ -156,6 +159,8 @@ struct CollectionScreen: View {
                     .submitLabel(.search)
                     .onSubmit { searching = false }
                     .autocorrectionDisabled()
+                    .frame(minHeight: 46)
+                    .contentShape(Rectangle())
                     .accessibilityIdentifier("collection.search")
                 if !filters.search.isEmpty {
                     Button {
