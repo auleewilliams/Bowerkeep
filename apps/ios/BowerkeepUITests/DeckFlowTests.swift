@@ -82,26 +82,30 @@ final class DeckFlowTests: XCTestCase {
             XCTAssertTrue(row.isEnabled || selected.wait(for: \.isEnabled, toEqual: true, timeout: 10))
             selected.tap()
             tap(app.buttons["deck.confirmMove"])
-            check(app.staticTexts["deck.count"], label: "\(index + 3) physical cards")
-            let moved = app.buttons.matching(identifier: "deck.card.TST.42")
+            // A move updates the physical rows before the cached prices arrive.
+            // Await the exact total, then reconcile the whole deck in that state.
+            let amount = index == 0 ? "A$64.80" : "A$72.90"
+            let labels = try pricedDeck(in: app, amount: amount)
+            XCTAssertEqual(labels.stats["deck.count"], ["\(index + 3) physical cards"])
+            XCTAssertEqual(labels.stats["deck.commanders"], ["2 commanders"])
+            let moved = labels.cards["deck.card.TST.42"] ?? []
             XCTAssertEqual(moved.count, index + 1)
-            for identity in allocated {
-                XCTAssertEqual(moved.matching(NSPredicate(format: "label == %@", identity)).count, 1)
+            XCTAssertEqual(Set(moved), allocated)
+            for id in ["deck.card.MST.69", "deck.card.MST.38"] {
+                let commanders = try XCTUnwrap(labels.cards[id])
+                XCTAssertEqual(commanders.count, 1)
+                XCTAssertTrue(try XCTUnwrap(commanders.first).hasPrefix("Commander, "))
             }
-            if index == 0 {
-                let total = app.staticTexts.matching(NSPredicate(
-                    format: "identifier == %@ AND label == %@", "deck.value", "Indicative value A$64.80"
-                )).firstMatch
-                XCTAssertTrue(total.waitForExistence(timeout: 15))
+            let warnings = try XCTUnwrap(labels.stats["deck.warning"])
+            XCTAssertEqual(warnings.count, 1)
+            let warning = try XCTUnwrap(warnings.first)
+            XCTAssertTrue(warning.contains("\(97 - index) short of 100"))
+            XCTAssertEqual(warning.contains("River Gate ×2"), index == 1)
+            if index == 1 {
+                XCTAssertEqual(moved.count, 2)
+                XCTAssertNotEqual(moved.first, moved.last)
             }
         }
-        check(app.staticTexts["deck.warning"], label: "96 short of 100")
-        check(app.staticTexts["deck.warning"], label: "River Gate ×2")
-        check(app.staticTexts["deck.value"], label: "A$72.90")
-        check(app.buttons["deck.card.MST.69"], label: "Commander")
-        let duplicates = app.buttons.matching(identifier: "deck.card.TST.42")
-        XCTAssertEqual(duplicates.count, 2)
-        XCTAssertNotEqual(duplicates.element(boundBy: 0).label, duplicates.element(boundBy: 1).label)
         capture(app, "Commander deck")
         tap(app.buttons["deck.card.MST.69"])
         tap(app.buttons["deck.commander"])
@@ -153,20 +157,7 @@ final class DeckFlowTests: XCTestCase {
         XCTAssertTrue(row.isEnabled || deck.wait(for: \.isEnabled, toEqual: true, timeout: 10))
         deck.tap()
 
-        // Prices arrive after the physical copies. Wait for that result in a
-        // single query, then verify all three statistics from the same frame.
-        let priced = app.staticTexts.matching(NSPredicate(
-            format: "identifier == %@ AND label == %@", "deck.value", "Indicative value A$56.70"
-        )).firstMatch
-        XCTAssertTrue(priced.waitForExistence(timeout: 15))
-        var pending = [try app.snapshot()]
-        var labels: [String: [String]] = [:]
-        while let node = pending.popLast() {
-            if node.elementType == .staticText {
-                labels[node.identifier, default: []].append(node.label)
-            }
-            pending.append(contentsOf: node.children)
-        }
+        let labels = try pricedDeck(in: app, amount: "A$56.70").stats
         XCTAssertEqual(labels["deck.count"], ["2 physical cards"])
         XCTAssertEqual(labels["deck.commanders"], ["0 commanders"])
         XCTAssertEqual(labels["deck.value"], ["Indicative value A$56.70"])
@@ -179,6 +170,30 @@ final class DeckFlowTests: XCTestCase {
         XCTAssertTrue(copy.label.contains("Foil"))
         XCTAssertTrue(copy.label.contains("Played"))
         XCTAssertGreaterThanOrEqual(copy.frame.height, 44)
+    }
+
+    @MainActor
+    private func pricedDeck(
+        in app: XCUIApplication, amount: String
+    ) throws -> (stats: [String: [String]], cards: [String: [String]]) {
+        let value = "Indicative value \(amount)"
+        let priced = app.staticTexts.matching(NSPredicate(
+            format: "identifier == %@ AND label == %@", "deck.value", value
+        )).firstMatch
+        XCTAssertTrue(priced.waitForExistence(timeout: 15))
+        var pending = [try app.snapshot()]
+        var stats: [String: [String]] = [:]
+        var cards: [String: [String]] = [:]
+        while let node = pending.popLast() {
+            if node.elementType == .staticText {
+                stats[node.identifier, default: []].append(node.label)
+            } else if node.elementType == .button, node.identifier.hasPrefix("deck.card.") {
+                cards[node.identifier, default: []].append(node.label)
+            }
+            pending.append(contentsOf: node.children)
+        }
+        XCTAssertEqual(stats["deck.value"], [value])
+        return (stats, cards)
     }
 
     @MainActor
