@@ -124,6 +124,9 @@
 		DC5642240D823C5FE9A76ABB /* CSVExportModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = BC19C46562661366152941FF /* CSVExportModel.swift */; };
 		20A99AD751474399349A95E1 /* CollectionCSVFlowTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C3002FB22C9B126C0686870A /* CollectionCSVFlowTests.swift */; };
 		E0F8EE7F9E2DF6966F157D68 /* CSVExportPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 57C8726A09E22AC00B934B36 /* CSVExportPanel.swift */; };
+		23D9F0B1A5AD4496EFD3646F /* LibraryPerformanceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6DAF86FA2A1589695E8E58BF /* LibraryPerformanceTests.swift */; };
+		6DE92DC206D78EE4C1816F43 /* AccessibilityTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 32CF8C0E2C4607ACCB6E97C8 /* AccessibilityTests.swift */; };
+		E1898E62F580CD9ACF4B69CF /* AccessibilityFlowTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 382CF4B01BCF20C11154FF15 /* AccessibilityFlowTests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -263,6 +266,9 @@
 		BC19C46562661366152941FF /* CSVExportModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CSVExportModel.swift; sourceTree = "<group>"; };
 		C3002FB22C9B126C0686870A /* CollectionCSVFlowTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CollectionCSVFlowTests.swift; sourceTree = "<group>"; };
 		57C8726A09E22AC00B934B36 /* CSVExportPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CSVExportPanel.swift; sourceTree = "<group>"; };
+		6DAF86FA2A1589695E8E58BF /* LibraryPerformanceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LibraryPerformanceTests.swift; sourceTree = "<group>"; };
+		32CF8C0E2C4607ACCB6E97C8 /* AccessibilityTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccessibilityTests.swift; sourceTree = "<group>"; };
+		382CF4B01BCF20C11154FF15 /* AccessibilityFlowTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AccessibilityFlowTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -517,6 +523,8 @@
 				EF9F25B27C6D56A0959B3B2E /* BackupModelTests.swift */,
 				FC2A1BF64B12101E4B920CCF /* CollectionCSVTests.swift */,
 				21DED9A32B33A21FD7CCF351 /* CSVExportModelTests.swift */,
+				6DAF86FA2A1589695E8E58BF /* LibraryPerformanceTests.swift */,
+				32CF8C0E2C4607ACCB6E97C8 /* AccessibilityTests.swift */,
 			);
 			path = BowerkeepTests;
 			sourceTree = "<group>";
@@ -532,6 +540,7 @@
 				ED99DD30374532217087B34F /* ValueFlowTests.swift */,
 				D778B1DC3A1D307EBE8CDCC7 /* BackupFlowTests.swift */,
 				C3002FB22C9B126C0686870A /* CollectionCSVFlowTests.swift */,
+				382CF4B01BCF20C11154FF15 /* AccessibilityFlowTests.swift */,
 			);
 			path = BowerkeepUITests;
 			sourceTree = "<group>";
@@ -791,6 +800,8 @@
 				91C93974104AB358A9DFA8C0 /* BackupModelTests.swift in Sources */,
 				5AEA37F04E5F6A0FB2732FF5 /* CollectionCSVTests.swift in Sources */,
 				EF8FBF3057413848ACD375CB /* CSVExportModelTests.swift in Sources */,
+				23D9F0B1A5AD4496EFD3646F /* LibraryPerformanceTests.swift in Sources */,
+				6DE92DC206D78EE4C1816F43 /* AccessibilityTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -806,6 +817,7 @@
 				5CB0868D0705EB3BD581901F /* ValueFlowTests.swift in Sources */,
 				22EE3DF5C53B14F52912A0DC /* BackupFlowTests.swift in Sources */,
 				20A99AD751474399349A95E1 /* CollectionCSVFlowTests.swift in Sources */,
+				E1898E62F580CD9ACF4B69CF /* AccessibilityFlowTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
