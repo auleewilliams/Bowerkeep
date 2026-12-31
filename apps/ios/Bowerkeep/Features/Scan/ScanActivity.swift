@@ -33,7 +33,7 @@ struct ScanActivity: View {
             if new > old, let item = session.recent.first {
                 confirming = item.id
                 if UIAccessibility.isVoiceOverRunning {
-                    let announcement = "Added \(item.printing.name). \(session.countLabel)."
+                    let announcement = "Added \(item.spokenPrinting). \(session.countLabel)."
                     UIAccessibility.post(notification: .announcement, argument: announcement)
                 }
             } else {
@@ -90,12 +90,17 @@ struct ScanActivity: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             if session.canUndo && !typeSize.isAccessibilitySize {
-                Button("Undo") { Task { await session.undo(expected: item.id) } }
-                    .font(.subheadline.weight(.semibold))
-                    .frame(minWidth: 44, minHeight: 44)
-                    .foregroundStyle(Paper.brass)
-                    .accessibilityValue(Text(item.spokenPrinting))
-                    .accessibilityIdentifier("scan.toastUndo")
+                Button {
+                    Task { await session.undo(expected: item.id) }
+                } label: {
+                    Text("Undo")
+                        .font(.subheadline.weight(.semibold))
+                        .frame(minWidth: 48, minHeight: 48)
+                        .contentShape(Rectangle())
+                }
+                .foregroundStyle(Paper.brass)
+                .accessibilityValue(Text(item.spokenPrinting))
+                .accessibilityIdentifier("scan.toastUndo")
             }
         }
         .padding(.horizontal, 15)

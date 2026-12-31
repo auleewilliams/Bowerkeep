@@ -4,8 +4,26 @@ import Observation
 struct FiledScan: Identifiable {
     let printing: CardPrinting
     let copy: OwnedCardCopy
+    private(set) var includesEdition = false
     var id: UUID { copy.id }
-    var spokenPrinting: String { "\(printing.name), \(printing.printingLabel), \(copy.finish.label)" }
+
+    var spokenPrinting: String {
+        let label = "\(printing.name), \(printing.printingLabel), \(copy.finish.label)"
+        return includesEdition ? "\(label), \(printing.confirmedEdition)" : label
+    }
+
+    static func recent(in session: [FiledScan]) -> [FiledScan] {
+        session.suffix(3).reversed().map { item in
+            var row = item
+            row.includesEdition = session.contains { other in
+                other.printing.id != item.printing.id &&
+                    other.copy.finish == item.copy.finish &&
+                    other.printing.name == item.printing.name &&
+                    other.printing.printingLabel == item.printing.printingLabel
+            }
+            return row
+        }
+    }
 
     func confirmation(compact: Bool) -> String {
         let prefix = compact ? "+1" : "Added"
@@ -179,7 +197,11 @@ final class ScanSessionModel {
     private var undoAvailable = false
     private var lookingUp = false
     private var undoTask: Task<Void, Never>?
-    private var filed: [FiledScan] = []
+    // Determine which recent labels need an edition only when the tally
+    // changes. A new preview frame must not search the entire session.
+    private var filed: [FiledScan] = [] {
+        didSet { recent = FiledScan.recent(in: filed) }
+    }
     private var changedCopies: [UUID: OwnedCardCopy] = [:]
     private var deferred: [Choice] = []
     private var choice: Choice?
@@ -208,7 +230,7 @@ final class ScanSessionModel {
     var canConfigure: Bool { canScan && !busy && !recorded }
     var canUndo: Bool { canScan && (!busy || lookingUp) && undoTask == nil && undoAvailable }
     var count: Int { filed.count }
-    var recent: [FiledScan] { Array(filed.suffix(3).reversed()) }
+    private(set) var recent: [FiledScan] = []
     var unresolvedCount: Int { deferred.count }
     var pendingCount: Int { queue.count }
     var review: PrintingReview? { choice?.decision.reviewDetails }

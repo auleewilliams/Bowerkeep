@@ -149,7 +149,11 @@ struct CameraScreen: View {
     }
 
     private var controls: some View {
-        VStack(spacing: 0) {
+        // Fade only in the gaps between the controls and the guide. Even
+        // the last line of a wrapped readout needs the full dark backing.
+        let headerGap: CGFloat = 6
+        let footerGap: CGFloat = typeSize.isAccessibilitySize ? 8 : 24
+        return VStack(spacing: 0) {
             HStack(alignment: .top, spacing: 12) {
                 VStack(alignment: .leading, spacing: 6) {
                     doneButton
@@ -163,9 +167,15 @@ struct CameraScreen: View {
             }
             .padding(.horizontal, 18)
             .padding(.top, 10)
-            .padding(.bottom, 6)
-            .background(LinearGradient(colors: [Paper.night.opacity(0.86), Paper.readoutEdge],
-                                       startPoint: .top, endPoint: .bottom).ignoresSafeArea())
+            .padding(.bottom, headerGap)
+            .background {
+                VStack(spacing: 0) {
+                    Paper.readoutEdge
+                    LinearGradient(colors: [Paper.readoutEdge, .clear], startPoint: .top, endPoint: .bottom)
+                        .frame(height: headerGap)
+                }
+                .ignoresSafeArea(edges: .top)
+            }
             Spacer(minLength: 0)
                 .frame(maxWidth: .infinity)
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { guideSpace = $0 }
@@ -187,9 +197,15 @@ struct CameraScreen: View {
             }
             .padding(.horizontal, 18)
             .padding(.bottom, 22)
-            .padding(.top, typeSize.isAccessibilitySize ? 8 : 24)
-            .background(LinearGradient(colors: [Paper.readoutEdge, Paper.night.opacity(0.9)],
-                                       startPoint: .top, endPoint: .center).ignoresSafeArea())
+            .padding(.top, footerGap)
+            .background {
+                VStack(spacing: 0) {
+                    LinearGradient(colors: [.clear, Paper.readoutEdge], startPoint: .top, endPoint: .bottom)
+                        .frame(height: footerGap)
+                    Paper.readoutEdge
+                }
+                .ignoresSafeArea(edges: .bottom)
+            }
         }
     }
 
