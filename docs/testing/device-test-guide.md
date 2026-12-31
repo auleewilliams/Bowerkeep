@@ -86,10 +86,10 @@ Use the same commit, lighting and connection throughout. Check that its [iOS run
 | Auto-add precision | Divide correct automatic additions by all automatic additions, including errors. Zero additions leaves precision unproven. | At least 99% before rounding |
 | Feedback | Sort all 200 times fastest first, with timeouts last. Average the 100th and 101st times. A timeout in either position fails the target. | Median ≤ 2.5 seconds |
 
-If a timing is lost, report the run as incomplete. Keep all 200 rows, including misses. Post **only aggregates** to [#15](https://github.com/auleewilliams/Bowerkeep/issues/15). Omit photos, screenshots, names, card lists, device identifiers, logs, backups, exports and private notes.
+If a timing is lost, report the run as incomplete. Keep all 200 rows, including misses. Keep the phone model and iOS version private. Post **only aggregates** to [#15](https://github.com/auleewilliams/Bowerkeep/issues/15). Confirm that the phone meets the requirements above. Omit photos, screenshots, names, card lists, device details, logs, backups, exports and private notes.
 
 ```text
-Commit ___   iPhone model ___   iOS ___   CI run ___
+Commit ___   CI run ___   Device requirements met ___
 Resolved ___/200 (___%)   Correct auto-adds ___/___ (___%)
 Median ___ s   Timeouts ___   Error counts by category ___
 Accessibility ___   Backup round trip ___   Other checks ___
