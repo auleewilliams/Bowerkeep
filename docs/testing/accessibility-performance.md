@@ -30,17 +30,19 @@ After Undo, the test repeats the move from the card detail screen. It checks the
 
 ## Measurements
 
-All three runs used Debug builds on the iPhone 17 simulator with iOS 27.2 and Xcode 27.2. The first two used the same inventory without a valuation service. The third enabled cached pricing for Collection and Decks and measured the full detail move. The figures are medians in milliseconds from the benchmark log. The baseline and third runs also exposed accessibility failures, which are tracked separately in [PR #43](https://github.com/auleewilliams/Bowerkeep/pull/43).
+These are medians in milliseconds from Debug builds on the iPhone 17 simulator with iOS 27.2 and Xcode 27.2. The first two runs used the same inventory without a valuation service. The last two included cached prices and the full detail move. Both priced runs met all seven budgets. Shared runner speeds vary, so compare the search results from the first two columns to see the effect of indexing.
 
-| Operation | [Before indexing](https://github.com/auleewilliams/Bowerkeep/actions/runs/52851263162) | [After indexing](https://github.com/auleewilliams/Bowerkeep/actions/runs/52867017855) | [With cached values](https://github.com/auleewilliams/Bowerkeep/actions/runs/52874919575) |
-| --- | ---: | ---: | ---: |
-| Group inventory | 146.84 | 149.58 | 142.67 |
-| Search Collection | 531.45 | 11.44 | 8.77 |
-| Move in SQLite | 4.39 | 4.35 | 4.75 |
-| Move in Collection | 160.22 | 243.34 | 216.44 |
-| Move from card detail | Unmeasured | Unmeasured | 519.72 |
-| Reload Decks | 229.02 | 383.23 | 336.55 |
-| Search available copies | Unmeasured | 16.57 | 12.56 |
+| Operation | [Before indexing](https://github.com/auleewilliams/Bowerkeep/actions/runs/52851263162) | [After indexing](https://github.com/auleewilliams/Bowerkeep/actions/runs/52867017855) | [With cached values](https://github.com/auleewilliams/Bowerkeep/actions/runs/52874919575) | [With cached values, repeat](https://github.com/auleewilliams/Bowerkeep/actions/runs/52881729295) |
+| --- | ---: | ---: | ---: | ---: |
+| Group inventory | 146.84 | 149.58 | 142.67 | 98.61 |
+| Search Collection | 531.45 | 11.44 | 8.77 | 6.29 |
+| Move in SQLite | 4.39 | 4.35 | 4.75 | 2.40 |
+| Move in Collection | 160.22 | 243.34 | 216.44 | 172.74 |
+| Move from card detail | Unmeasured | Unmeasured | 519.72 | 359.14 |
+| Reload Decks | 229.02 | 383.23 | 336.55 | 260.68 |
+| Search available copies | Unmeasured | 16.57 | 12.56 | 9.76 |
+
+The baseline and first priced runs also exposed accessibility failures. The repeat passed all 400 unit tests and 42 UI tests, including the scanner regressions. [PR #43](https://github.com/auleewilliams/Bowerkeep/pull/43) records the fixes.
 
 Collection and Decks now prepare normalized text off the main actor at each inventory refresh. The extra work increased reload times in the first comparison. Both remained below one second and search fell below 100 ms. Collection shares the filtered rows with its count. A new snapshot replaces the searchable fields, even if the printing ID stays the same. Search never participates in camera recognition or chooses a printing.
 
@@ -52,4 +54,8 @@ The timings cover the repository and view models. Network requests, image loadin
 
 [AccessibilityTests](../../apps/ios/BowerkeepTests/AccessibilityTests.swift) checks a minimum 4.5 to 1 contrast ratio for small text on paper, the scanner and primary buttons. It models a bright camera preview by compositing the scanner background and caption over white in linear light. It also verifies the status bar colour scheme and that Reduce Motion removes both shutter scaling and animation.
 
-The screenshots use only made-up simulator data. Inspect the [Collection filters](../screenshots/issue-14-accessibility/collection.png), [scan summary](../screenshots/issue-14-accessibility/scan-summary-at-largest-text.png), [deck controls](../screenshots/issue-14-accessibility/deck-actions-at-largest-text.png) and [file actions](../screenshots/issue-14-accessibility/file-actions-at-largest-text.png) for wrapped controls, overlap and legibility. The accessibility tree and automated audits cannot establish how VoiceOver sounds on an iPhone. Check the spoken order, the exact printing announced by Undo and the camera experience on a real device. Keep all real-card tests private.
+The screenshots use only made-up simulator data. Compare [Scan at standard text size](../screenshots/issue-14-accessibility/scan-with-tally.png) with [Scan at the largest size](../screenshots/issue-14-accessibility/large-text-scan.png). The finish and confidence should remain legible and all four guide corners should be visible. At larger sizes the persistent Undo icon stays beside the shutter.
+
+Inspect the [Collection filters](../screenshots/issue-14-accessibility/collection.png), [scan summary](../screenshots/issue-14-accessibility/scan-summary-at-largest-text.png), [deck controls](../screenshots/issue-14-accessibility/deck-actions-at-largest-text.png) and [file actions](../screenshots/issue-14-accessibility/file-actions-at-largest-text.png) for wrapped controls, overlap and legibility.
+
+The accessibility tree and automated audits cannot establish how VoiceOver sounds on an iPhone. On a device, check the spoken order and the exact printing announced by Undo. Try scanning over light and dark surfaces at both text sizes. Keep all real-card tests private.
