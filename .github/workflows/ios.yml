@@ -129,7 +129,8 @@ jobs:
       # device and build products. An interrupted unit host may already be stopped.
       - name: Shut down the unit test simulator and verify its state
         if: ${{ !cancelled() && steps.boot.outcome == 'success' }}
-        timeout-minutes: 2
+        # Even the first state query can take over a minute on a hosted runner.
+        timeout-minutes: 5
         run: |
           set -o pipefail
           udid="${DESTINATION##*id=}"
@@ -137,10 +138,13 @@ jobs:
             xcrun simctl list devices available -j |
               jq -er --arg id "$udid" '.devices[][] | select(.udid == $id) | .state'
           }
+          echo "Querying simulator state at ${SECONDS}s" | tee -a simulator-test.log
           state=$(simulator_state)
           echo "Simulator $udid after unit tests: $state" | tee -a simulator-test.log
           if [[ "$state" == Booted ]]; then
+            echo "Requesting simulator shutdown at ${SECONDS}s" | tee -a simulator-test.log
             xcrun simctl shutdown "$udid"
+            echo "Simulator shutdown command finished at ${SECONDS}s, checking state" | tee -a simulator-test.log
             state=$(simulator_state)
           fi
           echo "Simulator $udid before UI boot: $state" | tee -a simulator-test.log
