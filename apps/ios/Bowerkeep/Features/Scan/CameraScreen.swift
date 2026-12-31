@@ -120,28 +120,44 @@ struct CameraScreen: View {
         return steady ? "STEADY · FOCUS OK" : "SEEKING EDGES"
     }
 
+    private var focusReadout: some View {
+        let percentage = confidence.map { $0.formatted(.percent) } ?? "No reading"
+        return VStack(alignment: .leading, spacing: 6) {
+            ProgressView(value: progress).tint(guideColor)
+            // Reserve a full line so a change of focus cannot move the guide or reset OCR.
+            Text(" ")
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .hidden()
+                .overlay(alignment: .leading) {
+                    Text(focusMessage)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.6)
+                }
+                .font(.caption2.monospaced())
+                .foregroundStyle(Paper.scanCaption)
+        }
+        .frame(minHeight: 48, alignment: .topLeading)
+        .accessibilityElement(children: .ignore)
+        // At smaller type sizes the bar and caption fill only part of this
+        // space. Give VoiceOver the entire readout without moving the crop.
+        .contentShape(.accessibility, Rectangle())
+        .accessibilityAddTraits(.isStaticText)
+        .accessibilityLabel("Title confidence")
+        .accessibilityValue(Text(verbatim: "\(percentage), \(focusMessage)"))
+        .accessibilityIdentifier("camera.confidence")
+    }
+
     private var controls: some View {
-        VStack(spacing: 0) {
+        // Fade only in the gaps between the controls and the guide. Even
+        // the last line of a wrapped readout needs the full dark backing.
+        let headerGap: CGFloat = 6
+        let footerGap: CGFloat = typeSize.isAccessibilitySize ? 8 : 24
+        return VStack(spacing: 0) {
             HStack(alignment: .top, spacing: 12) {
                 VStack(alignment: .leading, spacing: 6) {
                     doneButton
-                    ProgressView(value: progress)
-                        .tint(guideColor)
-                        .accessibilityLabel("Title confidence")
-                        .accessibilityValue(confidence.map { $0.formatted(.percent) } ?? "No reading")
-                    // The longer focus message scales down at accessibility sizes.
-                    // Reserve a full line so this cannot move the guide or reset OCR.
-                    Text(" ")
-                        .fixedSize(horizontal: false, vertical: true)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .hidden()
-                        .overlay(alignment: .leading) {
-                            Text(focusMessage)
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.6)
-                        }
-                        .font(.caption2.monospaced())
-                        .foregroundStyle(Paper.cream.opacity(0.76))
+                    focusReadout
                 }
                 .frame(maxWidth: typeSize.isAccessibilitySize ? .infinity : 150, alignment: .leading)
                 Spacer(minLength: 0)
@@ -151,9 +167,15 @@ struct CameraScreen: View {
             }
             .padding(.horizontal, 18)
             .padding(.top, 10)
-            .padding(.bottom, typeSize.isAccessibilitySize ? 6 : 26)
-            .background(LinearGradient(colors: [Paper.night.opacity(0.86), .clear],
-                                       startPoint: .top, endPoint: .bottom).ignoresSafeArea())
+            .padding(.bottom, headerGap)
+            .background {
+                VStack(spacing: 0) {
+                    Paper.readoutEdge
+                    LinearGradient(colors: [Paper.readoutEdge, .clear], startPoint: .top, endPoint: .bottom)
+                        .frame(height: headerGap)
+                }
+                .ignoresSafeArea(edges: .top)
+            }
             Spacer(minLength: 0)
                 .frame(maxWidth: .infinity)
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { guideSpace = $0 }
@@ -175,9 +197,15 @@ struct CameraScreen: View {
             }
             .padding(.horizontal, 18)
             .padding(.bottom, 22)
-            .padding(.top, typeSize.isAccessibilitySize ? 8 : 24)
-            .background(LinearGradient(colors: [.clear, Paper.night.opacity(0.9)],
-                                       startPoint: .top, endPoint: .center).ignoresSafeArea())
+            .padding(.top, footerGap)
+            .background {
+                VStack(spacing: 0) {
+                    LinearGradient(colors: [.clear, Paper.readoutEdge], startPoint: .top, endPoint: .bottom)
+                        .frame(height: footerGap)
+                    Paper.readoutEdge
+                }
+                .ignoresSafeArea(edges: .bottom)
+            }
         }
     }
 
@@ -237,7 +265,7 @@ struct CameraScreen: View {
                     .tracking(0.6)
                     .lineLimit(1)
                     .minimumScaleFactor(0.5)
-                    .foregroundStyle(Paper.cream.opacity(0.76))
+                    .foregroundStyle(Paper.scanCaption)
             }
             .frame(minWidth: 44, minHeight: 44, alignment: .trailing)
             .contentShape(Rectangle())
@@ -274,10 +302,10 @@ struct CameraScreen: View {
     }
 
     private var undoButton: some View {
-        let displayed = session.recent.first?.id
+        let displayed = session.recent.first
         return Button {
             guard let displayed else { return }
-            Task { await session.undo(expected: displayed) }
+            Task { await session.undo(expected: displayed.id) }
         } label: {
             Group {
                 if typeSize.isAccessibilitySize {
@@ -290,6 +318,7 @@ struct CameraScreen: View {
             .contentShape(Rectangle())
         }
         .accessibilityLabel("Undo")
+        .accessibilityValue(Text(session.canUndo ? displayed?.spokenPrinting ?? "" : ""))
         .accessibilityHint("Remove the most recently filed copy")
         .foregroundStyle(Paper.cream.opacity(session.canUndo ? 1 : 0.35))
         .disabled(!session.canUndo)
@@ -341,7 +370,7 @@ struct CameraScreen: View {
     private var titleLabel: some View {
         Text(title)
             .font(titleFont)
-            .foregroundStyle(Paper.cream.opacity(locked ? 1 : 0.76))
+            .foregroundStyle(locked ? Paper.cream : Paper.scanCaption)
             .lineLimit(2)
             .minimumScaleFactor(0.75)
     }
@@ -362,7 +391,7 @@ struct CameraScreen: View {
             .lineLimit(1)
             .minimumScaleFactor(0.65)
             .font(.caption.monospaced())
-            .foregroundStyle(Paper.cream.opacity(0.75))
+            .foregroundStyle(Paper.scanMetadata)
     }
 
     private var lockText: String {
@@ -374,7 +403,7 @@ struct CameraScreen: View {
             .font(.caption2.monospaced().weight(.semibold))
             .lineLimit(1)
             .minimumScaleFactor(0.75)
-            .foregroundStyle(locked ? Paper.brass : Paper.cream.opacity(0.76))
+            .foregroundStyle(locked ? Paper.brass : Paper.scanCaption)
     }
 
     private var manualButton: some View {

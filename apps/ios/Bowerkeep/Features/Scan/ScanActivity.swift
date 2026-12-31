@@ -33,7 +33,7 @@ struct ScanActivity: View {
             if new > old, let item = session.recent.first {
                 confirming = item.id
                 if UIAccessibility.isVoiceOverRunning {
-                    let announcement = "Added \(item.printing.name). \(session.countLabel)."
+                    let announcement = "Added \(item.spokenPrinting). \(session.countLabel)."
                     UIAccessibility.post(notification: .announcement, argument: announcement)
                 }
             } else {
@@ -65,7 +65,7 @@ struct ScanActivity: View {
                 .padding(.horizontal, 11)
                 .background(Paper.forest.opacity(0.94), in: RoundedRectangle(cornerRadius: 10))
                 .accessibilityElement(children: .combine)
-                .accessibilityLabel("Added \(item.printing.name), \(item.printing.printingLabel), \(item.copy.finish.label)")
+                .accessibilityLabel("Added \(item.spokenPrinting)")
             }
         }
     }
@@ -74,10 +74,12 @@ struct ScanActivity: View {
         let value = session.value(for: item.printing, finish: item.copy.finish)
         return HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 4) {
-                Text("Added \(item.printing.name) · \(item.copy.finish.label)")
+                Text(item.confirmation(compact: typeSize.isAccessibilitySize))
                     .font(.subheadline.weight(.medium))
                     .lineLimit(typeSize.isAccessibilitySize ? 1 : 2)
+                    .truncationMode(.middle)
                     .minimumScaleFactor(0.6)
+                    .accessibilityLabel("Added \(item.spokenPrinting)")
                 if let value, let amount = value.audMinorUnits, amount >= session.threshold {
                     Text("\(value.amountLabel) · Indicative")
                         .font(.caption.monospaced().weight(.medium))
@@ -88,11 +90,17 @@ struct ScanActivity: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             if session.canUndo && !typeSize.isAccessibilitySize {
-                Button("Undo") { Task { await session.undo(expected: item.id) } }
-                    .font(.subheadline.weight(.semibold))
-                    .frame(minWidth: 44, minHeight: 44)
-                    .foregroundStyle(Paper.brass)
-                    .accessibilityIdentifier("scan.toastUndo")
+                Button {
+                    Task { await session.undo(expected: item.id) }
+                } label: {
+                    Text("Undo")
+                        .font(.subheadline.weight(.semibold))
+                        .frame(minWidth: 48, minHeight: 48)
+                        .contentShape(Rectangle())
+                }
+                .foregroundStyle(Paper.brass)
+                .accessibilityValue(Text(item.spokenPrinting))
+                .accessibilityIdentifier("scan.toastUndo")
             }
         }
         .padding(.horizontal, 15)

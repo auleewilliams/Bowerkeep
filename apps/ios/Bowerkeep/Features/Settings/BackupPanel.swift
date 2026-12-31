@@ -42,10 +42,11 @@ struct BackupPanel: View {
     var body: some View {
         CollectionPanel(heading: "BACKUP") {
             VStack(alignment: .leading, spacing: 4) {
-                Text("Last backup").font(.subheadline.weight(.medium))
+                Text("Last backup").font(.subheadline.weight(.medium)).accessibilityHidden(true)
                 Text(lastBackup)
                     .font(.caption.monospaced())
                     .foregroundStyle(Paper.muted)
+                    .accessibilityLabel("Last backup, \(lastBackup)")
                     .accessibilityIdentifier("backup.last")
                 if let notice {
                     Text(notice)
@@ -138,7 +139,17 @@ struct BackupPanel: View {
                     shareMethods.fixedSize()
                 }
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("Create .bowerkeep backup")
+                    ViewThatFits(in: .horizontal) {
+                        Text("Create .bowerkeep backup").fixedSize()
+                        // Keep the file extension together at large text sizes.
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("Create backup")
+                            Text(verbatim: ".bowerkeep")
+                                .font(.caption.monospaced())
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.8)
+                        }
+                    }
                     shareMethods
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)

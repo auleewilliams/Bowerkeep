@@ -59,6 +59,34 @@ struct ScanSessionTests {
         )
     }
 
+    @Test func recentAndUndoDistinguishEditionsOnlyWhenTheirSpokenLabelsCollide() async throws {
+        let store = try AppDatabase()
+        let model = scanner(store)
+        let first = CardPrinting.fixture(name: "Quiet Arch", setCode: "WLD", number: "74", finishes: [.nonfoil])
+        let second = CardPrinting.fixture(name: first.name, setCode: "WLD", number: "74", finishes: [.nonfoil])
+        let common = "Quiet Arch, WLD · 74 · EN, Non-foil"
+        await model.prepare()
+        await model.selectManually(first)
+        await model.selectManually(first)
+        #expect(model.recent.map(\.spokenPrinting) == [common, common])
+        await model.selectManually(second)
+        let latest = try #require(model.recent.first)
+        #expect(latest.printing.id == second.id)
+        #expect(latest.spokenPrinting == "\(common), \(second.confirmedEdition)")
+        #expect(model.recent.last?.spokenPrinting == "\(common), \(first.confirmedEdition)")
+        await model.undo(expected: latest.id)
+        #expect(model.recent.map(\.spokenPrinting) == [common, common])
+
+        // A colliding edition still matters after it scrolls out of the recent three.
+        for _ in 0..<3 { await model.selectManually(catalog.river) }
+        await model.selectManually(second)
+        #expect(model.recent.first?.spokenPrinting == "\(common), \(second.confirmedEdition)")
+        await model.end()
+        model.scanAgain()
+        await model.selectManually(second)
+        #expect(model.recent.map(\.spokenPrinting) == [common])
+    }
+
     @Test func repeatingACallbackNeverDuplicatesACopyAndManualRecaptureGetsANewIdentity() async throws {
         let queue = try DatabaseQueue()
         let store = try AppDatabase(store: queue)

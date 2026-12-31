@@ -6,6 +6,24 @@ import Testing
 @Suite(.timeLimit(.minutes(2)))
 @MainActor
 struct DeckModelTests {
+    @Test func availableSearchTracksEachMatchingCopyAndItsCurrentLocation() async throws {
+        let store = try AppDatabase()
+        let deck = try await store.createDeck(named: "Sunset")
+        let printing = CardPrinting.fixture(name: "Héron’s Flight", setCode: "WNT", number: "02a")
+        let copies = try await store.add(printing, finish: .foil, condition: .played, to: .collection, quantity: 2)
+        _ = try await store.add(.fixture(), finish: .nonfoil, condition: .nearMint, to: .collection, quantity: 1)
+        let model = DeckModel(repository: store)
+        await model.reload()
+        let matches = model.available(matching: "heron's flight")
+        #expect(Set(matches.map(\.id)) == Set(copies.map(\.id)))
+        #expect(model.available(matching: "  wnt · 02A · en  ").map(\.id) == matches.map(\.id))
+        #expect(model.available(matching: "\n  ").map(\.id) == model.available.map(\.id))
+        let chosen = try #require(matches.first)
+        try await model.move(chosen, to: .deck(deck.id))
+        #expect(model.available(matching: "HÉRON’S").map(\.id) == Array(matches.dropFirst()).map(\.id))
+        #expect(model.deck(deck.id)?.cards.map(\.id) == [chosen.id])
+    }
+
     private func basic(_ name: String, type: String = "Basic Land — Island") -> CardPrinting {
         CardPrinting(
             id: UUID(), oracleID: UUID(), name: name, setCode: "TST", setName: "Example",

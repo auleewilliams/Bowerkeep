@@ -121,12 +121,15 @@ struct CollectionScreen: View {
 
     private var actions: some View {
         HStack(spacing: 12) {
-            Button("Settings") {
+            Button {
                 searching = false
                 showingSettings = true
+            } label: {
+                Text("Settings")
+                    .font(.subheadline.weight(.semibold))
+                    .frame(minHeight: 46)
+                    .contentShape(Rectangle())
             }
-            .font(.subheadline.weight(.semibold))
-            .frame(minHeight: 44)
             .accessibilityIdentifier("collection.settings")
             Button {
                 searching = false
@@ -151,12 +154,17 @@ struct CollectionScreen: View {
         return HStack(spacing: 8) {
             HStack(spacing: 9) {
                 Image(systemName: "magnifyingglass").foregroundStyle(Paper.muted).accessibilityHidden(true)
-                TextField("Search cards", text: $binding.filters.search)
-                    .focused($searching)
-                    .submitLabel(.search)
-                    .onSubmit { searching = false }
-                    .autocorrectionDisabled()
-                    .accessibilityIdentifier("collection.search")
+                TextField(
+                    "Search cards", text: $binding.filters.search,
+                    prompt: Text("Search cards").foregroundStyle(Paper.muted)
+                )
+                .focused($searching)
+                .submitLabel(.search)
+                .onSubmit { searching = false }
+                .autocorrectionDisabled()
+                .frame(minHeight: 46)
+                .contentShape(Rectangle())
+                .accessibilityIdentifier("collection.search")
                 if !filters.search.isEmpty {
                     Button {
                         model.filters.search = ""
@@ -206,7 +214,7 @@ struct CollectionScreen: View {
                                 .foregroundStyle(active ? Paper.cream : Paper.muted)
                                 .background(active ? Paper.forest : .clear, in: Capsule())
                                 .overlay { Capsule().strokeBorder(active ? .clear : Paper.ink.opacity(0.18)) }
-                                .frame(minHeight: 44)
+                                .frame(minWidth: 46, minHeight: 46)
                                 .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)

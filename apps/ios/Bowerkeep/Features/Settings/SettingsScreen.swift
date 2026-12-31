@@ -117,12 +117,15 @@ struct SettingsScreen: View {
             Text("Auto-add confidence gate").font(.subheadline.weight(.medium))
             Text("Below this, cards go to review").font(.caption).foregroundStyle(Paper.muted)
         }
+        .accessibilityHidden(true)
     }
 
     private var gate: some View {
-        Text(settings.confidenceGate, format: .number.precision(.fractionLength(2)))
+        let amount = settings.confidenceGate.formatted(.number.precision(.fractionLength(2)))
+        return Text(verbatim: amount)
             .font(.subheadline.monospaced().weight(.semibold))
             .fixedSize()
+            .accessibilityLabel("Auto-add confidence gate, \(amount). Below this, cards go to review.")
             .accessibilityIdentifier("settings.confidence")
     }
 
