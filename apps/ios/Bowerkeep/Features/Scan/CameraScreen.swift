@@ -135,7 +135,7 @@ struct CameraScreen: View {
                         .minimumScaleFactor(0.6)
                 }
                 .font(.caption2.monospaced())
-                .foregroundStyle(Paper.cream.opacity(0.76))
+                .foregroundStyle(Paper.scanCaption)
         }
         .frame(minHeight: 48, alignment: .topLeading)
         .accessibilityElement(children: .ignore)
@@ -164,7 +164,7 @@ struct CameraScreen: View {
             .padding(.horizontal, 18)
             .padding(.top, 10)
             .padding(.bottom, 6)
-            .background(LinearGradient(colors: [Paper.night.opacity(0.86), .clear],
+            .background(LinearGradient(colors: [Paper.night.opacity(0.86), Paper.readoutEdge],
                                        startPoint: .top, endPoint: .bottom).ignoresSafeArea())
             Spacer(minLength: 0)
                 .frame(maxWidth: .infinity)
@@ -188,7 +188,7 @@ struct CameraScreen: View {
             .padding(.horizontal, 18)
             .padding(.bottom, 22)
             .padding(.top, typeSize.isAccessibilitySize ? 8 : 24)
-            .background(LinearGradient(colors: [.clear, Paper.night.opacity(0.9)],
+            .background(LinearGradient(colors: [Paper.readoutEdge, Paper.night.opacity(0.9)],
                                        startPoint: .top, endPoint: .center).ignoresSafeArea())
         }
     }
@@ -249,7 +249,7 @@ struct CameraScreen: View {
                     .tracking(0.6)
                     .lineLimit(1)
                     .minimumScaleFactor(0.5)
-                    .foregroundStyle(Paper.cream.opacity(0.76))
+                    .foregroundStyle(Paper.scanCaption)
             }
             .frame(minWidth: 44, minHeight: 44, alignment: .trailing)
             .contentShape(Rectangle())
@@ -354,7 +354,7 @@ struct CameraScreen: View {
     private var titleLabel: some View {
         Text(title)
             .font(titleFont)
-            .foregroundStyle(Paper.cream.opacity(locked ? 1 : 0.76))
+            .foregroundStyle(locked ? Paper.cream : Paper.scanCaption)
             .lineLimit(2)
             .minimumScaleFactor(0.75)
     }
@@ -375,7 +375,7 @@ struct CameraScreen: View {
             .lineLimit(1)
             .minimumScaleFactor(0.65)
             .font(.caption.monospaced())
-            .foregroundStyle(Paper.cream.opacity(0.75))
+            .foregroundStyle(Paper.scanMetadata)
     }
 
     private var lockText: String {
@@ -387,7 +387,7 @@ struct CameraScreen: View {
             .font(.caption2.monospaced().weight(.semibold))
             .lineLimit(1)
             .minimumScaleFactor(0.75)
-            .foregroundStyle(locked ? Paper.brass : Paper.cream.opacity(0.76))
+            .foregroundStyle(locked ? Paper.brass : Paper.scanCaption)
     }
 
     private var manualButton: some View {

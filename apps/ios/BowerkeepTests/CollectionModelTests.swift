@@ -160,6 +160,40 @@ struct CollectionModelTests {
         #expect(requests.isEmpty)
     }
 
+    @Test func priceOnlyRefreshReappliesTheActiveSearchAndHighValueChip() async throws {
+        let store = try AppDatabase()
+        let date = Date(timeIntervalSince1970: 1_704_153_600)
+        let stub = CatalogStub()
+        let services = AppServices(database: store, cards: stub, rates: stub, isExpensive: { false }, now: { date })
+        let card = CardPrinting.fixture(name: "Héron’s Crossing")
+        let other = CardPrinting.fixture(name: "Silent Shore", number: "12")
+        for printing in [card, other] {
+            _ = try await store.add(printing, finish: .foil, condition: .played, to: .collection, quantity: 2)
+        }
+        try await store.cacheRate(ExchangeRate(
+            audPerUSD: 1.5, effectiveAt: date, retrievedAt: date, source: "Fixture rate"
+        ))
+        let model = CollectionModel(repository: store, valuation: services.valuation)
+        model.filters = CollectionFilters(quick: .highValue, search: "heron's")
+        try await model.reload()
+        #expect(model.rows.isEmpty)
+        for cents: Int64 in [1_334, 1_332, 1_333] {
+            try await store.cachePrintings([card, other], alias: nil, at: date, prices: [
+                PriceRecord(printingID: card.id, finish: .foil, usdMinorUnits: cents,
+                            retrievedAt: date, source: "Fixture market"),
+                PriceRecord(printingID: other.id, finish: .foil, usdMinorUnits: 2_000,
+                            retrievedAt: date, source: "Fixture market")
+            ])
+            await model.reloadValues()
+            let included = cents >= 1_333
+            #expect(model.rows.map(\.printing.id) == (included ? [card.id] : []))
+            #expect(model.visibleCount == (included ? 2 : 0))
+            #expect(model.copyCount == 4)
+        }
+        let requests = await stub.requests
+        #expect(requests.isEmpty)
+    }
+
     @Test func manualAddEditMoveUndoAndDeleteAlwaysTargetOneStableIdentity() async throws {
         let store = try AppDatabase()
         let deck = try await store.createDeck(named: "River lights")

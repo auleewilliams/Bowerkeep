@@ -13,6 +13,9 @@ enum Paper {
     static let nightRaised = Color(hex: 0x1E1B16)
     static let cream = Color(hex: 0xF4F0E6)
     static let brass = Color(hex: 0xC8B06A)
+    static let readoutEdge = Color.clear
+    static let scanCaption = cream.opacity(0.76)
+    static let scanMetadata = cream.opacity(0.75)
     // Keep small prices and warnings above 4.5:1 even on the darker paper.
     static let ochre = Color(hex: 0x886325)
 }

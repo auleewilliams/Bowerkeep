@@ -108,6 +108,19 @@ final class AccessibilityFlowTests: XCTestCase {
     }
 
     @MainActor
+    func testQuickUndoHasAFullTargetAndNamesTheCopyBeingRemoved() throws {
+        let app = launch()
+        tap(app.buttons["camera.shutter"])
+        let undo = app.buttons["scan.toastUndo"]
+        XCTAssertTrue(undo.waitForExistence(timeout: 15))
+        let feedback = try undo.snapshot()
+        XCTAssertEqual(feedback.label, "Undo")
+        XCTAssertEqual(feedback.value as? String, "River Gate, TST · 42 · EN, Non-foil")
+        XCTAssertGreaterThanOrEqual(feedback.frame.width, 44)
+        XCTAssertGreaterThanOrEqual(feedback.frame.height, 44)
+    }
+
+    @MainActor
     func testScanUndoIdentifiesTheExactCopyAndSummaryPresentsReviewBeforeRestart() throws {
         let app = launch(largeText: true)
         tap(app.buttons["camera.shutter"])
