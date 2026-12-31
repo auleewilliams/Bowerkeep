@@ -39,6 +39,14 @@ final class AccessibilityFlowTests: XCTestCase {
             XCTAssertTrue(content.waitForExistence(timeout: 15))
             if name == "Scan" {
                 try assertFocusReadout(app, value: "No reading, SEEKING EDGES")
+            } else if name == "Collection" {
+                let filters = try orderedElements(app, identifiers: [
+                    "collection.all", "collection.foil", "collection.highValue", "collection.inDecks"
+                ])
+                for filter in filters {
+                    XCTAssertGreaterThanOrEqual(filter.frame.width, 44, filter.identifier)
+                    XCTAssertGreaterThanOrEqual(filter.frame.height, 44, filter.identifier)
+                }
             }
             let items = try orderedElements(app, identifiers: screens.map { "tab." + $0.0.lowercased() })
             XCTAssertEqual(items.map { $0.label }, screens.map { $0.0 })
@@ -91,6 +99,7 @@ final class AccessibilityFlowTests: XCTestCase {
         XCTAssertEqual(labels["settings.condition"], "Default condition, Near Mint")
         XCTAssertEqual(labels["settings.confidence"], "Auto-add confidence gate, 0.85. Below this, cards go to review.")
         XCTAssertEqual(labels["backup.last"], "Last backup, No backup yet")
+        XCTAssertEqual(labels["backup.create"], "Create .bowerkeep backup")
         XCTAssertEqual(labels["settings.exportCSV"], "Export CSV")
         try audit(app, action: "settings.threshold")
         app.swipeUp()
@@ -129,7 +138,9 @@ final class AccessibilityFlowTests: XCTestCase {
         let status = try app.descendants(matching: .any).matching(identifier: "camera.confidence").firstMatch.snapshot()
         XCTAssertEqual(status.label, "Title confidence")
         XCTAssertEqual(status.value as? String, value)
+        XCTAssertGreaterThanOrEqual(status.frame.width, 44)
         XCTAssertGreaterThanOrEqual(status.frame.height, 44)
+        XCTAssertLessThanOrEqual(app.buttons["scan.done"].frame.maxY, status.frame.minY)
     }
 
     /// Use one immutable accessibility tree, walking children in their exposed

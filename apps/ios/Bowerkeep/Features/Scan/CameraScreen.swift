@@ -139,6 +139,9 @@ struct CameraScreen: View {
         }
         .frame(minHeight: 48, alignment: .topLeading)
         .accessibilityElement(children: .ignore)
+        // At smaller type sizes the bar and caption fill only part of this
+        // space. Give VoiceOver the entire readout without moving the crop.
+        .contentShape(.accessibility, Rectangle())
         .accessibilityAddTraits(.isStaticText)
         .accessibilityLabel("Title confidence")
         .accessibilityValue(Text(verbatim: "\(percentage), \(focusMessage)"))
