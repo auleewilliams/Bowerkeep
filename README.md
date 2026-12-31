@@ -6,7 +6,9 @@ Bowerkeep is a personal, native iPhone app for rapidly scanning individual Engli
 
 ## Status
 
-Bowerkeep is in early implementation. The approved scope and architecture are documented in the [MVP implementation plan](docs/superpowers/plans/2026-08-30-bowerkeep-mvp.md), and delivery is tracked in the [Bowerkeep MVP milestone](https://github.com/auleewilliams/Bowerkeep/milestone/1).
+The MVP is ready for iPhone testing. Start with the [device test guide](docs/testing/device-test-guide.md) to install the app, try 20 cards and measure [real-device acceptance](https://github.com/auleewilliams/Bowerkeep/issues/15). Camera accuracy still needs verification on physical cards.
+
+The approved scope and architecture are documented in the [MVP implementation plan](docs/superpowers/plans/2026-08-30-bowerkeep-mvp.md), and delivery is tracked in the [Bowerkeep MVP milestone](https://github.com/auleewilliams/Bowerkeep/milestone/1).
 
 The native iOS project and its app, unit-test, and UI-test targets live under `apps/ios`.
 
