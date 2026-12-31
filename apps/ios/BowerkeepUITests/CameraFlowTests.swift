@@ -114,14 +114,45 @@ final class CameraFlowTests: XCTestCase {
     }
 
     @MainActor
+    func testShutdownRequiresALiveBackgroundStateEvenWhenDeliveryIsDelayed() {
+        @MainActor func observed(_ next: XCUIApplication.State, after delay: Duration) -> Bool {
+            let start = ContinuousClock.now
+            var now = start
+            func state() -> XCUIApplication.State {
+                now < start + delay ? .runningForeground : next
+            }
+            return reachedBackground(state: state, wait: { target, timeout in
+                now = now + .seconds(timeout)
+                return state() == target
+            }, now: { now })
+        }
+
+        // XCTest delivered the background update 60.129 s after Home on CI.
+        XCTAssertTrue(observed(.runningBackground, after: .milliseconds(60_129)))
+        XCTAssertTrue(observed(.runningBackgroundSuspended, after: .milliseconds(60_129)))
+        XCTAssertFalse(observed(.notRunning, after: .seconds(1)))
+        XCTAssertFalse(observed(.unknown, after: .seconds(1)))
+        XCTAssertFalse(observed(.runningForeground, after: .zero))
+    }
+
+    @MainActor
     private func close(_ app: XCUIApplication) {
         XCUIDevice.shared.press(.home)
         // Home returns before the app has finished leaving the foreground.
         // Let the camera stop before asking XCTest to terminate the test host.
-        let suspended = app.wait(for: .runningBackgroundSuspended, timeout: 10)
-        XCTAssertTrue(suspended || app.state == .runningBackground)
+        XCTAssertTrue(reachedBackground(state: { app.state }, wait: { app.wait(for: $0, timeout: $1) }))
         app.terminate()
         XCTAssertTrue(app.wait(for: .notRunning, timeout: 15))
+    }
+
+    @MainActor
+    private func reachedBackground(
+        state: () -> XCUIApplication.State,
+        wait: (XCUIApplication.State, TimeInterval) -> Bool,
+        now: () -> ContinuousClock.Instant = { .now }
+    ) -> Bool {
+        let suspended = wait(.runningBackgroundSuspended, 10)
+        return suspended || state() == .runningBackground
     }
 
     @MainActor
