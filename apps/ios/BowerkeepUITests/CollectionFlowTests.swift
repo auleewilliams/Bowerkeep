@@ -296,7 +296,7 @@ final class CollectionFlowTests: XCTestCase {
         let rows = app.buttons.matching(identifier: "collection.row.TST.42")
         let pair = rows.matching(NSPredicate(format: "label CONTAINS[c] %@", "2 copies")).firstMatch
         XCTAssertTrue(pair.waitForExistence(timeout: 6))
-        let initial = try pair.snapshot()
+        let initial = try riverGateRow(in: app, totalCopies: 15)
         XCTAssertTrue(initial.label.localizedCaseInsensitiveContains("2 copies"))
         XCTAssertTrue(initial.label.contains("Near Mint"))
         XCTAssertTrue(initial.isEnabled || pair.wait(for: \.isEnabled, toEqual: true, timeout: 10))
@@ -351,10 +351,35 @@ final class CollectionFlowTests: XCTestCase {
         XCTAssertTrue(app.buttons["detail.move"].exists)
         XCTAssertTrue(app.buttons["detail.delete"].exists)
         tap(app.buttons["detail.back"])
-        let row = rows.firstMatch
-        expect(row, contains: "1 copy")
-        XCTAssertTrue(row.label.contains("Near Mint"))
+        let single = rows.matching(NSPredicate(format: "label CONTAINS[c] %@", "1 copy")).firstMatch
+        XCTAssertTrue(single.exists || single.waitForExistence(timeout: 6))
+        let remaining = try riverGateRow(in: app, totalCopies: 14)
+        XCTAssertTrue(
+            remaining.label.hasPrefix("River Gate, 1 copy, TST · 42, Non-foil, Near Mint, Collection, "),
+            remaining.label
+        )
+        capture(app, "Collection after deletion")
+    }
+
+    // Read the total and every matching row from one screen state. A separate
+    // label predicate can time out while XCTest fetches another accessibility tree.
+    @MainActor
+    private func riverGateRow(in app: XCUIApplication, totalCopies: Int) throws -> any XCUIElementSnapshot {
+        var pending = [try app.snapshot()]
+        var rows: [any XCUIElementSnapshot] = []
+        var totals: [String] = []
+        while let node = pending.popLast() {
+            if node.elementType == .button, node.identifier == "collection.row.TST.42" {
+                rows.append(node)
+            }
+            if node.elementType == .staticText, node.identifier == "collection.total" {
+                totals.append(node.label)
+            }
+            pending.append(contentsOf: node.children)
+        }
+        XCTAssertEqual(totals, ["\(totalCopies) physical copies, 8 printings"])
         XCTAssertEqual(rows.count, 1)
+        return try XCTUnwrap(rows.first)
     }
 
     @MainActor
