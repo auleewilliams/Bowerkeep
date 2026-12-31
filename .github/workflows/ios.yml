@@ -125,6 +125,20 @@ jobs:
           compression-level: 0
           if-no-files-found: error
 
+      - name: Check simulator shutdown between test suites
+        if: ${{ !cancelled() && steps.boot.outcome == 'success' }}
+        timeout-minutes: 2
+        run: |
+          set -o pipefail
+          udid="${DESTINATION##*id=}"
+          state=$(xcrun simctl list devices available -j |
+            jq -er --arg id "$udid" '.devices[][] | select(.udid == $id) | .state')
+          echo "Simulator $udid before UI boot: $state" | tee -a simulator-test.log
+          [[ "$state" == Shutdown ]] || {
+            echo "::error::Expected a stopped simulator before the UI suite"
+            exit 1
+          }
+
       - name: Run all UI tests
         if: ${{ !cancelled() && steps.boot.outcome == 'success' }}
         timeout-minutes: 40
