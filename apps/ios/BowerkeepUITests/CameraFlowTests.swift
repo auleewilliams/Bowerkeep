@@ -18,8 +18,7 @@ final class CameraFlowTests: XCTestCase {
     func testDeniedCameraCanSearchWithoutAPhoto() {
         let app = makeTestApp()
         app.launchArguments += ["-BowerkeepCameraDenied", "-BowerkeepTestCatalogue"]
-        app.launch()
-        defer { close(app) }
+        InventoryTestApp.launch(app, in: self, requireForegroundAtTeardown: true)
         let denied = app.staticTexts["Camera access is off"]
         XCTAssertTrue(denied.waitForExistence(timeout: 10))
         XCTAssertFalse(app.buttons["camera.shutter"].exists && app.buttons["camera.shutter"].isEnabled)
@@ -30,8 +29,11 @@ final class CameraFlowTests: XCTestCase {
         manual.tap()
         let field = app.textFields["search.query"]
         XCTAssertTrue(field.waitForExistence(timeout: 5))
+        let ready = NSPredicate(format: "exists == true AND hittable == true AND enabled == true")
+        wait(for: [expectation(for: ready, evaluatedWith: field)], timeout: 15)
         field.tap()
         field.typeText("River Gate")
+        XCTAssertEqual(field.value as? String, "River Gate")
         app.buttons["search.submit"].tap()
         XCTAssertTrue(app.staticTexts["River Gate"].waitForExistence(timeout: 5))
         XCTAssertTrue(app.staticTexts["TST · 42 · EN"].exists)
@@ -44,8 +46,7 @@ final class CameraFlowTests: XCTestCase {
     func testSimulatedScannerHasANamedShutter() {
         let app = makeTestApp()
         app.launchArguments += ["-BowerkeepSimulatedScanner", "-BowerkeepTestCatalogue"]
-        app.launch()
-        defer { close(app) }
+        InventoryTestApp.launch(app, in: self, requireForegroundAtTeardown: true)
         let shutter = app.buttons["camera.shutter"]
         XCTAssertTrue(shutter.waitForExistence(timeout: 10))
         XCTAssertTrue(shutter.isHittable)
@@ -65,8 +66,7 @@ final class CameraFlowTests: XCTestCase {
             "-BowerkeepSimulatedScanner", "-BowerkeepTestCatalogue",
             "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"
         ]
-        app.launch()
-        defer { close(app) }
+        InventoryTestApp.launch(app, in: self, requireForegroundAtTeardown: true)
         let shutter = app.buttons["camera.shutter"]
         XCTAssertTrue(shutter.waitForExistence(timeout: 10))
         XCTAssertTrue(shutter.isHittable)
@@ -92,8 +92,7 @@ final class CameraFlowTests: XCTestCase {
             "-BowerkeepSimulatedScanner", "-BowerkeepTestCatalogue", "-BowerkeepLongReadout",
             "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"
         ]
-        app.launch()
-        defer { close(app) }
+        InventoryTestApp.launch(app, in: self, requireForegroundAtTeardown: true)
         let guide = app.descendants(matching: .any).matching(identifier: "camera.guide").firstMatch
         XCTAssertTrue(guide.waitForExistence(timeout: 10))
         let before = guide.frame
@@ -121,10 +120,12 @@ final class CameraFlowTests: XCTestCase {
             func state() -> XCUIApplication.State {
                 now < start + delay ? .runningForeground : next
             }
-            return reachedBackground(state: state, wait: { target, timeout in
-                now = now + .seconds(timeout)
-                return state() == target
-            }, now: { now })
+            return InventoryTestApp.reachedBackground(
+                timeout: InventoryTestApp.cameraBackgroundTimeout,
+                state: state,
+                waitForUpdate: { now = now + .seconds(1) },
+                now: { now }
+            )
         }
 
         // XCTest delivered the background update 60.129 s after Home on CI.
@@ -133,26 +134,7 @@ final class CameraFlowTests: XCTestCase {
         XCTAssertFalse(observed(.notRunning, after: .seconds(1)))
         XCTAssertFalse(observed(.unknown, after: .seconds(1)))
         XCTAssertFalse(observed(.runningForeground, after: .zero))
-    }
-
-    @MainActor
-    private func close(_ app: XCUIApplication) {
-        XCUIDevice.shared.press(.home)
-        // Home returns before the app has finished leaving the foreground.
-        // Let the camera stop before asking XCTest to terminate the test host.
-        XCTAssertTrue(reachedBackground(state: { app.state }, wait: { app.wait(for: $0, timeout: $1) }))
-        app.terminate()
-        XCTAssertTrue(app.wait(for: .notRunning, timeout: 15))
-    }
-
-    @MainActor
-    private func reachedBackground(
-        state: () -> XCUIApplication.State,
-        wait: (XCUIApplication.State, TimeInterval) -> Bool,
-        now: () -> ContinuousClock.Instant = { .now }
-    ) -> Bool {
-        let suspended = wait(.runningBackgroundSuspended, 10)
-        return suspended || state() == .runningBackground
+        XCTAssertFalse(observed(.runningBackground, after: .seconds(76)))
     }
 
     @MainActor
