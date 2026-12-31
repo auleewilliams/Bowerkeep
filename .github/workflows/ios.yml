@@ -125,14 +125,24 @@ jobs:
           compression-level: 0
           if-no-files-found: error
 
-      - name: Check simulator shutdown between test suites
+      # Give UI automation fresh simulator services while keeping the same
+      # device and build products. An interrupted unit host may already be stopped.
+      - name: Shut down the unit test simulator and verify its state
         if: ${{ !cancelled() && steps.boot.outcome == 'success' }}
         timeout-minutes: 2
         run: |
           set -o pipefail
           udid="${DESTINATION##*id=}"
-          state=$(xcrun simctl list devices available -j |
-            jq -er --arg id "$udid" '.devices[][] | select(.udid == $id) | .state')
+          simulator_state() {
+            xcrun simctl list devices available -j |
+              jq -er --arg id "$udid" '.devices[][] | select(.udid == $id) | .state'
+          }
+          state=$(simulator_state)
+          echo "Simulator $udid after unit tests: $state" | tee -a simulator-test.log
+          if [[ "$state" == Booted ]]; then
+            xcrun simctl shutdown "$udid"
+            state=$(simulator_state)
+          fi
           echo "Simulator $udid before UI boot: $state" | tee -a simulator-test.log
           [[ "$state" == Shutdown ]] || {
             echo "::error::Expected a stopped simulator before the UI suite"
@@ -144,8 +154,7 @@ jobs:
         timeout-minutes: 40
         run: |
           set -o pipefail
-          # Recheck the selected device after unit testing. An interrupted test host
-          # can leave the simulator stopped before Xcode discovers UI destinations.
+          # Wait for the same iPhone to finish booting before starting XCTest.
           xcrun simctl bootstatus "${DESTINATION##*id=}" -b 2>&1 | tee -a simulator-test.log
           xcodebuild -xctestrun "$TEST_RUN" -destination "$DESTINATION" \
             -destination-timeout 180 -parallel-testing-enabled NO \
